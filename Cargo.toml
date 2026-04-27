@@ -1,0 +1,20 @@
+[package]
+name = "orbit_wars_rs"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "orbit_wars_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.20", features = ["extension-module"] }
+numpy = "0.20"
+rayon = "1.8"
+rand = "0.8"
+rand_chacha = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
