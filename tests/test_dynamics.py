@@ -370,8 +370,8 @@ def test_termination_on_one_player_left():
     )
     done, rewards = env.debug_step_one(0, [[], []])
     assert done is True
-    assert rewards[0] == 100.0
-    assert rewards[1] == -100.0
+    assert rewards[0] == 1.0
+    assert rewards[1] == -1.0
 
 
 # ---------- Full equivalence: Rust step vs original Python interpreter ----------

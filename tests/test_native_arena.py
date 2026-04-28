@@ -76,6 +76,7 @@ def test_replay_export_writes_valid_log(tmp_path: Path) -> None:
     assert payload["numPlayers"] == 2
     assert payload["frames"]
     assert payload["match"]["winnerLabels"]
+    assert "seed" in payload["match"]
 
 
 def test_head_to_head_and_diagnostics_work_on_native_arena() -> None:

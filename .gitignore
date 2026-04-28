@@ -17,3 +17,8 @@ env/
 build/
 dist/
 *.egg-info/
+
+out*.txt
+dummy_bench.onnx
+
+rule-agents/

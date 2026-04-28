@@ -12,6 +12,7 @@ from arena_core import (
     POLICY_MODE_CHOICES,
     policy_mode_to_deterministic,
     resolve_fill,
+    resolve_policy_mode,
     resolve_players,
     run_series,
 )
@@ -24,14 +25,15 @@ def main() -> None:
     parser.add_argument("--fill", choices=["random", "self"], default=None)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="cpu")
-    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default="stochastic")
+    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
     parser.add_argument("--open", action="store_true", help="Open viewer.html after saving replay_data.js")
     args = parser.parse_args()
 
     requested_players = args.players if args.players == "auto" else int(args.players)
     players = resolve_players(args.agents, requested_players)
     fill = resolve_fill(players, args.fill, args.agents, auto_from_players=args.players == "auto")
-    deterministic = policy_mode_to_deterministic(args.policy_mode)
+    policy_mode = resolve_policy_mode(args.agents, args.policy_mode)
+    deterministic = policy_mode_to_deterministic(policy_mode)
 
     if players == 2 and len(args.agents) != 2:
         parser.error("2-player watch mode requires exactly 2 competitor specs.")
@@ -40,7 +42,7 @@ def main() -> None:
     if players == 4 and fill is not None and len(args.agents) != 2:
         parser.error("4-player fill watch mode requires exactly 2 primary competitor specs.")
 
-    print(f"Resolved evaluation config: players={players} fill={fill or 'none'} policy_mode={args.policy_mode}")
+    print(f"Resolved evaluation config: players={players} fill={fill or 'none'} policy_mode={policy_mode}")
 
     results = run_series(
         agent_specs=args.agents,

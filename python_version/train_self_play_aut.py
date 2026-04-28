@@ -69,74 +69,80 @@ PHASES = [
     },
     {
         "name": "Phase 2 — League of Fools",
-        "gen_count": 23,                                                      # 2 - 13, 14 - 25 ##, 26 - 37, 38 - 49
+        "gen_count": 20,                                                      # 2 - 11, 14 - 25 ##, 26 - 37, 38 - 49
         "opponents": [
-            "noop", "noop_terrible", "noop", 
-            "noop_terrible", "center_obsessed", "one_more_planet_shuttle",
-            "one_ship_enemy", "center_obsessed", "strongest_enemy_suicide",
-            "delayed_starter_5pct_step200", "delayed_starter_20pct_step300",
-            "delayed_starter_50pct_step400"
+            "noop", "noop_terrible", "center_obsessed", 
+            "one_more_planet_shuttle", "one_ship_enemy", "center_obsessed", 
+            "strongest_enemy_suicide", "delayed_starter_5pct_step200", 
+            "starter", "starter"
             ],
         "num_players": 4,
         "log_std_init": None,
         "ent_coef": 0.01,
         "target_kl": 0.02,
     },
-    {
-        "name": "Phase 3 — League of Second-class Degenerates",
-        "gen_count": 18, # 25 - 44
-        "opponents": [
-            "noop","one_ship_enemy", "rand_starter", "rand_starter_better", "weakest_source",
-            "one_ship_neutral", "strongest_enemy_suicide",
-            "farthest_target", "opener", "starter"
-            ],
-        "num_players": 4,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": 0.02,
-    },
+    # {
+    #     "name": "Phase 3 — League of Second-class Degenerates",
+    #     "gen_count": 18, # 25 - 44
+    #     "opponents": [
+    #         "starter","one_ship_enemy", "rand_starter", "rand_starter_better", "weakest_source",
+    #         "one_ship_neutral", "strongest_enemy_suicide",
+    #         "farthest_target", "opener", "starter"
+    #         ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    # },
     {
         "name": "Phase 4 — Starter Crusher",
-        "gen_count": 8,   # 45 - 52
-        "opponents": ["starter"],
+        "gen_count": 6,   # 45 - 52
+        "opponents": ["starter","starter","strongest_enemy_suicide"],
         "num_players": 4,
         "log_std_init": None,
         "ent_coef": 0.015,
         "target_kl": 0.02,
     },
     {
-        "name": "Phase 5 — Division 2",
-        "gen_count": 40,    # 53 - 92
-        "opponents": [
-            {
-                "type": "self_pool",
-                "latest_weight": 0.05,
-
-                "recent_k": 4,
-                "recent_weight": 0.1,
-
-                "rule_agents": ["noop", "starter"],
-                "rule_weight": 0.1,
-
-                "best_model_path": "rl/checkpoints/training_stage_1/smoke16_35.zip",
-                "best_weight": 0.1,
-
-                "promoted_models": [
-                    "rl/checkpoints/training_stage_1/smoke16_4.zip",
-                    "rl/checkpoints/training_stage_1/smoke16_17.zip",
-                    "rl/checkpoints/training_stage_1/smoke16_22.zip",
-                    "rl/checkpoints/training_stage_1/smoke16_19.zip",
-                    "rl/checkpoints/training_stage_1/smoke16_18.zip",
-                    "rl/checkpoints/training_stage_1/smoke16_34.zip"
-                    ],
-                "promoted_weight": 0.65,
-            }
-        ],
+        "name": "Phase 5 — Starter Crusher + Others",
+        "gen_count": 12,   # 45 - 52
+        "opponents": ["starter","center_obsessed","starter","one_ship_neutral"],
         "num_players": 4,
         "log_std_init": None,
-        "ent_coef": 1e-5,
-        "target_kl": None,
+        "ent_coef": 0.01,
+        "target_kl": 0.02,
     },
+    # {
+    #     "name": "Phase 3 — Division 2",
+    #     "gen_count": 40,    # 53 - 92
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "latest_weight": 0.1,
+
+    #             "recent_k": 8,
+    #             "recent_weight": 0.46,
+
+    #             "rule_agents": ["noop", "starter"],
+    #             "rule_weight": 0.05,
+
+    #             "best_model_path": "rl/checkpoints/training_stage_1/smoke2_11.zip",
+    #             "best_weight": 0.12,
+
+    #             "promoted_models": [
+    #                 "rl/checkpoints/training_stage_1/smoke2_6.zip",
+    #                 "rl/checkpoints/training_stage_1/smoke2_9.zip",
+    #                 "rl/checkpoints/training_stage_1/smoke2_10.zip",
+    #                 "rl/checkpoints/training_stage_1/smoke2_11.zip"
+    #                 ],
+    #             "promoted_weight": 0.5,
+    #         }
+    #     ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    # },
 ]
 
 STEPS_PER_GEN = 2_000_000
@@ -460,8 +466,8 @@ def main():
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=0,
                         help="PPO n_steps. 0 = auto (target ~65k transitions).")
-    parser.add_argument("--batch-size", type=int, default=4096)
-    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--batch-size", type=int, default=8192)
+    parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--checkpoints-per-gen", type=int, default=10)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/training_stage_1")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")

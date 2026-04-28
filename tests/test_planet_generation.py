@@ -19,6 +19,10 @@ from orbit_wars_rs import (
 )
 
 
+def _rot90_ccw(x, y):
+    return CENTER - (y - CENTER), CENTER + (x - CENTER)
+
+
 def _is_rotating(x, y, r):
     orbital = math.hypot(x - CENTER, y - CENTER)
     return orbital + r < ROTATION_RADIUS_LIMIT
@@ -33,6 +37,7 @@ def _fresh_env(seed: int, num_agents: int = 2):
     env = orbit_wars_rs.VectorizedOrbitWars(
         num_envs=1, num_agents=num_agents, seed=seed, auto_reset=False
     )
+    env.reset_learner(0)
     return env
 
 
@@ -77,25 +82,24 @@ def test_no_initial_overlap(seeds_range):
 
 
 def test_rotating_vs_static_clearance(seeds_range):
-    """A rotating planet must never enter the exclusion zone of a static planet
-    at any rotation angle — implied by |orbital_r_1 - orbital_r_2| >= r1+r2+clearance."""
     for seed in seeds_range:
         env = _fresh_env(seed)
         planets = env.debug_get_planets(0)
         for i, p in enumerate(planets):
-            p_orb = math.hypot(p[2] - CENTER, p[3] - CENTER)
-            p_rot = _is_rotating(p[2], p[3], p[4])
+            p_orbital = math.hypot(p[2] - CENTER, p[3] - CENTER)
+            p_is_rotating = p_orbital + p[4] < ROTATION_RADIUS_LIMIT
             for q in planets[i + 1 :]:
-                q_orb = math.hypot(q[2] - CENTER, q[3] - CENTER)
-                q_rot = _is_rotating(q[2], q[3], q[4])
-                if p_rot != q_rot:
-                    # one rotating, one static
-                    assert abs(p_orb - q_orb) + 1e-6 >= p[4] + q[4] + PLANET_CLEARANCE
+                q_orbital = math.hypot(q[2] - CENTER, q[3] - CENTER)
+                q_is_rotating = q_orbital + q[4] < ROTATION_RADIUS_LIMIT
+                if p_is_rotating != q_is_rotating:
+                    assert abs(p_orbital - q_orbital) + 1e-6 >= p[4] + q[4] + PLANET_CLEARANCE, (
+                        f"seed {seed}: rotating vs static planets {p[0]}/{q[0]} bodies overlap: "
+                        f"|Δr|={abs(p_orbital - q_orbital)} < r1+r2={p[4] + q[4] + PLANET_CLEARANCE}"
+                    )
 
 
 def test_symmetric_quadrants(seeds_range):
-    """Planets are generated in groups of 4 mirrored across both axes of the
-    board (Q1, Q2, Q3, Q4)."""
+    """Planets are generated in 4-fold rotationally symmetric groups."""
     for seed in seeds_range:
         env = _fresh_env(seed)
         planets = env.debug_get_planets(0)
@@ -110,13 +114,15 @@ def test_symmetric_quadrants(seeds_range):
             for other in (p1, p2, p3):
                 assert other[4] == p0[4], f"seed {seed}: radius differs"
                 assert other[6] == p0[6], f"seed {seed}: production differs"
-            # Mirror coordinates.
-            assert abs((BOARD_SIZE - p0[2]) - p1[2]) < 1e-9
-            assert abs(p0[3] - p1[3]) < 1e-9
-            assert abs(p0[2] - p2[2]) < 1e-9
-            assert abs((BOARD_SIZE - p0[3]) - p2[3]) < 1e-9
-            assert abs((BOARD_SIZE - p0[2]) - p3[2]) < 1e-9
-            assert abs((BOARD_SIZE - p0[3]) - p3[3]) < 1e-9
+            rx1, ry1 = _rot90_ccw(p0[2], p0[3])
+            rx2, ry2 = _rot90_ccw(p1[2], p1[3])
+            rx3, ry3 = _rot90_ccw(p2[2], p2[3])
+            assert abs(rx1 - p1[2]) < 1e-9
+            assert abs(ry1 - p1[3]) < 1e-9
+            assert abs(rx2 - p3[2]) < 1e-9
+            assert abs(ry2 - p3[3]) < 1e-9
+            assert abs(rx3 - p0[2]) < 1e-9
+            assert abs(ry3 - p0[3]) < 1e-9
 
 
 def test_neutral_at_start(seeds_range):
@@ -161,18 +167,18 @@ def test_different_seeds_differ():
     assert a != b
 
 
-def test_4_agent_diagonal_home(seeds_range):
-    """In 4-agent games the home group must be on the y=x diagonal if orbiting."""
+def test_4_agent_home_group_is_rotationally_symmetric(seeds_range):
     for seed in seeds_range:
         env = orbit_wars_rs.VectorizedOrbitWars(1, 4, seed, auto_reset=False)
+        env.reset_learner(0)
         planets = env.debug_get_planets(0)
         owned = [p for p in planets if p[1] != -1]
         assert len(owned) == 4, f"seed {seed}: {len(owned)} owned in 4p"
         owners = sorted(p[1] for p in owned)
         assert owners == [0, 1, 2, 3]
-        # If those owned planets are rotating, they must lie on the diagonal.
-        if _is_rotating(owned[0][2], owned[0][3], owned[0][4]):
-            q1 = owned[0]
-            assert abs((q1[2] - CENTER) - (q1[3] - CENTER)) < 1e-2, (
-                f"seed {seed}: orbiting 4p home not on diagonal: {q1}"
+        positions = {(round(p[2], 9), round(p[3], 9)) for p in owned}
+        for p in owned:
+            rx, ry = _rot90_ccw(p[2], p[3])
+            assert (round(rx, 9), round(ry, 9)) in positions, (
+                f"seed {seed}: home set not 4-fold rotational: {owned}"
             )

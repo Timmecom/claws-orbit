@@ -13,6 +13,7 @@ from arena_core import (
     label_for_spec,
     policy_mode_to_deterministic,
     resolve_fill,
+    resolve_policy_mode,
     resolve_players,
     run_series,
     summarize_pairing_stats,
@@ -29,7 +30,7 @@ _DEFAULTS = {
     "seed": 0,
     "device": "cpu",
     "parallel_envs": 64,
-    "policy_mode": "stochastic",
+    "policy_mode": None,
 }
 _CONFIG_KEYS = {"agents", *_DEFAULTS.keys()}
 
@@ -97,12 +98,13 @@ def main() -> None:
     device = pick("device")
     parallel_envs = pick("parallel_envs")
     policy_mode = pick("policy_mode")
-    if policy_mode not in POLICY_MODE_CHOICES:
+    if policy_mode is not None and policy_mode not in POLICY_MODE_CHOICES:
         parser.error(f"Invalid policy_mode: {policy_mode!r} (choose from {list(POLICY_MODE_CHOICES)})")
 
     requested_players = players_arg if players_arg == "auto" else int(players_arg)
     players = resolve_players(agents, requested_players)
     fill = resolve_fill(players, fill_arg, agents, auto_from_players=players_arg == "auto")
+    policy_mode = resolve_policy_mode(agents, policy_mode)
     deterministic = policy_mode_to_deterministic(policy_mode)
 
     if players == 4 and fill is None:

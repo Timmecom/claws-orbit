@@ -72,14 +72,14 @@ sys.path.insert(0, _AGENT_DIR)
 # ===========================================================================
 # Constants — substituted in by submissions/package.py at build time.
 # ===========================================================================
-MAX_PLANETS = 40
-MAX_ACTIONS = 40
-OBS_DIM = 2420
-ACTION_DIM = 120
-PLANET_FEATS = 30
-GLOBAL_FEATS = 20
-MY_PLANET_BLOCK = 1200
-ENEMY_PLANET_BLOCK = 1200
+MAX_PLANETS = 44
+MAX_ACTIONS = 44
+OBS_DIM = 2929
+ACTION_DIM = 132
+PLANET_FEATS = 33
+GLOBAL_FEATS = 25
+MY_PLANET_BLOCK = 1452
+ENEMY_PLANET_BLOCK = 1452
 BOARD_SIZE = 100.0
 CENTER = 50.0
 SUN_RADIUS = 10.0
@@ -88,8 +88,9 @@ EPISODE_STEPS = 500
 SHIP_SPEED = 6.0
 REWARD_CLIP = 1.2000000476837158
 COMET_SPAWN_STEPS = (50, 150, 250, 350, 450)
-NEAR_RADIUS = 7.0
-MID_RADIUS = 15.0
+NEAR_RADIUS = 10.0
+MID_RADIUS = 25.0
+MAX_TOTAL_PROD = 204.0
 INBOUND_HORIZON = 120
 
 # Action-space layout (fixed, matches python_version/orbit_env.py).
@@ -231,6 +232,107 @@ def _infer_num_agents(obs):
     return max(seen) + 1
 
 
+def _seat_relative_owners(num_agents, player_id):
+    if num_agents == 2:
+        if player_id == 0:
+            return -1, -1, 1
+        return -1, -1, 0
+    table = {
+        0: (2, 1, 3),
+        1: (0, 3, 2),
+        2: (3, 0, 1),
+        3: (1, 2, 0),
+    }
+    return table.get(player_id, (-1, -1, -1))
+
+
+def _seat_canonical_transform(num_agents, player_id):
+    if num_agents == 2:
+        if player_id == 0:
+            return 1.0, 0.0, 0.0, 1.0, 0.0, 0.0
+        return -1.0, 0.0, 0.0, -1.0, BOARD_SIZE, BOARD_SIZE
+    table = {
+        0: (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        1: (0.0, 1.0, -1.0, 0.0, 0.0, BOARD_SIZE),
+        2: (0.0, -1.0, 1.0, 0.0, BOARD_SIZE, 0.0),
+        3: (-1.0, 0.0, 0.0, -1.0, BOARD_SIZE, BOARD_SIZE),
+    }
+    return table.get(player_id, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+
+
+def _enemy_owner_norm(num_agents, player_id, owner):
+    if owner < 0:
+        return -1.0
+    cw_p, ccw_p, diag_p = _seat_relative_owners(num_agents, player_id)
+    if owner == cw_p:
+        return -1.0 / 3.0
+    if owner == ccw_p:
+        return 1.0 / 3.0
+    if owner == diag_p:
+        return 1.0
+    return -1.0
+
+
+def _planet_velocity_fields(
+    p_ids,
+    p_x,
+    p_y,
+    p_radius,
+    init_xy,
+    is_comet,
+    comets_data,
+    step_count,
+    angular_velocity,
+):
+    p_vx = np.zeros_like(p_x, dtype=np.float64)
+    p_vy = np.zeros_like(p_y, dtype=np.float64)
+    if step_count <= 0:
+        return p_vx, p_vy
+
+    comet_lookup = {}
+    for cg in comets_data:
+        ids = cg.get("planet_ids", []) or []
+        paths = cg.get("paths", []) or []
+        path_idx = int(cg.get("path_index", 0) or 0)
+        for j, pid in enumerate(ids):
+            if j < len(paths):
+                comet_lookup[int(pid)] = (paths[j], path_idx)
+
+    for i in range(p_x.shape[0]):
+        if bool(is_comet[i]):
+            entry = comet_lookup.get(int(p_ids[i]))
+            if entry is None:
+                continue
+            path, cur_idx = entry
+            if cur_idx < 0 or cur_idx >= len(path):
+                continue
+            cur_x = float(path[cur_idx][0])
+            cur_y = float(path[cur_idx][1])
+            if cur_idx > 0:
+                prev_x = float(path[cur_idx - 1][0])
+                prev_y = float(path[cur_idx - 1][1])
+            else:
+                prev_x = -99.0
+                prev_y = -99.0
+            p_vx[i] = cur_x - prev_x
+            p_vy[i] = cur_y - prev_y
+            continue
+
+        init_dx = float(init_xy[i, 0] - CENTER)
+        init_dy = float(init_xy[i, 1] - CENTER)
+        init_r = math.hypot(init_dx, init_dy)
+        if init_r + float(p_radius[i]) >= ROTATION_RADIUS_LIMIT:
+            continue
+        init_angle = math.atan2(init_dy, init_dx)
+        prev_angle = init_angle + angular_velocity * float(step_count - 1)
+        prev_x = CENTER + init_r * math.cos(prev_angle)
+        prev_y = CENTER + init_r * math.sin(prev_angle)
+        p_vx[i] = float(p_x[i]) - prev_x
+        p_vy[i] = float(p_y[i]) - prev_y
+
+    return p_vx, p_vy
+
+
 # ===========================================================================
 # Observation builder
 # Port of src/env.rs::compute_step_caches + write_normalized_observation.
@@ -334,6 +436,11 @@ def _build_obs(obs, player_id, num_agents):
     for i in range(n_planets):
         init_xy[i] = init_lookup.get(int(p_ids[i]), (p_x[i], p_y[i]))
 
+    p_vx, p_vy = _planet_velocity_fields(
+        p_ids, p_x, p_y, p_radius, init_xy, is_comet, comets_data,
+        step_count, ang_vel,
+    )
+
     # ---- Per-player aggregates ---------------------------------------------
     ships_per = np.zeros(4, dtype=np.float64)
     prod_per = np.zeros(4, dtype=np.float64)
@@ -371,11 +478,27 @@ def _build_obs(obs, player_id, num_agents):
     total_planet_ships = float(p_ships.sum())
     total_in_flight = float(f_ships.sum()) if n_fleets > 0 else 0.0
     total_ships = max(1.0, total_planet_ships + total_in_flight)
+    total_planet_count = max(1, n_planets)
+    total_prod_all = float(p_prod.sum())
+    mean_prod = total_prod_all / total_planet_count
+    prod_per_planet_now = total_prod_all / total_planet_count
+    if initial_planets:
+        prod_per_planet_initial = sum(float(p[6]) for p in initial_planets) / max(1, len(initial_planets))
+    else:
+        prod_per_planet_initial = 0.0
 
-    # ---- Per-player partition (mine, enemy), id-ascending order ------------
-    # `planets` is already id-sorted by the engine.
+    # ---- Per-player canonicalization + quadrant neighbour ownership --------
+    cw_p, ccw_p, diag_p = _seat_relative_owners(num_agents, player_id)
+    xx, xy, yx, yy, ox, oy = _seat_canonical_transform(num_agents, player_id)
+
+    canonical_init_x = ox + xx * init_xy[:, 0] + xy * init_xy[:, 1]
+    canonical_init_y = oy + yx * init_xy[:, 0] + yy * init_xy[:, 1]
+
+    # ---- Per-player partition in the Rust seat-canonical slot order -------
     mine = [int(i) for i in range(n_planets) if int(p_owner[i]) == player_id]
     enemy = [int(i) for i in range(n_planets) if int(p_owner[i]) != player_id]
+    mine.sort(key=lambda i: (canonical_init_x[i], canonical_init_y[i], int(p_ids[i])))
+    enemy.sort(key=lambda i: (canonical_init_x[i], canonical_init_y[i], int(p_ids[i])))
 
     # ---- Production-weighted centroid + RMS radius -------------------------
     if mine:
@@ -394,26 +517,6 @@ def _build_obs(obs, player_id, num_agents):
         cx, cy, centroid_radius = CENTER, CENTER, BOARD_SIZE / 4.0
     r_safe = max(1.0, centroid_radius)
 
-    # ---- Per-player rotation + quadrant neighbour ownership ----------------
-    is_2p = num_agents == 2
-    if is_2p:
-        if player_id == 0:
-            cw_p, ccw_p, diag_p = -1, -1, 1
-            rot_sin, rot_cos = 0.0, 1.0
-        else:
-            cw_p, ccw_p, diag_p = -1, -1, 0
-            rot_sin, rot_cos = 0.0, -1.0
-    else:
-        table = {
-            0: (2, 1, 3, 0.0, 1.0),
-            1: (0, 3, 2, -1.0, 0.0),
-            2: (3, 0, 1, 1.0, 0.0),
-            3: (1, 2, 0, 0.0, -1.0),
-        }
-        cw_p, ccw_p, diag_p, rot_sin, rot_cos = table.get(
-            player_id, (-1, -1, -1, 0.0, 1.0)
-        )
-
     # ---- Local fleet density (n_near, n_mid) -------------------------------
     if n_fleets > 0:
         dx_fp = f_x[:, None] - p_x[None, :]
@@ -424,6 +527,22 @@ def _build_obs(obs, player_id, num_agents):
     else:
         n_near = np.zeros(n_planets, dtype=np.int64)
         n_mid = np.zeros(n_planets, dtype=np.int64)
+
+    nearest_mine = np.full((n_planets, 4), -1, dtype=np.int64)
+    for pi in range(n_planets):
+        for player in range(min(num_agents, 4)):
+            best_idx = -1
+            best_d2 = float("inf")
+            for qi in range(n_planets):
+                if int(p_owner[qi]) != player:
+                    continue
+                dx = float(p_x[qi] - p_x[pi])
+                dy = float(p_y[qi] - p_y[pi])
+                d2 = dx * dx + dy * dy
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best_idx = qi
+            nearest_mine[pi, player] = best_idx
 
     # ---- Inbound counts ----------------------------------------------------
     inbound = np.zeros((n_planets, 5), dtype=np.int64)
@@ -516,26 +635,27 @@ def _build_obs(obs, player_id, num_agents):
             if is_mine or o < 0:
                 out[base + 3] = -1.0
             else:
-                out[base + 3] = float(np.clip(2.0 * ((o + 1) / 4.0) - 1.0,
-                                              -1.0, 1.0))
+                out[base + 3] = _enemy_owner_norm(num_agents, player_id, o)
             out[base + 4] = _bin(o == cw_p)
             out[base + 5] = _bin(o == ccw_p)
             out[base + 6] = _bin(o == diag_p)
 
             dx = p_x[pi] - CENTER
             dy = p_y[pi] - CENTER
-            rx = CENTER + dx * rot_cos - dy * rot_sin
-            ry = CENTER + dx * rot_sin + dy * rot_cos
-            out[base + 7] = _rot_norm(rx, CENTER, BOARD_HALF)
-            out[base + 8] = _rot_norm(ry, CENTER, BOARD_HALF)
+            tx = ox + xx * p_x[pi] + xy * p_y[pi]
+            ty = oy + yx * p_x[pi] + yy * p_y[pi]
+            out[base + 7] = _rot_norm(tx, CENTER, BOARD_HALF)
+            out[base + 8] = _rot_norm(ty, CENTER, BOARD_HALF)
             # Kaggle obs has no planet vx/vy; the Rust env reports them as
             # 0 for non-comet planets (rotation is enforced via per-step
             # angular update, not via vx/vy). For comets the Rust code does
             # report vx/vy from the path step — but we don't have access to
             # that here, so set 0. The transformer treats these channels as
             # weak signal, so this approximation is benign.
-            out[base + 9] = 0.0
-            out[base + 10] = 0.0
+            rvx = xx * p_vx[pi] + xy * p_vy[pi]
+            rvy = yx * p_vx[pi] + yy * p_vy[pi]
+            out[base + 9] = float(np.clip(rvx / VEL_SCALE, -1.0, 1.0))
+            out[base + 10] = float(np.clip(rvy / VEL_SCALE, -1.0, 1.0))
 
             out[base + 11] = _b(min(max(p_radius[pi] / 5.0, 0.0), 1.0))
             out[base + 12] = _b(min(max(p_prod[pi] / 5.0, 0.0), 1.0))
@@ -548,8 +668,8 @@ def _build_obs(obs, player_id, num_agents):
 
             cdx = p_x[pi] - cx
             cdy = p_y[pi] - cy
-            rcdx = cdx * rot_cos - cdy * rot_sin
-            rcdy = cdx * rot_sin + cdy * rot_cos
+            rcdx = xx * cdx + xy * cdy
+            rcdy = yx * cdx + yy * cdy
             out[base + 17] = float(np.clip(rcdx / BOARD_HALF, -1.0, 1.0))
             out[base + 18] = float(np.clip(rcdy / BOARD_HALF, -1.0, 1.0))
             dist = math.hypot(cdx, cdy)
@@ -567,8 +687,8 @@ def _build_obs(obs, player_id, num_agents):
             enemy_in = total_in - friendly_in
             out[base + 22] = _b(min(friendly_in / 10.0, 1.0))
             out[base + 23] = _b(min(enemy_in / 10.0, 1.0))
-            out[base + 24] = _b(min(int(n_near[pi]) / 8.0, 1.0))
-            out[base + 25] = _b(min(int(n_mid[pi]) / 16.0, 1.0))
+            out[base + 24] = _b(min(int(n_near[pi]) / 15.0, 1.0))
+            out[base + 25] = _b(min(int(n_mid[pi]) / 50.0, 1.0))
 
             init_dxp = init_xy[pi, 0] - CENTER
             init_dyp = init_xy[pi, 1] - CENTER
@@ -581,9 +701,32 @@ def _build_obs(obs, player_id, num_agents):
             r_now_p = math.hypot(dx, dy)
             r_n = max(0.0, min(1.0, r_now_p / ROTATION_RADIUS_LIMIT))
             out[base + 27] = _b(r_n)
-            theta = math.atan2(dy, dx)
-            out[base + 28] = math.sin(theta)
-            out[base + 29] = math.cos(theta)
+            if r_now_p > 1e-9:
+                cos_t = dx / r_now_p
+                sin_t = dy / r_now_p
+                out[base + 28] = yx * cos_t + yy * sin_t
+                out[base + 29] = xx * cos_t + xy * sin_t
+            else:
+                out[base + 28] = 0.0
+                out[base + 29] = 0.0
+
+            out[base + 30] = float(np.clip((p_prod[pi] - mean_prod) / 5.0, -1.0, 1.0))
+
+            if o < 0:
+                target_score = (p_ships[pi] / max(p_prod[pi], 1.0)) / 50.0
+            else:
+                eta = min(math.hypot(cdx, cdy) / SHIP_SPEED, 200.0)
+                target_score = (p_ships[pi] + p_prod[pi] * eta) / 500.0
+            out[base + 31] = _b(min(max(target_score, 0.0), 1.0))
+
+            nearest_own = int(nearest_mine[pi, player_id]) if 0 <= player_id < 4 else -1
+            if nearest_own >= 0:
+                qx = float(p_x[nearest_own])
+                qy = float(p_y[nearest_own])
+                across_nearest = _point_segment_dist_sq(CENTER, CENTER, qx, qy, p_x[pi], p_y[pi]) < SUN_R2
+            else:
+                across_nearest = False
+            out[base + 32] = _bin(across_nearest)
 
     _write_block(0, mine)
     _write_block(MY_PLANET_BLOCK, enemy)
@@ -608,10 +751,8 @@ def _build_obs(obs, player_id, num_agents):
     )
     out[g + 4] = _b(min(max(alive / 4.0, 0.0), 1.0))
 
-    ccdx = cx - CENTER
-    ccdy = cy - CENTER
-    rccx = CENTER + ccdx * rot_cos - ccdy * rot_sin
-    rccy = CENTER + ccdx * rot_sin + ccdy * rot_cos
+    rccx = ox + xx * cx + xy * cy
+    rccy = oy + yx * cx + yy * cy
     out[g + 5] = _rot_norm(rccx, CENTER, BOARD_HALF)
     out[g + 6] = _rot_norm(rccy, CENTER, BOARD_HALF)
     out[g + 7] = _b(min(max(centroid_radius / BOARD_HALF, 0.0), 1.0))
@@ -620,11 +761,14 @@ def _build_obs(obs, player_id, num_agents):
     enemy_ships_total = float(sum(
         ships_per[i] for i in range(num_agents) if i != player_id
     ))
-    leader_ships = max(1.0, max(my_ships_total, enemy_ships_total))
+    leader_ships = max(1.0, my_ships_total)
+    for i in range(num_agents):
+        if i != player_id:
+            leader_ships = max(leader_ships, float(ships_per[i]))
 
     out[g + 8] = _b(min(max(my_ships_total / total_ships, 0.0), 1.0))
-    total_prod_all = max(1.0, float(prod_per[:num_agents].sum()))
-    out[g + 9] = _b(min(max(float(prod_per[player_id]) / total_prod_all,
+    total_prod_owned = max(1.0, float(prod_per[:num_agents].sum()))
+    out[g + 9] = _b(min(max(float(prod_per[player_id]) / total_prod_owned,
                             0.0), 1.0))
     total_fleets_all = int(fleet_count_per[:num_agents].sum())
     if total_fleets_all > 0:
@@ -646,12 +790,15 @@ def _build_obs(obs, player_id, num_agents):
         int(planet_count_per[i]) for i in range(num_agents) if i != player_id
     )
     out[g + 16] = _b(min(max(enemy_planet_count / MAX_PLANETS, 0.0), 1.0))
-    # MAX_FLEETS in the Rust env is currently 200; keep this in sync if it
-    # ever changes (used only for normalisation, not correctness).
-    out[g + 17] = _b(min(max(n_fleets / 200.0, 0.0), 1.0))
+    out[g + 17] = _b(min(max(math.log1p(n_fleets) / 8.0, 0.0), 1.0))
     remaining = max(0, EPISODE_STEPS - step_count)
     out[g + 18] = _b(min(max(remaining * inv_steps, 0.0), 1.0))
     out[g + 19] = 0.0
+    out[g + 20] = _b(min(max(total_planet_count / MAX_PLANETS, 0.0), 1.0))
+    out[g + 21] = _b(min(max(total_prod_all / MAX_TOTAL_PROD, 0.0), 1.0))
+    out[g + 22] = _b(min(max(prod_per_planet_now / 5.0, 0.0), 1.0))
+    out[g + 23] = _b(min(max(total_planet_count / max(total_prod_all, 1.0), 0.0), 1.0))
+    out[g + 24] = float(np.clip((prod_per_planet_now - prod_per_planet_initial) / 5.0, -1.0, 1.0))
 
     return out, mine, enemy
 
@@ -662,7 +809,7 @@ def _build_obs(obs, player_id, num_agents):
 def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
     """Translate (MAX_PLANETS, 3) MultiDiscrete actions → Kaggle move list.
 
-    Each row is (launch ∈ {0,1}, target_idx ∈ [0, 80), bucket ∈ [0, 4)).
+    Each row is (launch ∈ {0,1}, target_idx ∈ [0, 88), bucket ∈ [0, 4)).
     target_idx indexes into the unified [mine | enemy] table:
       target_idx < MAX_PLANETS          → mine[target_idx]
       target_idx >= MAX_PLANETS         → enemy[target_idx - MAX_PLANETS]
@@ -723,6 +870,7 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
         src_r = float(src[4])
         tgt_r = float(tgt[4])
 
+        flight_steps = 1.0
         if int(tgt[0]) in comet_planet_ids:
             # Comet: lookup precomputed path and iterate to converge on the
             # intercept index.
@@ -750,6 +898,7 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
                 fi = max(0, min(len(path) - 1, path_idx + turns))
                 fx, fy = path[fi]
                 angle = math.atan2(fy - sy, fx - sx)
+                flight_steps = max(1.0, float(turns))
             else:
                 angle = math.atan2(ty - sy, tx - sx)
         else:
@@ -764,15 +913,29 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
                 t_reach = travel / fleet_speed
                 fx = fy = 0.0
                 for _ in range(3):
-                    fa = cur_angle + ang_vel * t_reach
+                    fa = cur_angle + ang_vel * max(t_reach - 1.0, 0.0)
                     fx = CENTER + orbital_r * math.cos(fa)
                     fy = CENTER + orbital_r * math.sin(fa)
                     new_dist = math.hypot(fx - sx, fy - sy)
                     travel = max(0.0, new_dist - src_r - tgt_r - 0.1)
                     t_reach = travel / fleet_speed
                 angle = math.atan2(fy - sy, fx - sx)
+                flight_steps = max(1.0, t_reach)
             else:
+                dist = math.hypot(tx - sx, ty - sy)
+                travel = max(0.0, dist - src_r - tgt_r - 0.1)
+                t_reach = travel / fleet_speed
                 angle = math.atan2(ty - sy, tx - sx)
+                flight_steps = max(1.0, t_reach)
+
+        dirx = math.cos(angle)
+        diry = math.sin(angle)
+        spawn_x = sx + dirx * (src_r + 0.1)
+        spawn_y = sy + diry * (src_r + 0.1)
+        end_x = spawn_x + dirx * fleet_speed * flight_steps
+        end_y = spawn_y + diry * fleet_speed * flight_steps
+        if _point_segment_dist_sq(CENTER, CENTER, spawn_x, spawn_y, end_x, end_y) < SUN_R2:
+            continue
 
         moves.append([int(src[0]), float(angle), int(ships)])
     return moves

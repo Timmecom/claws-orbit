@@ -10,6 +10,7 @@ from arena_core import (
     diagnostic_rollout,
     policy_mode_to_deterministic,
     resolve_fill,
+    resolve_policy_mode,
     resolve_players,
     run_series,
     summarize_head_to_head,
@@ -62,7 +63,7 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=2)
     parser.add_argument("--players", default="auto", choices=["auto", "2", "4"])
     parser.add_argument("--device", type=str, default="cpu")
-    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default="stochastic")
+    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
     parser.add_argument("--probe-all", action="store_true", help="Probe 2p/4p x deterministic/stochastic for the same checkpoint")
     args = parser.parse_args()
 
@@ -90,16 +91,17 @@ def main() -> None:
     requested_players = args.players if args.players == "auto" else int(args.players)
     players = resolve_players([args.agent, args.opponent], requested_players)
     fill = resolve_fill(players, None, [args.agent, args.opponent], auto_from_players=True)
+    policy_mode = resolve_policy_mode([args.agent, args.opponent], args.policy_mode)
     stats, wins_a, wins_b, ties = probe_configuration(
         agent=args.agent,
         opponent=args.opponent,
         episodes=args.episodes,
         players=players,
-        policy_mode=args.policy_mode,
+        policy_mode=policy_mode,
         device=args.device,
     )
     print_report(
-        f"Resolved evaluation config: players={players} fill={fill or 'none'} policy_mode={args.policy_mode}",
+        f"Resolved evaluation config: players={players} fill={fill or 'none'} policy_mode={policy_mode}",
         stats,
         wins_a,
         wins_b,

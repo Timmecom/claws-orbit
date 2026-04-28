@@ -15,7 +15,7 @@ The output tarball mirrors the structure of submissions/sample.tar.gz:
     ./sb4/...              (copied from python_version/sb4/)
 
 The agent inside main.py is generated freshly — it is wired to the **current**
-architecture (MAX_PLANETS=40 / PLANET_FEATS=30 / GLOBAL_FEATS=20 / MultiDiscrete
+architecture (MAX_PLANETS=44 / PLANET_FEATS=33 / GLOBAL_FEATS=25 / MultiDiscrete
 actions). The bundled envs/orbit_env.py is produced by AST-transforming
 python_version/orbit_env.py (stripping Rust-extension dependencies and bake-
 ing every `orbit_wars_rs.<NAME>` reference as a literal). That way, tweaking
@@ -40,12 +40,20 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PYTHON_VERSION_DIR = REPO_ROOT / "python_version"
+if str(PYTHON_VERSION_DIR) not in sys.path:
+    sys.path.insert(0, str(PYTHON_VERSION_DIR))
+
+from orbit_wars_rs_bootstrap import ensure_orbit_wars_rs
+
 # ---------------------------------------------------------------------------
 # Hardcoded constants we don't expose from PyO3.
 # ---------------------------------------------------------------------------
-NEAR_RADIUS = 7.0
-MID_RADIUS = 15.0
+NEAR_RADIUS = 10.0
+MID_RADIUS = 25.0
 INBOUND_HORIZON = 120
+POLICY_MODE_CHOICES = ("stochastic", "deterministic")
 
 # Constants captured from `orbit_wars_rs` at packaging time. Substituted into
 # the bundled envs/orbit_env.py and into the generated main.py.
@@ -63,14 +71,9 @@ RUST_LIST_CONSTS = ("COMET_SPAWN_STEPS",)
 def capture_constants() -> dict:
     """Read constants from the locally-built orbit_wars_rs extension."""
     try:
-        import orbit_wars_rs  # type: ignore
-    except ImportError as exc:
-        raise SystemExit(
-            "orbit_wars_rs is not built/installed in this environment.\n"
-            "Run `maturin develop` (or `cargo build --release` + install) "
-            "from the repo root first.\n"
-            f"  Underlying error: {exc!r}"
-        )
+        orbit_wars_rs = ensure_orbit_wars_rs()
+    except ModuleNotFoundError as exc:
+        raise SystemExit(str(exc)) from exc
     out: dict = {}
     for name in RUST_SCALAR_CONSTS:
         if not hasattr(orbit_wars_rs, name):
@@ -306,6 +309,30 @@ def _read_meta(zip_path: Path) -> dict:
 def _is_deterministic(meta: dict) -> bool:
     mode = (meta.get("recommended_policy_mode") or "").strip().lower()
     return mode == "deterministic"
+
+
+def resolve_policy_mode(policy_mode: str | None, meta: dict) -> tuple[bool, str]:
+    if policy_mode is not None:
+        if policy_mode not in POLICY_MODE_CHOICES:
+            raise SystemExit(
+                f"Unsupported --policy-mode {policy_mode!r}. "
+                f"Choose one of {POLICY_MODE_CHOICES}."
+            )
+        return policy_mode == "deterministic", f"--policy-mode={policy_mode}"
+
+    mode = (meta.get("recommended_policy_mode") or "").strip().lower()
+    if not mode:
+        raise SystemExit(
+            "Checkpoint metadata is missing `recommended_policy_mode`.\n"
+            "Pass --policy-mode deterministic or --policy-mode stochastic explicitly, "
+            "or add the sidecar metadata file."
+        )
+    if mode not in POLICY_MODE_CHOICES:
+        raise SystemExit(
+            f"Unsupported recommended_policy_mode {mode!r} in checkpoint metadata. "
+            f"Choose one of {POLICY_MODE_CHOICES}."
+        )
+    return mode == "deterministic", f"meta.recommended_policy_mode={mode!r}"
 
 
 def _extract_policy(zip_path: Path, dest: Path) -> int:
@@ -582,7 +609,7 @@ def _make_tar(stage: Path, out_path: Path) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    repo = Path(__file__).resolve().parent.parent
+    repo = REPO_ROOT
 
     parser = argparse.ArgumentParser(
         description="Package an SB3 checkpoint into a Kaggle-ready tar.gz.",
@@ -599,9 +626,8 @@ def main() -> None:
     parser.add_argument("--policy-mode", choices=("deterministic", "stochastic"),
                         default=None,
                         help="Override the policy sampling mode at inference. "
-                             "If omitted, falls back to the checkpoint's "
-                             "<zip>.meta.json `recommended_policy_mode`, "
-                             "and to 'stochastic' if no sidecar is present.")
+                             "If omitted, the checkpoint sidecar must provide "
+                             "`recommended_policy_mode`.")
     parser.add_argument("--orbit-env-src", type=Path,
                         default=repo / "python_version" / "orbit_env.py",
                         help="Source of the policy class definitions.")
@@ -624,15 +650,7 @@ def main() -> None:
     consts = capture_constants()
 
     meta = _read_meta(ckpt)
-    if args.policy_mode is not None:
-        deterministic = (args.policy_mode == "deterministic")
-        mode_source = f"--policy-mode={args.policy_mode}"
-    else:
-        deterministic = _is_deterministic(meta)
-        mode_source = (
-            f"meta.recommended_policy_mode={meta.get('recommended_policy_mode')!r}"
-            if meta else "default (no sidecar)"
-        )
+    deterministic, mode_source = resolve_policy_mode(args.policy_mode, meta)
 
     # Filename suffix encodes the policy mode so det/stoch builds of the
     # same checkpoint don't clobber each other.

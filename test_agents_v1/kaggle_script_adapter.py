@@ -36,6 +36,7 @@ from typing import Any, Callable
 import numpy as np
 
 import orbit_wars_rs
+from orbit_contract import infer_num_agents_from_initial_planets, seat_ordered_planet_indices
 from orbit_env import ACTION_CHANNELS, MAX_PLANETS, SHIP_BUCKETS
 
 _SUN_CX = float(orbit_wars_rs.CENTER)
@@ -122,6 +123,7 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
     them as `Planet(*p)` / `Fleet(*f)` itself."""
     raw_planets = env.debug_get_planets(env_idx)
     raw_fleets = env.debug_get_fleets(env_idx)
+    raw_comets = env.debug_get_comets(env_idx)
 
     # `step` injection bypasses the lib's module-global _TURN_COUNTER
     # heuristic, which would otherwise corrupt across our parallel envs.
@@ -155,6 +157,14 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
     # `comet_planet_ids`: read off the is_comet flag (column 9) since it's
     # no longer carried in the planet tuple itself.
     comet_ids = [int(p[0]) for p in raw_planets if bool(p[9])]
+    comets = [
+        {
+            "planet_ids": [int(pid) for pid in planet_ids],
+            "paths": [[[float(x), float(y)] for (x, y) in path] for path in paths],
+            "path_index": int(path_index),
+        }
+        for planet_ids, paths, path_index in raw_comets
+    ]
 
     return {
         "player": int(seat),
@@ -164,7 +174,7 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
         "fleets": fleets_7,
         "initial_planets": initial_7,
         "comet_planet_ids": comet_ids,
-        "comets": [],
+        "comets": comets,
         "angular_velocity": angular_velocity,
         "remainingOverageTime": 60.0,
     }
@@ -193,28 +203,31 @@ def _quantize_ships_to_bucket(ships_raw: float, source_ships: float) -> int:
 
 def _moves_to_action_row(
     moves: list[Any],
-    raw_planets: list[tuple],
+    kaggle_obs: dict[str, Any],
     seat: int,
     angular_velocity: float,
 ) -> np.ndarray:
     """Convert a script's move list into a (MAX_PLANETS, ACTION_CHANNELS) row.
 
-    `raw_planets` is the env's debug planet list (tuples in id-ascending
-    order). Mine and enemy slot orderings match what the Rust action decoder
-    expects (see env.rs:1582-1591): mine[k] / enemy[k] are id-ascending
-    within the player partition.
+    Slot order must match the training pipeline exactly: mine/enemy partitions
+    are sorted in the seat-canonical order derived from each planet's initial
+    coordinates, then tied by planet id. This mirrors Rust
+    `compute_step_caches()` and the packaged submission builder.
     """
     out = np.zeros((MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+    raw_planets = list(kaggle_obs.get("planets", []) or [])
+    initial_planets = list(kaggle_obs.get("initial_planets", []) or [])
+    num_agents = infer_num_agents_from_initial_planets(initial_planets)
 
-    # Partition planets by owner from the seat's perspective. Order is
-    # already id-ascending because the env yields planets in id order.
-    mine: list[tuple] = []
-    enemy: list[tuple] = []  # everyone-not-mine, including neutral
-    for p in raw_planets:
-        if int(p[1]) == seat:
-            mine.append(p)
-        else:
-            enemy.append(p)
+    mine_indices, enemy_indices = seat_ordered_planet_indices(
+        raw_planets,
+        initial_planets,
+        seat,
+        num_agents,
+        float(orbit_wars_rs.BOARD_SIZE),
+    )
+    mine = [raw_planets[idx] for idx in mine_indices]
+    enemy = [raw_planets[idx] for idx in enemy_indices]
 
     if not mine or not moves:
         return out
@@ -559,7 +572,7 @@ def wrap_kaggle_agent(
                 continue
             out[local_i] = _moves_to_action_row(
                 payload or [],
-                obs_list[local_i]["planets"],
+                obs_list[local_i],
                 seat,
                 obs_list[local_i]["angular_velocity"],
             )

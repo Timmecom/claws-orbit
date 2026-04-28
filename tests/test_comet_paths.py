@@ -54,18 +54,18 @@ def test_comet_group_is_four_symmetric_paths():
         assert len(set(lens)) == 1, f"seed {seed}: path lens {lens}"
         L = lens[0]
         assert 5 <= L <= 40, f"seed {seed}: path length {L} outside [5,40]"
-        # Verify symmetry.
+        # Verify 4-fold rotational symmetry.
         for i in range(L):
             x0, y0 = paths[0][i]
             x1, y1 = paths[1][i]
             x2, y2 = paths[2][i]
             x3, y3 = paths[3][i]
-            assert abs((BOARD_SIZE - x0) - x1) < 1e-9
-            assert abs(y0 - y1) < 1e-9
-            assert abs(x0 - x2) < 1e-9
-            assert abs((BOARD_SIZE - y0) - y2) < 1e-9
-            assert abs((BOARD_SIZE - x0) - x3) < 1e-9
-            assert abs((BOARD_SIZE - y0) - y3) < 1e-9
+            assert abs((BOARD_SIZE - y0) - x1) < 1e-9
+            assert abs(x0 - y1) < 1e-9
+            assert abs((BOARD_SIZE - y1) - x3) < 1e-9
+            assert abs(x1 - y3) < 1e-9
+            assert abs((BOARD_SIZE - y3) - x2) < 1e-9
+            assert abs(x3 - y2) < 1e-9
 
 
 def test_comet_paths_on_board():

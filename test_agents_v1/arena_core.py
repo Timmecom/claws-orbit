@@ -16,7 +16,9 @@ PYTHON_VERSION_DIR = REPO_ROOT / "python_version"
 if str(PYTHON_VERSION_DIR) not in sys.path:
     sys.path.insert(0, str(PYTHON_VERSION_DIR))
 
-import orbit_wars_rs
+from orbit_wars_rs_bootstrap import ensure_orbit_wars_rs
+
+orbit_wars_rs = ensure_orbit_wars_rs()
 from orbit_env import (
     ACTION_CHANNELS,
     MAX_PLANETS,
@@ -88,7 +90,12 @@ def load_competitor_metadata(spec: str) -> dict[str, Any] | None:
 
 def recommended_policy_mode(spec: str) -> str:
     metadata = load_competitor_metadata(spec)
-    mode = metadata.get("recommended_policy_mode", "stochastic") if metadata else "stochastic"
+    if metadata is None or "recommended_policy_mode" not in metadata:
+        raise ValueError(
+            "Checkpoint metadata with recommended_policy_mode is required for "
+            f"{spec!r}. Pass --policy-mode explicitly or add {checkpoint_metadata_path(spec)}."
+        )
+    mode = metadata["recommended_policy_mode"]
     if mode not in POLICY_MODE_CHOICES:
         raise ValueError(f"Unsupported recommended policy mode {mode!r} in {checkpoint_metadata_path(spec)}")
     return mode
@@ -98,6 +105,26 @@ def policy_mode_to_deterministic(policy_mode: str) -> bool:
     if policy_mode not in POLICY_MODE_CHOICES:
         raise ValueError(f"Unsupported policy mode: {policy_mode!r}")
     return policy_mode == "deterministic"
+
+
+def resolve_policy_mode(agent_specs: list[str], policy_mode: str | None) -> str:
+    if policy_mode is not None:
+        if policy_mode not in POLICY_MODE_CHOICES:
+            raise ValueError(f"Unsupported policy mode: {policy_mode!r}")
+        return policy_mode
+
+    learned_specs = [spec for spec in agent_specs if is_learned_spec(spec)]
+    if not learned_specs:
+        return "stochastic"
+
+    modes = {recommended_policy_mode(spec) for spec in learned_specs}
+    if len(modes) != 1:
+        raise ValueError(
+            "Learned competitors disagree on recommended_policy_mode. "
+            f"Found {sorted(modes)} across: {', '.join(learned_specs)}. "
+            "Pass --policy-mode explicitly."
+        )
+    return next(iter(modes))
 
 
 def resolve_players(agent_specs: list[str], players: int | str) -> int:
@@ -174,7 +201,10 @@ def _load_python_agent(spec: str) -> tuple[Any, str, bool]:
     can ``from kaggle_environments... import Planet, Fleet`` without the
     real package.
     """
-    from kaggle_script_adapter import install_kaggle_stub, wrap_kaggle_agent
+    try:
+        from test_agents_v1.kaggle_script_adapter import install_kaggle_stub, wrap_kaggle_agent
+    except ModuleNotFoundError:
+        from kaggle_script_adapter import install_kaggle_stub, wrap_kaggle_agent
 
     install_kaggle_stub()
 

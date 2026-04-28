@@ -6,7 +6,8 @@ parallel across CPU cores (GIL released, `rayon` over env chunks).
 
 - Zero-copy NumPy I/O via the `numpy` crate (PyO3 0.20).
 - Per-env `ChaCha8` RNG for deterministic, reproducible seeding.
-- Fixed-shape observation/action tensors: `OBS_DIM=1683`, `ACTION_DIM=120`.
+- Fixed-shape training/inference contract: `OBS_DIM=2929`, `ACTION_DIM=132`,
+  `MAX_PLANETS=44`, `PLANET_FEATS=33`, `GLOBAL_FEATS=25`, `TARGET_INDEX_DIM=88`.
 - Same game rules and step ordering as the original Python interpreter.
 
 Benchmark on this machine (`example.py`, 4096 envs × 200 steps, 2 agents):
@@ -67,7 +68,7 @@ Verify:
 
 ```bash
 python -c "import orbit_wars_rs; print(orbit_wars_rs.OBS_DIM, orbit_wars_rs.ACTION_DIM)"
-# -> 2420 120
+# -> 2929 132
 python example.py # might need to first pip install -r requirements.txt
 ```
 
@@ -83,7 +84,7 @@ env = orbit_wars_rs.VectorizedOrbitWars(
 
 obs = env.reset()                                 # (num_envs, num_agents, OBS_DIM)
 actions = np.zeros((4096, 2, orbit_wars_rs.ACTION_DIM), dtype=np.float64)
-# Each of MAX_ACTIONS=40 slots is (from_planet_id, angle, ships).
+# Each of MAX_ACTIONS=44 slots is (from_planet_id, angle, ships).
 # from_planet_id = -1 marks a no-op slot.
 actions[:, :, 0::3] = -1.0
 
@@ -118,20 +119,53 @@ env.debug_set_state(idx, planets, fleets, comets, angular_velocity,
 env.debug_step_one(idx, actions_per_player)
 ```
 
+## Training-standard contract
+
+The live source of truth is the Rust env plus `python_version/orbit_env.py`.
+
+- Observation layout is seat-canonical `[mine | enemy | globals]`.
+- Each planet block is `MAX_PLANETS * PLANET_FEATS = 1452`.
+- Global features occupy the final `GLOBAL_FEATS = 25` entries.
+- Target slots index the unified `[mine | enemy]` table:
+  - `0..MAX_PLANETS-1` address the mine block
+  - `MAX_PLANETS..2*MAX_PLANETS-1` address the enemy block
+- The policy action space is `MultiDiscrete([2, 88, 4] * 44)`, emitted and
+  compiled as `(MAX_PLANETS, 3)` with channels:
+  - launch: `0=no-op`, `1=launch`
+  - target slot: `0..87`
+  - ship bucket: `0..3`
+- Seat ordering is canonicalized for both 2-player and 4-player modes from
+  transformed initial coordinates plus `planet.id`. Training, native arena
+  eval/watch, Kaggle-style `.py` adaptation, and submission packaging now all
+  use the same ordering.
+
 ## Running the tests
 
 ```bash
-pytest tests/ -v
-# -> 48 passed
+.\.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-`tests/conftest.py` inserts `python_version/` onto `sys.path` so the original
-`orbit_wars` module is importable alongside the Rust extension for side-by-side
-comparison.
+`tests/conftest.py` inserts `python_version/` onto `sys.path` and uses
+`python_version/orbit_wars_rs_bootstrap.py` to import or install the newest
+local `orbit_wars_rs` wheel into the active environment. The same bootstrap
+path is used by the native arena tools and `submissions/package.py`.
 
 ## Test coverage
 
-48 tests, all passing, across four areas:
+The suite now also covers the training-standard parity paths that used to be
+the main gaps:
+
+- 2-player and 4-player packaged-submission observation parity
+- 2-player and 4-player packaged-submission action decode parity, including
+  static, sun-crossing, rotating-target, and comet-target cases
+- Kaggle-style `.py` adapter parity for canonical source-slot and target-slot
+  mapping, comet-path preservation, and end-to-end native arena execution
+- packaged tarball cold-start smoke coverage for both deterministic and
+  stochastic policy modes
+- arena metadata enforcement for `num_players` and `recommended_policy_mode`
+
+The older detailed breakdown below still describes the original Rust-port
+validation layers; it is no longer the full inventory of coverage.
 
 ### 1. Math primitives — `tests/test_math.py` (8)
 
@@ -211,7 +245,10 @@ Full-step equivalence vs `orbit_wars.interpreter` (10, parametrized over seeds):
 
 ## What is **not** tested
 
-Intentional or acknowledged gaps:
+Remaining gaps are now smaller than this legacy list suggests. In particular,
+observation/action parity, Kaggle adapter parity, 4-player submission parity,
+packaging smoke, and arena metadata enforcement are now covered. The items
+below are the main lower-level areas that are still comparatively lighter.
 
 ### Randomized generation paths compared byte-for-byte
 Planet layout and comet paths use Rust `ChaCha8Rng`; the original uses unseeded

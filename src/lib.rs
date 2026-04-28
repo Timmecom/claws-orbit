@@ -3,8 +3,8 @@ mod gen;
 
 use env::{
     CometGroup, Fleet, OrbitEnv, Planet, ACTION_DIM, ENEMY_PLANET_BLOCK, GLOBAL_FEATS,
-    INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM, PLANET_FEATS,
-    REWARD_CLIP, SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
+    INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM, PLANET_FEATS, REWARD_CLIP,
+    SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{IntoPyArray, PyArray2, PyArray3, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -218,7 +218,16 @@ impl VectorizedOrbitWars {
                 .zip(terminated.par_iter_mut())
                 .zip(is_success.par_iter_mut())
                 .for_each(
-                    |(((((((env_idx_and_env, act_chunk), obs_out), rew_out), done_out), mask_out), term_out), succ_out)| {
+                    |(
+                        (
+                            (
+                                ((((env_idx_and_env, act_chunk), obs_out), rew_out), done_out),
+                                mask_out,
+                            ),
+                            term_out,
+                        ),
+                        succ_out,
+                    )| {
                         let (_idx, env) = env_idx_and_env;
 
                         // Build per-player action slice references
@@ -372,10 +381,7 @@ impl VectorizedOrbitWars {
                 paths.append(path)?;
             }
             let ids = PyList::new(py, g.planet_ids.iter().map(|i| i.into_py(py)));
-            let tup = PyTuple::new(
-                py,
-                &[ids.into(), paths.into(), g.path_index.into_py(py)],
-            );
+            let tup = PyTuple::new(py, &[ids.into(), paths.into(), g.path_index.into_py(py)]);
             list.append(tup)?;
         }
         Ok(list.into())
@@ -459,6 +465,11 @@ impl VectorizedOrbitWars {
         env.step_count = step_count;
         env.next_fleet_id = next_fleet_id;
         env.next_planet_id = next_planet_id;
+        env.prod_per_planet_initial = if env.planets.is_empty() {
+            0.0
+        } else {
+            env.planets.iter().map(|p| p.production).sum::<f64>() / env.planets.len() as f64
+        };
         env.done = false;
         for r in env.rewards.iter_mut() {
             *r = 0.0;
@@ -529,10 +540,7 @@ impl VectorizedOrbitWars {
                 });
         });
 
-        let obs_arr = obs
-            .into_pyarray(py)
-            .reshape([num_envs, OBS_DIM])
-            .unwrap();
+        let obs_arr = obs.into_pyarray(py).reshape([num_envs, OBS_DIM]).unwrap();
         let opp_arr = opp_obs
             .into_pyarray(py)
             .reshape([num_envs, num_opps, OBS_DIM])
@@ -613,7 +621,22 @@ impl VectorizedOrbitWars {
                 .zip(src_mask_out.par_chunks_mut(MAX_PLANETS))
                 .zip(tgt_mask_out.par_chunks_mut(TARGET_INDEX_DIM))
                 .for_each(
-                    |(((((((((env, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot), term_slot), succ_slot), src_mask_slot), tgt_mask_slot)| {
+                    |(
+                        (
+                            (
+                                (
+                                    (
+                                        ((((env, nn_chunk), obs_slot), opp_slot), rew_slot),
+                                        done_slot,
+                                    ),
+                                    term_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            src_mask_slot,
+                        ),
+                        tgt_mask_slot,
+                    )| {
                         // --- 1. Compile per-player dense actions; track invalid count for the LEARNER ---
                         // Build the pre-step partition cache once for action compilation.
                         let pre_caches = env.compute_step_caches();
@@ -660,10 +683,16 @@ impl VectorizedOrbitWars {
                         // --- 5. Reward = terminal + 0.20*(γΦ' − Φ) − 0.01*invalid, clipped ---
                         let terminal = if env.done {
                             env.rewards[learner_idx]
-                        } else { 0.0 };
+                        } else {
+                            0.0
+                        };
                         let dense = SHAPING_SCALE
                             * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                        let invalid = if learner_invalid > 0 { INVALID_PENALTY } else { 0.0 };
+                        let invalid = if learner_invalid > 0 {
+                            INVALID_PENALTY
+                        } else {
+                            0.0
+                        };
                         *rew_slot = (terminal + dense - invalid).clamp(-REWARD_CLIP, REWARD_CLIP);
 
                         if env.done {
@@ -711,10 +740,14 @@ impl VectorizedOrbitWars {
 
                         // --- 8. Action masks for the learner (reuse caches) ---
                         env.write_action_mask_with_caches(
-                            learner_idx as i32, src_mask_slot, &caches,
+                            learner_idx as i32,
+                            src_mask_slot,
+                            &caches,
                         );
                         env.write_target_mask_with_caches(
-                            learner_idx as i32, tgt_mask_slot, &caches,
+                            learner_idx as i32,
+                            tgt_mask_slot,
+                            &caches,
                         );
                     },
                 );
@@ -786,10 +819,14 @@ impl VectorizedOrbitWars {
                     let caches = env.compute_step_caches();
                     let mut opi = 0usize;
                     for p in 0..num_agents {
-                        if p == learner_idx { continue; }
+                        if p == learner_idx {
+                            continue;
+                        }
                         let base = opi * row_len;
                         env.fill_random_opp_actions_with_caches(
-                            p as i32, &mut slot[base..base + row_len], &caches,
+                            p as i32,
+                            &mut slot[base..base + row_len],
+                            &caches,
                         );
                         opi += 1;
                     }

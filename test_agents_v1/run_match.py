@@ -12,6 +12,7 @@ from arena_core import (
     ROLE_LABELS,
     policy_mode_to_deterministic,
     resolve_fill,
+    resolve_policy_mode,
     resolve_players,
     run_series,
     summarize_free_for_all,
@@ -29,7 +30,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="cpu")
     parser.add_argument("--parallel-envs", type=int, default=64, help="Number of Rust envs to batch in parallel")
-    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default="stochastic")
+    parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
     parser.add_argument("--quiet", action="store_true", help="Only print summary")
     parser.add_argument("--replay-every", type=int, default=0, help="Save a replay every N games")
     args = parser.parse_args()
@@ -37,7 +38,8 @@ def main() -> None:
     requested_players = args.players if args.players == "auto" else int(args.players)
     players = resolve_players(args.agents, requested_players)
     fill = resolve_fill(players, args.fill, args.agents, auto_from_players=args.players == "auto")
-    deterministic = policy_mode_to_deterministic(args.policy_mode)
+    policy_mode = resolve_policy_mode(args.agents, args.policy_mode)
+    deterministic = policy_mode_to_deterministic(policy_mode)
 
     if players == 2 and len(args.agents) != 2:
         parser.error("2-player mode requires exactly 2 competitor specs.")
@@ -49,7 +51,7 @@ def main() -> None:
     fill_label = fill if fill is not None else "none"
     print(
         f"Resolved evaluation config: players={players} fill={fill_label} "
-        f"policy_mode={args.policy_mode} parallel_envs={args.parallel_envs}"
+        f"policy_mode={policy_mode} parallel_envs={args.parallel_envs}"
     )
 
     results = run_series(

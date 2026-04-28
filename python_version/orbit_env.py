@@ -20,8 +20,8 @@ There is NO per-env Python loop, no `_normalize_view`, no
 
 Conventions
 -----------
-- Feature/entity constants mirror Rust: `MAX_PLANETS=40`, `PLANET_FEATS=30`,
-  `GLOBAL_FEATS=20`, `TARGET_INDEX_DIM = 2 * MAX_PLANETS = 80`.
+- Feature/entity constants mirror Rust: `MAX_PLANETS=44`, `PLANET_FEATS=33`,
+  `GLOBAL_FEATS=25`, `TARGET_INDEX_DIM = 2 * MAX_PLANETS = 88`.
 - Observation layout is `[my_planet_block | enemy_planet_block | globals]`,
   each planet block packed in ascending `planet.id` order, all values in
   `[-1, +1]`. Pad slots emit `active = -1`. Per-fleet block was removed —
@@ -41,35 +41,92 @@ import math
 from typing import Any, Callable, Optional
 
 import numpy as np
-import torch
-import torch.nn as nn
-from gymnasium import spaces
 
-from sb4.common.distributions import Distribution
-from sb4.common.policies import ActorCriticPolicy
-from sb4.common.torch_layers import BaseFeaturesExtractor
-from sb4.common.type_aliases import Schedule
-from sb4.common.vec_env import VecEnv
-from torch.amp import autocast
+
+def _missing_dependency(name: str):
+    raise ModuleNotFoundError(
+        f"Optional dependency '{name}' is required for this training/inference path."
+    )
+
+
+try:
+    import torch
+    import torch.nn as nn
+    from torch.amp import autocast
+except ModuleNotFoundError:  # pragma: no cover - exercised via import fallback
+    torch = None
+
+    class _NNStub:
+        class Module:
+            pass
+
+        @staticmethod
+        def Parameter(*args, **kwargs):
+            _missing_dependency("torch")
+
+    nn = _NNStub()
+
+    def autocast(*args, **kwargs):
+        return nullcontext()
+
+
+try:
+    from gymnasium import spaces
+except ModuleNotFoundError:  # pragma: no cover - exercised via import fallback
+    class _SpacesStub:
+        def __getattr__(self, _name):
+            _missing_dependency("gymnasium")
+
+    spaces = _SpacesStub()
+
+
+try:
+    from sb4.common.distributions import Distribution
+    from sb4.common.policies import ActorCriticPolicy
+    from sb4.common.torch_layers import BaseFeaturesExtractor
+    from sb4.common.type_aliases import Schedule
+    from sb4.common.vec_env import VecEnv
+except ModuleNotFoundError:  # pragma: no cover - exercised via import fallback
+    class Distribution:
+        pass
+
+    class ActorCriticPolicy:
+        pass
+
+    class BaseFeaturesExtractor:
+        pass
+
+    Schedule = Any
+
+    class VecEnv:
+        pass
+
+
+def _torch_inference_mode():
+    if torch is None:
+        def decorator(fn):
+            return fn
+        return decorator
+    return torch.inference_mode()
 
 import orbit_wars_rs
 
 # ---------------------------------------------------------------------------
 # Constants (mirror Rust build)
 # ---------------------------------------------------------------------------
-MAX_PLANETS: int = orbit_wars_rs.MAX_PLANETS          # 40
+MAX_PLANETS: int = orbit_wars_rs.MAX_PLANETS          # 44
 MAX_ACTIONS: int = orbit_wars_rs.MAX_ACTIONS          # == MAX_PLANETS
-OBS_DIM: int = orbit_wars_rs.OBS_DIM                  # 2420
+OBS_DIM: int = orbit_wars_rs.OBS_DIM                  # 2929
 ACTION_DIM: int = orbit_wars_rs.ACTION_DIM
 LAUNCH_CHOICES: int = 2
 SHIP_BUCKETS: int = 4
 ACTION_CHANNELS: int = 3
 
-PLANET_FEATS: int = orbit_wars_rs.PLANET_FEATS        # 30
-GLOBAL_FEATS: int = orbit_wars_rs.GLOBAL_FEATS        # 20
-TARGET_INDEX_DIM: int = orbit_wars_rs.TARGET_INDEX_DIM  # 80 = 2 * MAX_PLANETS
-MY_PLANET_BLOCK: int = orbit_wars_rs.MY_PLANET_BLOCK    # 1200
-ENEMY_PLANET_BLOCK: int = orbit_wars_rs.ENEMY_PLANET_BLOCK  # 1200
+PLANET_FEATS: int = orbit_wars_rs.PLANET_FEATS        # 33
+GLOBAL_FEATS: int = orbit_wars_rs.GLOBAL_FEATS        # 25
+TARGET_INDEX_DIM: int = orbit_wars_rs.TARGET_INDEX_DIM  # 88 = 2 * MAX_PLANETS
+MY_PLANET_BLOCK: int = orbit_wars_rs.MY_PLANET_BLOCK    # 1452
+ENEMY_PLANET_BLOCK: int = orbit_wars_rs.ENEMY_PLANET_BLOCK  # 1452
 
 OBS_FEATURES: int = PLANET_FEATS
 
@@ -93,10 +150,12 @@ _PLANET_BLOCK_END = _MY_BLOCK + _EN_BLOCK
 # separately, so anything that wants "all planets" should use _ALL_PLANET_SLOTS
 # (= 2 * MAX_PLANETS) via the `_all_planets_*` helpers below.
 _P_BLOCK = _MY_BLOCK                   # legacy alias for the my-planet slice
-_ALL_PLANET_SLOTS = 2 * MAX_PLANETS    # 80
+_ALL_PLANET_SLOTS = 2 * MAX_PLANETS    # 88
 
 
 def _maybe_autocast(device: torch.device):
+    if torch is None:
+        return nullcontext()
     if str(device.type) == "cuda":
         return autocast(device_type="cuda", dtype=torch.bfloat16)
     return nullcontext()
@@ -803,8 +862,10 @@ class SB3Opponent:
             )
             self._model.policy.eval()
 
-    @torch.inference_mode()
+    @_torch_inference_mode()
     def __call__(self, obs: np.ndarray) -> np.ndarray:
+        if torch is None:
+            _missing_dependency("torch")
         self._lazy_load()
         batch, num_opps, width = obs.shape
         flat = obs.reshape(batch * num_opps, width)

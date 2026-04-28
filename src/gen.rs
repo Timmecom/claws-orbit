@@ -1,6 +1,5 @@
 use crate::env::{
-    Planet, BOARD_SIZE, CENTER, COMET_RADIUS, PLANET_CLEARANCE, ROTATION_RADIUS_LIMIT,
-    SUN_RADIUS,
+    Planet, BOARD_SIZE, CENTER, COMET_RADIUS, PLANET_CLEARANCE, ROTATION_RADIUS_LIMIT, SUN_RADIUS,
 };
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
@@ -64,10 +63,34 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         let ships = s1.min(s2) as f64;
 
         let tps = [
-            TmpPlanet { x, y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y, r, ships, prod },
-            TmpPlanet { x, y: BOARD_SIZE - y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y: BOARD_SIZE - y, r, ships, prod },
+            TmpPlanet {
+                x: y,
+                y: x,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x: BOARD_SIZE - x,
+                y,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x,
+                y: BOARD_SIZE - y,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x: BOARD_SIZE - y,
+                y: BOARD_SIZE - x,
+                r,
+                ships,
+                prod,
+            },
         ];
 
         let mut valid = true;
@@ -101,69 +124,6 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         }
     }
 
-    // Phase 1.5: diagonal orbiting group
-    for _ in 0..1000 {
-        let prod = rng.gen_range(1..=5) as f64;
-        let r = 1.0 + prod.ln();
-        let min_orbital = SUN_RADIUS + r + 10.0;
-        let max_orbital = ROTATION_RADIUS_LIMIT - r;
-        if min_orbital >= max_orbital {
-            continue;
-        }
-        let orbital_r = rng.gen_range(min_orbital..max_orbital);
-        let x = CENTER + orbital_r * (PI / 4.0).cos();
-        let y = CENTER + orbital_r * (PI / 4.0).sin();
-        let s1 = rng.gen_range(5..=99);
-        let s2 = rng.gen_range(5..=99);
-        let ships = s1.min(s2) as f64;
-
-        let tps = [
-            TmpPlanet { x, y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y, r, ships, prod },
-            TmpPlanet { x, y: BOARD_SIZE - y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y: BOARD_SIZE - y, r, ships, prod },
-        ];
-
-        let mut valid = true;
-        'outer: for tp in &tps {
-            let tp_orbital = dist((tp.x, tp.y), (CENTER, CENTER));
-            for p in out.iter() {
-                let p_orbital = dist((p.x, p.y), (CENTER, CENTER));
-                let p_is_static = p_orbital + p.radius >= ROTATION_RADIUS_LIMIT;
-                if dist((p.x, p.y), (tp.x, tp.y)) < p.radius + tp.r + PLANET_CLEARANCE {
-                    valid = false;
-                    break 'outer;
-                }
-                if p_is_static
-                    && (tp_orbital - p_orbital).abs() < tp.r + p.radius + PLANET_CLEARANCE
-                {
-                    valid = false;
-                    break 'outer;
-                }
-            }
-        }
-        if valid {
-            for tp in &tps {
-                out.push(Planet {
-                    id: id_counter,
-                    owner: -1,
-                    x: tp.x,
-                    y: tp.y,
-                    radius: tp.r,
-                    ships: tp.ships,
-                    production: tp.prod,
-                    init_x: tp.x,
-                    init_y: tp.y,
-                    is_comet: false,
-                    vx: 0.0,
-                    vy: 0.0,
-                });
-                id_counter += 1;
-            }
-            break;
-        }
-    }
-
     // Phase 2: random fill
     let mut attempts = 0usize;
     let max_attempts = 5000usize;
@@ -188,10 +148,34 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         }
         let ships = rng.gen_range(5..=30) as f64;
         let tps = [
-            TmpPlanet { x, y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y, r, ships, prod },
-            TmpPlanet { x, y: BOARD_SIZE - y, r, ships, prod },
-            TmpPlanet { x: BOARD_SIZE - x, y: BOARD_SIZE - y, r, ships, prod },
+            TmpPlanet {
+                x: y,
+                y: x,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x: BOARD_SIZE - x,
+                y,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x,
+                y: BOARD_SIZE - y,
+                r,
+                ships,
+                prod,
+            },
+            TmpPlanet {
+                x: BOARD_SIZE - y,
+                y: BOARD_SIZE - x,
+                r,
+                ships,
+                prod,
+            },
         ];
         let mut valid = true;
         'outer: for tp in &tps {
@@ -368,8 +352,8 @@ pub fn generate_comet_paths(
         // Static planets: 4 sym points per position
         let mut static_hit = false;
         'stat_loop: for i in 0..v {
-            let sx = [vx[i], BOARD_SIZE - vx[i], vx[i], BOARD_SIZE - vx[i]];
-            let sy = [vy[i], vy[i], BOARD_SIZE - vy[i], BOARD_SIZE - vy[i]];
+            let sx = [vy[i], BOARD_SIZE - vx[i], vx[i], BOARD_SIZE - vy[i]];
+            let sy = [vx[i], vy[i], BOARD_SIZE - vy[i], BOARD_SIZE - vx[i]];
             for k in 0..4 {
                 for (px, py, pr) in &stat {
                     let d2 = (sx[k] - px).powi(2) + (sy[k] - py).powi(2);
@@ -389,8 +373,8 @@ pub fn generate_comet_paths(
         if !orb_info.is_empty() {
             'orb_loop: for i in 0..v {
                 let game_step = i as f64 + (spawn_step as f64 - 1.0);
-                let sx = [vx[i], BOARD_SIZE - vx[i], vx[i], BOARD_SIZE - vx[i]];
-                let sy = [vy[i], vy[i], BOARD_SIZE - vy[i], BOARD_SIZE - vy[i]];
+                let sx = [vy[i], BOARD_SIZE - vx[i], vx[i], BOARD_SIZE - vy[i]];
+                let sy = [vx[i], vy[i], BOARD_SIZE - vy[i], BOARD_SIZE - vx[i]];
                 for (rr, ang0, pr) in &orb_info {
                     let cur_angle = ang0 + angular_velocity * game_step;
                     let opx = CENTER + rr * cur_angle.cos();
@@ -409,8 +393,8 @@ pub fn generate_comet_paths(
             continue;
         }
 
-        // Build 4 symmetric paths
-        let p1: Vec<(f64, f64)> = vx.iter().zip(vy.iter()).map(|(x, y)| (*x, *y)).collect();
+        // Build 4 rotationally symmetric paths.
+        let p1: Vec<(f64, f64)> = vx.iter().zip(vy.iter()).map(|(x, y)| (*y, *x)).collect();
         let p2: Vec<(f64, f64)> = vx
             .iter()
             .zip(vy.iter())
@@ -424,7 +408,7 @@ pub fn generate_comet_paths(
         let p4: Vec<(f64, f64)> = vx
             .iter()
             .zip(vy.iter())
-            .map(|(x, y)| (BOARD_SIZE - x, BOARD_SIZE - y))
+            .map(|(x, y)| (BOARD_SIZE - y, BOARD_SIZE - x))
             .collect();
         return Some(vec![p1, p2, p3, p4]);
     }

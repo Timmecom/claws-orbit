@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import numpy as np
-import torch
+import pytest
+
+torch = pytest.importorskip("torch")
 
 import orbit_wars_rs
 from orbit_env import (
     ACTION_LOGITS_PER_PLANET,
+    ENEMY_PLANET_BLOCK,
     LAUNCH_CHOICES,
     MASK_FILL_VALUE,
     MAX_PLANETS,
+    MY_PLANET_BLOCK,
     OBS_DIM,
     PLANET_FEATS,
     action_legality_stats,
@@ -20,16 +24,13 @@ from orbit_env import (
 
 def _make_obs() -> np.ndarray:
     obs = np.zeros((1, OBS_DIM), dtype=np.float32)
-    planets = obs[:, : MAX_PLANETS * PLANET_FEATS].reshape(1, MAX_PLANETS, PLANET_FEATS)
+    mine = obs[:, :MY_PLANET_BLOCK].reshape(1, MAX_PLANETS, PLANET_FEATS)
+    enemy = obs[:, MY_PLANET_BLOCK : MY_PLANET_BLOCK + ENEMY_PLANET_BLOCK].reshape(
+        1, MAX_PLANETS, PLANET_FEATS
+    )
 
-    planets[0, 0, 0] = 1.0
-    planets[0, 0, 2] = 1.0
-
-    planets[0, 1, 0] = 1.0
-    planets[0, 1, 3] = 1.0
-
-    planets[0, 2, 0] = 1.0
-    planets[0, 2, 2] = 1.0
+    mine[0, 0, 0] = 1.0
+    enemy[0, 0, 0] = 1.0
 
     return obs
 
@@ -41,7 +42,7 @@ def test_pointer_masks_self_and_inactive_targets() -> None:
 
     target_start = LAUNCH_CHOICES
     assert masked[0, 0, target_start + 0].item() == MASK_FILL_VALUE
-    assert masked[0, 0, target_start + 1].item() == 0.0
+    assert masked[0, 0, target_start + MAX_PLANETS].item() == 0.0
     assert masked[0, 0, target_start + 5].item() == MASK_FILL_VALUE
 
 
@@ -62,7 +63,7 @@ def test_decode_action_logits_avoids_masked_targets_and_sources() -> None:
 
     logits[0, 0, 1] = 5.0
     logits[0, 0, LAUNCH_CHOICES + 0] = 100.0
-    logits[0, 0, LAUNCH_CHOICES + 1] = 50.0
+    logits[0, 0, LAUNCH_CHOICES + MAX_PLANETS] = 50.0
 
     logits[0, 1, 1] = 100.0
     logits[0, 1, LAUNCH_CHOICES + 0] = 100.0
@@ -70,7 +71,7 @@ def test_decode_action_logits_avoids_masked_targets_and_sources() -> None:
     actions = decode_action_logits_numpy(logits.reshape(1, -1), obs, deterministic=True).reshape(1, MAX_PLANETS, 3)
 
     assert actions[0, 0, 0] == 1.0
-    assert actions[0, 0, 1] == 1.0
+    assert actions[0, 0, 1] == MAX_PLANETS
     assert actions[0, 1, 0] == 0.0
 
 

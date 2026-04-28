@@ -27,7 +27,9 @@ if _PY_DIR not in sys.path:
     sys.path.insert(0, _PY_DIR)
 
 import orbit_wars as py_orbit  # noqa: E402
-import orbit_wars_rs  # noqa: E402
+from orbit_wars_rs_bootstrap import ensure_orbit_wars_rs  # noqa: E402
+
+orbit_wars_rs = ensure_orbit_wars_rs()  # noqa: E402
 
 
 @pytest.fixture
