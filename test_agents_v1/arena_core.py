@@ -311,6 +311,87 @@ def wilson_lower_bound(wins: int, n: int, z: float = 1.96) -> float:
     return max(0.0, (center - spread) / denom)
 
 
+def fit_regularized_elo_ratings(
+    labels: list[str],
+    pairings: list[dict[str, Any]],
+    *,
+    base_rating: float = 1500.0,
+    regularization: float = 1.0,
+    max_iter: int = 100,
+    tol: float = 1e-8,
+    damping: float = 1.0,
+) -> dict[str, float]:
+    """Fit order-independent Elo-like ratings from aggregate pair results.
+
+    Uses a Bradley-Terry style logistic model with explicit L2 regularization
+    on strengths so perfectly separated results remain finite.
+    """
+    ordered_labels = list(labels)
+    if not ordered_labels:
+        return {}
+
+    if len(ordered_labels) == 1:
+        return {ordered_labels[0]: float(base_rating)}
+
+    idx = {label: i for i, label in enumerate(ordered_labels)}
+    theta = np.zeros(len(ordered_labels), dtype=float)
+    elo_to_theta = math.log(10.0) / 400.0
+    theta_to_elo = 400.0 / math.log(10.0)
+    lambda_reg = max(float(regularization), 1e-9)
+    step_scale = min(max(float(damping), 1e-3), 1.0)
+
+    for _ in range(max_iter):
+        gradient = -lambda_reg * theta
+        hessian = np.eye(len(ordered_labels), dtype=float) * lambda_reg
+
+        for pairing in pairings:
+            left = pairing["left_label"]
+            right = pairing["right_label"]
+            games = int(pairing["games"])
+            if games <= 0:
+                continue
+
+            i = idx[left]
+            j = idx[right]
+            score_left = float(pairing["wins_left"]) + 0.5 * float(pairing["ties"])
+            diff = theta[i] - theta[j]
+
+            if diff >= 0.0:
+                exp_neg = math.exp(-diff)
+                p_left = 1.0 / (1.0 + exp_neg)
+            else:
+                exp_pos = math.exp(diff)
+                p_left = exp_pos / (1.0 + exp_pos)
+
+            residual = score_left - games * p_left
+            curvature = max(games * p_left * (1.0 - p_left), 1e-12)
+
+            gradient[i] += residual
+            gradient[j] -= residual
+
+            hessian[i, i] += curvature
+            hessian[j, j] += curvature
+            hessian[i, j] -= curvature
+            hessian[j, i] -= curvature
+
+        try:
+            delta = np.linalg.solve(hessian, gradient)
+        except np.linalg.LinAlgError:
+            delta = np.linalg.pinv(hessian) @ gradient
+
+        delta -= delta.mean()
+        theta += step_scale * delta
+        theta -= theta.mean()
+
+        if float(np.max(np.abs(delta))) < tol:
+            break
+
+    return {
+        label: float(base_rating + value * theta_to_elo)
+        for label, value in zip(ordered_labels, theta, strict=False)
+    }
+
+
 def update_elo(
     ratings: dict[str, float],
     label_a: str,

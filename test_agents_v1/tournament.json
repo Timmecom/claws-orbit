@@ -1,15 +1,21 @@
 {
   "agents": [
     "starter",
+    "pressure_balancer",
+    "trap_weak_source",
+    "high_prod_starter",
+    "center_controller",
+    "starter_20",
     "rl/checkpoints/training_stage_1/smoke2_11.zip",
     "rl/checkpoints/training_stage_1/smoke3__13.zip",
     "rl/checkpoints/training_stage_1/smoke3__14.zip",
     "rl/checkpoints/training_stage_1/smoke3__17.zip",
-    "rl/checkpoints/training_stage_1/smoke3__20.zip",
-    "rl/checkpoints/training_stage_1/smoke3__24.zip",
-    "rl/checkpoints/training_stage_1/smoke3__25.zip",
-    "rl/checkpoints/training_stage_1/smoke3__26.zip",
-    "rl/checkpoints/training_stage_1/smoke3__27.zip"
+    "rl/checkpoints/training_stage_1/smoke3__32.zip",
+    "rl/checkpoints/training_stage_1/smoke3__35.zip",
+    "rl/checkpoints/training_stage_1/smoke3__36.zip",
+    "rl/checkpoints/training_stage_1/smoke3__37.zip",
+    "rl/checkpoints/training_stage_1/smoke3__38.zip",
+    "rl/checkpoints/training_stage_1/smoke3__39.zip"
   ],
   "n": 500,
   "players": "2",

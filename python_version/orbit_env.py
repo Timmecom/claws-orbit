@@ -519,6 +519,7 @@ class RustOrbitWarsVecEnv(VecEnv):
 
     def step_wait(self):
         self._nn_buf[:, self.LEARNER_IDX] = self._pending_actions
+        need_opp_obs = self.num_players > 1 and self.opponent_fn not in (None, "rust_random")
 
         if self.num_players > 1:
             if self.opponent_fn is None:
@@ -537,17 +538,19 @@ class RustOrbitWarsVecEnv(VecEnv):
                     opp = opp.astype(np.float32, copy=False)
                 self._nn_buf[:, 1:] = opp
 
-        result = self.env.step_compile(self._nn_buf, self.LEARNER_IDX)
+        result = self.env.step_compile_train(self._nn_buf, self.LEARNER_IDX, need_opp_obs)
 
         obs = np.asarray(result["obs"])
-        self._opp_obs = np.asarray(result["opp_obs"])
+        if need_opp_obs:
+            self._opp_obs = np.asarray(result["opp_obs"])
+        elif self._opp_obs is None and self.num_players > 1:
+            self._opp_obs = np.empty((self.num_envs, self.num_players - 1, OBS_DIM), dtype=np.float32)
         # Rust now returns the full reward already: terminal +1/-1, plus dense
         # potential-shaping + invalid-action penalty, clipped to ±REWARD_CLIP.
         # We forward it as-is and let VecNormalize handle reward variance.
         rewards = np.asarray(result["reward"])
         dones = np.asarray(result["done"])
 
-        term_obs = np.asarray(result.get("terminal_obs", obs))
         wins = np.asarray(result.get("is_success", np.zeros_like(dones)))
         terminated = np.asarray(result.get("terminated", dones))
 
@@ -555,9 +558,9 @@ class RustOrbitWarsVecEnv(VecEnv):
             self.opponent_fn.on_episode_end(dones)
 
         infos = [{} for _ in range(self.num_envs)]
-        for i in range(self.num_envs):
-            if dones[i]:
-                infos[i]["terminal_observation"] = term_obs[i]
+        if dones.any():
+            for i in np.flatnonzero(dones):
+                infos[i]["terminal_observation"] = obs[i]
                 infos[i]["is_success"] = bool(wins[i])
                 if not terminated[i]:
                     infos[i]["TimeLimit.truncated"] = True
@@ -1000,6 +1003,414 @@ def _opponent_action_masks(obs: np.ndarray):
     )
 
 
+# ---------------------------------------------------------------------------
+# Diverse vectorized rule-based opponents
+# Paste after _opponent_views() and _opponent_action_masks().
+# ---------------------------------------------------------------------------
+
+def _rb_t(x: np.ndarray) -> np.ndarray:
+    """Expand target-only tensor (B, N, T) to per-source tensor (B, N, 1, T)."""
+    return x[..., None, :]
+
+def _rb_feat(planets: np.ndarray, idx: int, default: float = 0.0) -> np.ndarray:
+    """Safe feature read for compatibility across 30/33-feature schemas."""
+    if planets.shape[-1] > idx:
+        return planets[..., idx]
+    return np.full(planets.shape[:-1], default, dtype=np.float32)
+
+
+def _rb_ship_norm(raw_ships: float) -> float:
+    """Approx inverse of b(min(ships,1000)/1000): 2*x - 1."""
+    return float(2.0 * (raw_ships / 1000.0) - 1.0)
+
+
+def _rb_rand_ship_norm(lo: float, hi: float) -> float:
+    return _rb_ship_norm(np.random.uniform(lo, hi))
+
+
+def _rb_common(obs: np.ndarray):
+    batch, num_opps, _ = obs.shape
+    actions = np.zeros((batch, num_opps, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+
+    v = _opponent_views(obs)
+    can_launch, target_valid = _opponent_action_masks(obs)
+
+    planets = v["all"][..., :TARGET_INDEX_DIM, :]
+    active = v["active"][..., :TARGET_INDEX_DIM]
+    is_mine = v["is_mine"][..., :TARGET_INDEX_DIM]
+
+    neutral = active & (~is_mine) & (_rb_feat(planets, 2) > 0.0)
+    non_mine = active & (~is_mine)
+    enemy = non_mine & (~neutral)
+
+    is_comet = _rb_feat(planets, 1) > 0.0
+    is_rotating = _rb_feat(planets, 26) > 0.0
+    static_like = non_mine & ((~is_rotating) | is_comet)
+
+    x = _rb_feat(planets, 7)
+    y = _rb_feat(planets, 8)
+    src_x = x[..., :MAX_PLANETS][..., :, None]
+    src_y = y[..., :MAX_PLANETS][..., :, None]
+    tgt_x = x[..., None, :]
+    tgt_y = y[..., None, :]
+    dist_sq = (src_x - tgt_x) ** 2 + (src_y - tgt_y) ** 2
+
+    return actions, v, planets, can_launch, target_valid, {
+        "active": active,
+        "non_mine": non_mine,
+        "neutral": neutral,
+        "enemy": enemy,
+        "static_like": static_like,
+        "dist_sq": dist_sq,
+        "x": x,
+        "y": y,
+        "ships": _rb_feat(planets, 13),
+        "log_ships": _rb_feat(planets, 14),
+        "prod": _rb_feat(planets, 12),
+        "prod_share": _rb_feat(planets, 16),
+        "enemy_inbound": _rb_feat(planets, 23),
+        "friendly_inbound": _rb_feat(planets, 22),
+        "near_density": _rb_feat(planets, 24),
+        "targetability": _rb_feat(planets, 31, default=0.0),
+        "sun_cross": _rb_feat(planets, 32, default=-1.0),
+    }
+
+
+def _rb_finish_per_source(
+    actions: np.ndarray,
+    target_valid: np.ndarray,
+    source_ok: np.ndarray,
+    target_ok: np.ndarray,
+    score: np.ndarray,
+    bucket,
+    maximize: bool = True,
+) -> np.ndarray:
+    """
+    source_ok:    (B, N, S)
+    target_ok:    (B, N, T)
+    target_valid: (B, N, S, T)
+    score:        (B, N, T) or (B, N, S, T)
+    """
+    if score.ndim == 3:
+        score = score[..., None, :]
+
+    expected = target_valid.shape
+    if score.shape != expected and score.shape != (expected[0], expected[1], 1, expected[3]):
+        raise ValueError(
+            f"Bad score shape {score.shape}; expected {expected} or "
+            f"{(expected[0], expected[1], 1, expected[3])}"
+        )
+
+    valid = (
+        target_valid
+        & source_ok[..., :, None]
+        & target_ok[..., None, :]
+        & np.isfinite(score)
+    )
+
+    if maximize:
+        masked = np.where(valid, score, -np.inf)
+        best_tgt = np.argmax(masked, axis=-1)
+        best_score = np.take_along_axis(masked, best_tgt[..., None], axis=-1).squeeze(-1)
+        has = np.isfinite(best_score)
+    else:
+        masked = np.where(valid, score, np.inf)
+        best_tgt = np.argmin(masked, axis=-1)
+        best_score = np.take_along_axis(masked, best_tgt[..., None], axis=-1).squeeze(-1)
+        has = np.isfinite(best_score)
+
+    actions[..., 0] = has.astype(np.float32)
+    actions[..., 1] = best_tgt.astype(np.float32)
+
+    if np.isscalar(bucket):
+        actions[..., 2] = float(bucket)
+    else:
+        actions[..., 2] = bucket.astype(np.float32)
+
+    actions[~has, 1] = 0.0
+    actions[~has, 2] = 0.0
+    return actions.astype(np.float32)
+
+def _rb_finish_focus_target(
+    actions: np.ndarray,
+    target_valid: np.ndarray,
+    source_ok: np.ndarray,
+    target_ok: np.ndarray,
+    target_score: np.ndarray,
+    bucket,
+) -> np.ndarray:
+    """
+    Pick one global target per (env, opponent), then let many sources hit it.
+    """
+    masked = np.where(target_ok & np.isfinite(target_score), target_score, -np.inf)
+    best_tgt = np.argmax(masked, axis=-1)  # (B, N)
+    best_score = np.take_along_axis(masked, best_tgt[..., None], axis=-1).squeeze(-1)
+    target_exists = np.isfinite(best_score)
+
+    tgt_idx = np.broadcast_to(best_tgt[..., None, None], (*source_ok.shape, 1))
+    valid_for_src = np.take_along_axis(target_valid, tgt_idx, axis=-1).squeeze(-1)
+
+    has = source_ok & valid_for_src & target_exists[..., None]
+
+    actions[..., 0] = has.astype(np.float32)
+    actions[..., 1] = best_tgt[..., None].astype(np.float32)
+
+    if np.isscalar(bucket):
+        actions[..., 2] = float(bucket)
+    else:
+        actions[..., 2] = bucket.astype(np.float32)
+
+    actions[~has, 1] = 0.0
+    actions[~has, 2] = 0.0
+    return actions.astype(np.float32)
+
+
+# 1) Starter-like: nearest good neutral/static expansion.
+def greedy_neutral_starter_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(35, 75))
+
+    target_ok = m["neutral"] & m["static_like"]
+
+    score = (
+        1.25 * _rb_t(m["prod"])
+        - 0.75 * _rb_t(m["targetability"])
+        - 0.30 * _rb_t(m["ships"])
+        - 0.35 * m["dist_sq"]
+        + np.random.normal(0.0, 0.03, size=m["dist_sq"].shape)
+    )
+
+    bucket = np.random.choice([2, 3], p=[0.35, 0.65])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 2) Starter-like: high-production bias, less distance-sensitive.
+def high_prod_starter_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(50, 130))
+
+    target_ok = m["non_mine"] & (m["sun_cross"] <= 0.0)
+
+    score = (
+        1.80 * _rb_t(m["prod_share"])
+        + 1.20 * _rb_t(m["prod"])
+        - 0.40 * _rb_t(m["targetability"])
+        - 0.15 * m["dist_sq"]
+    )
+
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, SHIP_BUCKETS - 1)
+
+
+# 3) Starter-like but safer: partial sends, keeps reserves.
+def safe_reserve_starter_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(90, 180))
+
+    target_ok = m["neutral"] & m["static_like"] & (m["targetability"] <= np.random.uniform(-0.45, 0.35))
+
+    score = (
+        -0.70 * m["dist_sq"]
+        + 0.90 * _rb_t(m["prod"])
+        - 0.70 * _rb_t(m["targetability"])
+    )
+
+    bucket = np.random.choice([1, 2], p=[0.55, 0.45])  # 50% or 75%
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 4) Starter-like: many sources focus the same expansion target.
+def multi_source_focus_starter_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(45, 110))
+
+    target_ok = m["static_like"] & (m["neutral"] | (m["targetability"] < np.random.uniform(-0.35, 0.15)))
+
+    target_score = (
+        1.50 * m["prod"]
+        - 0.85 * m["targetability"]
+        - 0.20 * m["ships"]
+    )
+
+    return _rb_finish_focus_target(actions, target_valid, source_ok, target_ok, target_score, SHIP_BUCKETS - 1)
+
+
+# 5) Anti-starter-like: reinforce owned planets under inbound pressure.
+def anti_starter_defender_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(70, 180))
+
+    # Targets are own planets with enemy inbound pressure.
+    mine_target = m["active"][..., :MAX_PLANETS]
+    pressured = m["enemy_inbound"][..., :MAX_PLANETS] >= np.random.uniform(-0.65, -0.10)
+    target_ok = np.zeros_like(m["active"], dtype=bool)
+    target_ok[..., :MAX_PLANETS] = mine_target & pressured
+
+    score = (
+        1.60 * _rb_t(m["enemy_inbound"])
+        - 0.35 * _rb_t(m["ships"])
+        - 0.30 * m["dist_sq"]
+    )
+
+    bucket = np.random.choice([0, 1, 2], p=[0.45, 0.40, 0.15])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 6) Anti-starter-like: skip neutrals and hit enemy-owned planets.
+def anti_neutral_rusher_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(45, 120))
+
+    target_ok = m["enemy"]
+
+    score = (
+        1.10 * _rb_t(m["prod"])
+        + 0.70 * _rb_t(m["enemy_inbound"])
+        - 0.40 * _rb_t(m["targetability"])
+        - 0.45 * m["dist_sq"]
+    )
+
+    bucket = np.random.choice([2, 3], p=[0.25, 0.75])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 7) Anti-starter-like: weak/medium source bait, small buckets.
+def trap_weak_source_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    lo = _rb_rand_ship_norm(25, 45)
+    hi = _rb_rand_ship_norm(90, 160)
+    source_ok = can_launch & (src_ships >= lo) & (src_ships <= hi)
+
+    target_ok = m["non_mine"]
+
+    score = (
+        -0.90 * m["dist_sq"]
+        + 0.35 * _rb_t(m["prod"])
+        - 0.25 * _rb_t(m["targetability"])
+    )
+
+    bucket = np.random.choice([0, 1], p=[0.75, 0.25])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 8) Starter-agnostic: control the center.
+def center_controller_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(40, 140))
+
+    target_ok = m["non_mine"]
+
+    dist_to_center = m["x"] ** 2 + m["y"] ** 2
+
+    score = (
+        -1.20 * _rb_t(dist_to_center)
+        -0.20 * m["dist_sq"]
+        +0.55 * _rb_t(m["prod"])
+        -0.25 * _rb_t(m["targetability"])
+    )
+
+    bucket = np.random.choice([1, 2, 3], p=[0.25, 0.35, 0.40])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 9) Starter-agnostic: edge raider / long-path harassment.
+def edge_raider_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(35, 130))
+
+    target_ok = m["non_mine"]
+
+    dist_to_center = m["x"] ** 2 + m["y"] ** 2
+
+    score = (
+        1.30 * _rb_t(dist_to_center)
+        +0.45 * _rb_t(m["prod"])
+        -0.15 * _rb_t(m["targetability"])
+        -0.05 * m["dist_sq"]
+    )
+
+    bucket = np.random.choice([0, 1, 3], p=[0.45, 0.25, 0.30])
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
+# 10) Starter-agnostic: changes style based on global advantage.
+def pressure_balancer_opponent(obs: np.ndarray) -> np.ndarray:
+    actions, _, _, can_launch, target_valid, m = _rb_common(obs)
+
+    batch, num_opps, _ = obs.shape
+    flat = np.asarray(obs, dtype=np.float32).reshape(batch, num_opps, -1)
+
+    # Works with current constants; avoids hardcoded 2400/2904.
+    global_start = TARGET_INDEX_DIM * PLANET_FEATS
+    globals_ = flat[..., global_start:global_start + GLOBAL_FEATS]
+
+    ship_margin = globals_[..., 11] if globals_.shape[-1] > 11 else 0.0
+    prod_share = globals_[..., 9] if globals_.shape[-1] > 9 else 0.0
+
+    ahead = (ship_margin > np.random.uniform(0.05, 0.25)) | (prod_share > np.random.uniform(0.15, 0.35))
+    behind = ship_margin < np.random.uniform(-0.35, -0.10)
+
+    src_ships = m["ships"][..., :MAX_PLANETS]
+    source_ok = can_launch & (src_ships >= _rb_rand_ship_norm(40, 150))
+
+    target_ok = np.where(
+        ahead[..., None],
+        m["enemy"],
+        np.where(behind[..., None], m["neutral"] & m["static_like"], m["non_mine"]),
+    )
+
+    score_attack = (
+        1.10 * _rb_t(m["prod"])
+        +0.65 * _rb_t(m["enemy_inbound"])
+        -0.35 * _rb_t(m["targetability"])
+        -0.35 * m["dist_sq"]
+    )
+
+    score_expand = (
+        1.25 * _rb_t(m["prod"])
+        -0.85 * _rb_t(m["targetability"])
+        -0.55 * m["dist_sq"]
+    )
+
+    score_mixed = (
+        0.75 * _rb_t(m["prod"])
+        -0.35 * _rb_t(m["targetability"])
+        -0.35 * m["dist_sq"]
+        +np.random.normal(0.0, 0.05, size=m["dist_sq"].shape)
+    )
+
+    score = np.where(
+        ahead[..., None, None],
+        score_attack,
+        np.where(behind[..., None, None], score_expand, score_mixed),
+    )
+
+    bucket = np.where(
+        ahead[..., None],
+        SHIP_BUCKETS - 1,
+        np.where(behind[..., None], 1, np.random.randint(0, SHIP_BUCKETS, size=src_ships.shape)),
+    )
+
+    return _rb_finish_per_source(actions, target_valid, source_ok, target_ok, score, bucket)
+
+
 def starter_opponent(obs: np.ndarray) -> np.ndarray:
     """Send 100% from owned planets with >=40 ships to the nearest static target."""
     batch, num_opps, _ = obs.shape
@@ -1065,6 +1476,70 @@ def starter_opponent(obs: np.ndarray) -> np.ndarray:
     actions[~src_has_target, 2] = 0.0
     return actions
 
+def starter_opponent_20(obs: np.ndarray) -> np.ndarray:
+    """Send 100% from owned planets with >=20 ships to the nearest static target."""
+    batch, num_opps, _ = obs.shape
+    actions = np.zeros((batch, num_opps, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+
+    v = _opponent_views(obs)
+    _, target_valid = _opponent_action_masks(obs)
+
+    active = v["active"]
+    is_mine = v["is_mine"]
+    x_norm = v["x"]                   # (B, N, 80) in [-1, 1] (CENTER → 0)
+    y_norm = v["y"]
+    radius_norm = v["radius"]
+    ships_norm = v["ships"]
+    is_comet = v["is_comet"]
+
+    # Source slots are mine-block (first MAX_PLANETS entries of the unified table).
+    src_active = active[:, :, :MAX_PLANETS]
+    src_ships = ships_norm[:, :, :MAX_PLANETS]
+    # ships_norm is `b(min(ships,1000)/1000) = 2*ships/1000 - 1`. ≥20 ships
+    # means ships_norm ≥ 2*0.02 - 1 = -0.96.
+    SHIPS_GE_20_NORM = -0.96
+    my_launchable = src_active & (src_ships >= SHIPS_GE_20_NORM)
+
+    # Target slots: any active planet with no orbit (rotating == false) — the
+    # original heuristic looked for "static" planets. With the new schema
+    # is_rotating sits at idx 26 (b{} mapped: rotating=+1, static=-1). Comets
+    # also count as static targets here, matching the legacy intent.
+    is_rotating = v["all"][..., 26] > 0.0
+    static_target = active & (~is_mine) & (~is_rotating | is_comet)
+
+    # Vectorized over (B, N): build (B, N, MAX_PLANETS, TARGET_INDEX_DIM)
+    # squared-distance tensor, mask invalid (src,tgt) pairs to +inf, argmin.
+    # No per-env Python loop. Targets are slots in the *unified* 80-wide
+    # table; the source axis is the 40-wide mine block.
+    my_x = x_norm[..., :MAX_PLANETS][..., :, None]            # (B, N, 40, 1)
+    my_y_b = y_norm[..., :MAX_PLANETS][..., :, None]
+    tgt_x = x_norm[..., None, :]                              # (B, N, 1, 80)
+    tgt_y_b = y_norm[..., None, :]
+    dist_sq = (my_x - tgt_x) ** 2 + (my_y_b - tgt_y_b) ** 2   # (B, N, 40, 80)
+
+    # Combine the three constraints into one bool tensor:
+    #   target_valid (per (src,tgt) legality from Rust mask shape)
+    #   static_target (broadcast over src axis)
+    #   my_launchable (broadcast over tgt axis)
+    valid = (
+        target_valid                                           # (B, N, 40, 80)
+        & static_target[..., None, :]                          # broadcast tgt → (B, N, 1, 80)
+        & my_launchable[..., :, None]                          # broadcast src → (B, N, 40, 1)
+    )
+    dist_sq = np.where(valid, dist_sq, np.inf)
+    best_tgt = np.argmin(dist_sq, axis=-1)                     # (B, N, 40)
+    best_dist = np.take_along_axis(dist_sq, best_tgt[..., None], axis=-1).squeeze(-1)
+    src_has_target = best_dist < np.inf                        # (B, N, 40)
+
+    actions[..., 0] = src_has_target.astype(np.float32)
+    actions[..., 1] = best_tgt.astype(np.float32)
+    actions[..., 2] = float(SHIP_BUCKETS - 1)
+    # Force ship_pct/target to zero where we don't launch (cosmetic; the
+    # Rust compiler ignores them when launch=0, but keep the action shape
+    # tidy and identical to the loop version).
+    actions[~src_has_target, 1] = 0.0
+    actions[~src_has_target, 2] = 0.0
+    return actions
 
 def rand_starter_opponent(obs: np.ndarray) -> np.ndarray:
     batch, num_opps, _ = obs.shape
@@ -1156,6 +1631,38 @@ def _enemy_like_mask(planets: np.ndarray) -> np.ndarray:
     return non_mine & (~is_neutral)
 
 
+def _nearest_candidate_actions(
+    planets: np.ndarray,
+    can_launch: np.ndarray,
+    target_valid: np.ndarray,
+    candidate_mask: np.ndarray,
+    bucket: int,
+) -> np.ndarray:
+    """Vectorized nearest-target policy for enemy-block target classes."""
+    batch, num_opps, _, _ = planets.shape
+    actions = np.zeros((batch, num_opps, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+
+    x_norm = planets[..., 7]
+    y_norm = planets[..., 8]
+    src_x = x_norm[..., :MAX_PLANETS][..., :, None]
+    src_y = y_norm[..., :MAX_PLANETS][..., :, None]
+    tgt_x = x_norm[..., None, :]
+    tgt_y = y_norm[..., None, :]
+    dist_sq = (src_x - tgt_x) ** 2 + (src_y - tgt_y) ** 2
+    valid = target_valid & candidate_mask[..., None, :] & can_launch[..., :, None]
+    dist_sq = np.where(valid, dist_sq, np.inf)
+    best_tgt = np.argmin(dist_sq, axis=-1)
+    best_dist = np.take_along_axis(dist_sq, best_tgt[..., None], axis=-1).squeeze(-1)
+    src_has_target = best_dist < np.inf
+
+    actions[..., 0] = src_has_target.astype(np.float32)
+    actions[..., 1] = best_tgt.astype(np.float32)
+    actions[..., 2] = float(bucket)
+    actions[~src_has_target, 1] = 0.0
+    actions[~src_has_target, 2] = 0.0
+    return actions
+
+
 def _ship_count_estimate(ships_norm: float) -> int:
     """Inverse of `b(min(ships,1000)/1000) = 2*ships/1000 - 1`."""
     raw = (float(ships_norm) + 1.0) * 0.5 * SHIP_NORM_DENOM
@@ -1237,25 +1744,23 @@ def strongest_enemy_suicide_opponent(obs: np.ndarray) -> np.ndarray:
 
     planets = _terrible_planets(obs)
     can_launch, target_valid = _terrible_masks(obs)
-    enemy_like = _enemy_like_mask(planets)            # (B, N, 80)
-    ships_norm = planets[..., 13]                      # (B, N, 80)
+    enemy_like = _enemy_like_mask(planets)
+    ships_norm = planets[..., 13]
+    enemy_scores = np.where(enemy_like, ships_norm, -np.inf)
+    strongest_enemy = np.argmax(enemy_scores, axis=-1)
+    has_enemy = enemy_like.any(axis=-1)
 
     for b in range(batch):
         for n in range(num_opps):
-            # `can_launch` already restricts to active mine slots (0..39).
-            sources = np.flatnonzero(can_launch[b, n])
-            enemy_targets = np.flatnonzero(enemy_like[b, n])
-
-            if len(sources) == 0 or len(enemy_targets) == 0:
+            if not has_enemy[b, n]:
                 continue
-
-            strongest_enemy = int(enemy_targets[np.argmax(ships_norm[b, n, enemy_targets])])
-
-            for source_idx in sources:
-                if target_valid[b, n, source_idx, strongest_enemy]:
-                    _set_terrible_action(
-                        actions, b, n, int(source_idx), strongest_enemy, SHIP_BUCKETS - 1
-                    )
+            target_idx = int(strongest_enemy[b, n])
+            launch_mask = can_launch[b, n] & target_valid[b, n, :, target_idx]
+            if not launch_mask.any():
+                continue
+            actions[b, n, launch_mask, 0] = 1.0
+            actions[b, n, launch_mask, 1] = float(target_idx)
+            actions[b, n, launch_mask, 2] = float(SHIP_BUCKETS - 1)
 
     return actions
 
@@ -1328,27 +1833,22 @@ def center_obsessed_opponent(obs: np.ndarray) -> np.ndarray:
     planets = _terrible_planets(obs)
     can_launch, target_valid = _terrible_masks(obs)
     _, _, non_mine = _terrible_basic_masks(planets)
-
     x_norm = planets[..., 7]
     y_norm = planets[..., 8]
-    # rotation-frame coords are already centered at 0.
-    center = 0.0
+    target_score = np.where(non_mine, x_norm**2 + y_norm**2, np.inf)
+    best_target = np.argmin(target_score, axis=-1)
+    has_target = non_mine.any(axis=-1)
 
     for b in range(batch):
         for n in range(num_opps):
-            sources = np.flatnonzero(can_launch[b, n])
-
-            for source_idx in sources:
-                targets = np.flatnonzero(non_mine[b, n] & target_valid[b, n, source_idx])
-                if len(targets) == 0:
-                    continue
-
-                dist_to_center = (
-                    (x_norm[b, n, targets] - center) ** 2
-                    + (y_norm[b, n, targets] - center) ** 2
-                )
-                target_idx = int(targets[np.argmin(dist_to_center)])
-                _set_terrible_action(actions, b, n, int(source_idx), target_idx, 0)
+            if not has_target[b, n]:
+                continue
+            target_idx = int(best_target[b, n])
+            launch_mask = can_launch[b, n] & target_valid[b, n, :, target_idx]
+            if not launch_mask.any():
+                continue
+            actions[b, n, launch_mask, 0] = 1.0
+            actions[b, n, launch_mask, 1] = float(target_idx)
 
     return actions
 
@@ -1443,29 +1943,10 @@ def one_ship_neutral_opponent(obs: np.ndarray) -> np.ndarray:
     Important: the action space cannot represent literal one-ship sends.
     Bucket 0 means 25%, so this is the closest available legal action.
     """
-    batch, num_opps, _ = obs.shape
-    actions = np.zeros((batch, num_opps, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
-
     planets = _terrible_planets(obs)
     can_launch, target_valid = _terrible_masks(obs)
     neutral_like = _static_neutral_like_mask(planets)
-
-    x_norm = planets[..., 7]
-    y_norm = planets[..., 8]
-
-    for b in range(batch):
-        for n in range(num_opps):
-            sources = np.flatnonzero(can_launch[b, n])
-
-            for source_idx in sources:
-                targets = np.flatnonzero(neutral_like[b, n] & target_valid[b, n, source_idx])
-                if len(targets) == 0:
-                    continue
-
-                target_idx = _nearest_idx(x_norm, y_norm, b, n, int(source_idx), targets)
-                _set_terrible_action(actions, b, n, int(source_idx), target_idx, 0)
-
-    return actions
+    return _nearest_candidate_actions(planets, can_launch, target_valid, neutral_like, 0)
 
 
 def one_ship_enemy_opponent(obs: np.ndarray) -> np.ndarray:
@@ -1475,29 +1956,10 @@ def one_ship_enemy_opponent(obs: np.ndarray) -> np.ndarray:
     Important: the action space cannot represent literal one-ship sends.
     Bucket 0 means 25%, so this is the closest available legal action.
     """
-    batch, num_opps, _ = obs.shape
-    actions = np.zeros((batch, num_opps, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
-
     planets = _terrible_planets(obs)
     can_launch, target_valid = _terrible_masks(obs)
     enemy_like = _enemy_like_mask(planets)
-
-    x_norm = planets[..., 7]
-    y_norm = planets[..., 8]
-
-    for b in range(batch):
-        for n in range(num_opps):
-            sources = np.flatnonzero(can_launch[b, n])
-
-            for source_idx in sources:
-                targets = np.flatnonzero(enemy_like[b, n] & target_valid[b, n, source_idx])
-                if len(targets) == 0:
-                    continue
-
-                target_idx = _nearest_idx(x_norm, y_norm, b, n, int(source_idx), targets)
-                _set_terrible_action(actions, b, n, int(source_idx), target_idx, 0)
-
-    return actions
+    return _nearest_candidate_actions(planets, can_launch, target_valid, enemy_like, 0)
 
 
 def one_more_planet_shuttle_opponent(obs: np.ndarray) -> np.ndarray:
@@ -1654,11 +2116,26 @@ RULE_BASED_OPPONENTS = {
     "rand_starter": rand_starter_opponent,
     "rand_starter_better": rand_starter_better_opponent,
     "starter": starter_opponent,
+    "starter_20": starter_opponent_20,
     "noop": noop_opponent,
     "noop_terrible": noop_starter_terrible_opponent
 }
 
+DIVERSE_RULE_BASED_OPPONENTS = {
+    "greedy_neutral_starter": greedy_neutral_starter_opponent,
+    "high_prod_starter": high_prod_starter_opponent,
+    "safe_reserve_starter": safe_reserve_starter_opponent,
+    "multi_source_focus_starter": multi_source_focus_starter_opponent,
+    "anti_starter_defender": anti_starter_defender_opponent,
+    "anti_neutral_rusher": anti_neutral_rusher_opponent,
+    "trap_weak_source": trap_weak_source_opponent,
+    "center_controller": center_controller_opponent,
+    "edge_raider": edge_raider_opponent,
+    "pressure_balancer": pressure_balancer_opponent,
+}
+
 RULE_BASED_OPPONENTS.update(TERRIBLE_RULE_BASED_OPPONENTS)
+RULE_BASED_OPPONENTS.update(DIVERSE_RULE_BASED_OPPONENTS)
 
 
 def resolve_opponent(spec):

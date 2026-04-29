@@ -35,6 +35,9 @@ pub const ACTION_DIM: usize = MAX_ACTIONS * 3;
 pub const NEAR_RADIUS: f64 = 10.0;
 pub const MID_RADIUS: f64 = 25.0;
 pub const MAX_TOTAL_PROD: f64 = 204.0;
+const INBOUND_CLIP: u32 = 10;
+const NEAR_COUNT_CLIP: u32 = 15;
+const MID_COUNT_CLIP: u32 = 50;
 
 // Inbound-fleet trajectory simulation horizon (steps). Used by `fleet_will_hit`.
 const INBOUND_HORIZON: i32 = 120;
@@ -465,8 +468,6 @@ impl OrbitEnv {
         // 2. Fleet Movement + collision
         let max_speed = SHIP_SPEED;
         let log_1000 = 1000f64.ln();
-        let mut removed: std::collections::HashSet<usize> = std::collections::HashSet::new();
-
         // combat_lists: map planet_id -> Vec<Fleet>
         let mut combat_lists: HashMap<usize, Vec<Fleet>> = HashMap::new();
         for p in &self.planets {
@@ -475,6 +476,7 @@ impl OrbitEnv {
 
         // First pass: compute new positions + handle planet/bounds/sun collisions
         let n_fleets = self.fleets.len();
+        let mut removed = vec![false; n_fleets];
         if n_fleets > 0 {
             // Clone old positions to preserve for sweep sets
             let mut new_positions: Vec<(f64, f64, f64, f64)> = Vec::with_capacity(n_fleets); // old_x, old_y, new_x, new_y
@@ -493,7 +495,6 @@ impl OrbitEnv {
 
             for i in 0..n_fleets {
                 let (old_x, old_y, nx, ny) = new_positions[i];
-                let fleet_id = self.fleets[i].id;
                 let fleet_clone = self.fleets[i].clone();
 
                 // Check planet collisions first so fast fleets that would
@@ -511,20 +512,20 @@ impl OrbitEnv {
                     if let Some(list) = combat_lists.get_mut(&pid) {
                         list.push(fleet_clone);
                     }
-                    removed.insert(fleet_id);
+                    removed[i] = true;
                     continue;
                 }
 
                 // out of bounds
                 if nx < 0.0 || nx > BOARD_SIZE || ny < 0.0 || ny > BOARD_SIZE {
-                    removed.insert(fleet_id);
+                    removed[i] = true;
                     continue;
                 }
 
                 // sun collision (segment vs point)
                 let sun_d2 = point_segment_dist_sq(CENTER, CENTER, old_x, old_y, nx, ny);
                 if sun_d2 < SUN_RADIUS * SUN_RADIUS {
-                    removed.insert(fleet_id);
+                    removed[i] = true;
                 }
             }
         }
@@ -535,7 +536,11 @@ impl OrbitEnv {
 
         // Snapshot fleet positions (post-movement, pre-removal) for sweep
         let fleet_snapshot: Vec<(usize, f64, f64)> =
-            self.fleets.iter().map(|f| (f.id, f.x, f.y)).collect();
+            self.fleets
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (i, f.x, f.y))
+                .collect();
 
         let n_planets = self.planets.len();
         for i in 0..n_planets {
@@ -566,19 +571,16 @@ impl OrbitEnv {
             if old_x == nx && old_y == ny {
                 continue;
             }
-            for (fid, fx, fy) in &fleet_snapshot {
-                if removed.contains(fid) {
+            for (fleet_idx, fx, fy) in &fleet_snapshot {
+                if removed[*fleet_idx] {
                     continue;
                 }
                 let d2 = point_segment_dist_sq(*fx, *fy, old_x, old_y, nx, ny);
                 if d2 < radius * radius {
-                    // find the Fleet clone from self.fleets
-                    if let Some(f) = self.fleets.iter().find(|f| f.id == *fid) {
-                        if let Some(list) = combat_lists.get_mut(&pid) {
-                            list.push(f.clone());
-                        }
-                        removed.insert(*fid);
+                    if let Some(list) = combat_lists.get_mut(&pid) {
+                        list.push(self.fleets[*fleet_idx].clone());
                     }
+                    removed[*fleet_idx] = true;
                 }
             }
         }
@@ -613,18 +615,16 @@ impl OrbitEnv {
                     continue; // first placement from off-board
                 }
                 // sweep
-                for (fid, fx, fy) in &fleet_snapshot {
-                    if removed.contains(fid) {
+                for (fleet_idx, fx, fy) in &fleet_snapshot {
+                    if removed[*fleet_idx] {
                         continue;
                     }
                     let d2 = point_segment_dist_sq(*fx, *fy, old_x, old_y, npx, npy);
                     if d2 < radius * radius {
-                        if let Some(f) = self.fleets.iter().find(|f| f.id == *fid) {
-                            if let Some(list) = combat_lists.get_mut(pid) {
-                                list.push(f.clone());
-                            }
-                            removed.insert(*fid);
+                        if let Some(list) = combat_lists.get_mut(pid) {
+                            list.push(self.fleets[*fleet_idx].clone());
                         }
+                        removed[*fleet_idx] = true;
                     }
                 }
             }
@@ -642,7 +642,12 @@ impl OrbitEnv {
         }
 
         // Remove fleets
-        self.fleets.retain(|f| !removed.contains(&f.id));
+        let mut fleet_idx = 0usize;
+        self.fleets.retain(|_| {
+            let keep = !removed[fleet_idx];
+            fleet_idx += 1;
+            keep
+        });
 
         // 4. Combat resolution
         for (pid, planet_fleets) in combat_lists.iter() {
@@ -982,10 +987,10 @@ impl OrbitEnv {
                 let dx = f.x - p.x;
                 let dy = f.y - p.y;
                 let d2 = dx * dx + dy * dy;
-                if d2 <= near_r2 {
+                if d2 <= near_r2 && caches.n_near[pi] < NEAR_COUNT_CLIP {
                     caches.n_near[pi] += 1;
                 }
-                if d2 <= mid_r2 {
+                if d2 <= mid_r2 && caches.n_mid[pi] < MID_COUNT_CLIP {
                     caches.n_mid[pi] += 1;
                 }
             }
@@ -1057,7 +1062,9 @@ impl OrbitEnv {
                     let r2 = radius_sq[pi];
                     if point_segment_dist_sq(tx, ty, fx, fy, nx, ny) < r2 {
                         seen |= bit;
-                        caches.inbound[pi][owner_idx] += 1;
+                        if caches.inbound[pi][owner_idx] < INBOUND_CLIP {
+                            caches.inbound[pi][owner_idx] += 1;
+                        }
                     }
                 }
                 fx = nx;

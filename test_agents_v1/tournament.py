@@ -4,25 +4,45 @@ Round-robin tournament runner with pairwise matrix and Elo-style ratings.
 from __future__ import annotations
 
 import argparse
+from datetime import UTC, datetime
+import hashlib
 import itertools
 import json
+import os
 from pathlib import Path
+from typing import Any
 
-from arena_core import (
-    POLICY_MODE_CHOICES,
-    label_for_spec,
-    policy_mode_to_deterministic,
-    resolve_fill,
-    resolve_policy_mode,
-    resolve_players,
-    run_series,
-    summarize_pairing_stats,
-    update_elo,
-)
+try:
+    from arena_core import (
+        POLICY_MODE_CHOICES,
+        fit_regularized_elo_ratings,
+        label_for_spec,
+        policy_mode_to_deterministic,
+        resolve_fill,
+        resolve_policy_mode,
+        resolve_players,
+        run_series,
+        summarize_pairing_stats,
+    )
+except ModuleNotFoundError:
+    from test_agents_v1.arena_core import (
+        POLICY_MODE_CHOICES,
+        fit_regularized_elo_ratings,
+        label_for_spec,
+        policy_mode_to_deterministic,
+        resolve_fill,
+        resolve_policy_mode,
+        resolve_players,
+        run_series,
+        summarize_pairing_stats,
+    )
 
 
 _PLAYERS_CHOICES = ["auto", "2", "4"]
 _FILL_CHOICES = ["random", "self"]
+_CACHE_SCHEMA_VERSION = 2
+_DEFAULT_CACHE_PATH = Path(__file__).resolve().parent / "tournament_cache.json"
+_FINGERPRINT_SUFFIXES = {".zip", ".pt", ".onnx", ".py"}
 _DEFAULTS = {
     "n": 10,
     "players": "auto",
@@ -58,6 +78,198 @@ def _load_config(path: Path) -> dict:
     return data
 
 
+def _stable_json_dumps(data: Any) -> str:
+    return json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fingerprint_agent(spec: str) -> dict[str, str]:
+    path = Path(spec)
+    if path.suffix.lower() in _FINGERPRINT_SUFFIXES:
+        resolved = path if path.is_file() else (Path.cwd() / path)
+        resolved = resolved.resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(f"Agent file not found for tournament fingerprinting: {spec!r}")
+        return {
+            "kind": "file",
+            "spec": spec,
+            "path": str(resolved),
+            "sha256": _file_sha256(resolved),
+        }
+    return {
+        "kind": "builtin",
+        "spec": spec,
+    }
+
+
+def _make_cache_key(
+    left_fp: dict[str, str],
+    right_fp: dict[str, str],
+    *,
+    n: int,
+    players: int,
+    fill: str | None,
+    policy_mode: str,
+    seed: int,
+) -> str:
+    left_blob = _stable_json_dumps(left_fp)
+    right_blob = _stable_json_dumps(right_fp)
+    ordered_left, ordered_right = (left_fp, right_fp) if left_blob <= right_blob else (right_fp, left_fp)
+    return _stable_json_dumps(
+        {
+            "schema_version": _CACHE_SCHEMA_VERSION,
+            "left": ordered_left,
+            "right": ordered_right,
+            "settings": {
+                "n": int(n),
+                "players": int(players),
+                "fill": fill,
+                "policy_mode": policy_mode,
+                "seed": int(seed),
+            },
+        }
+    )
+
+
+def _normalize_entry_for_v2(entry: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(entry)
+    settings = dict(normalized.get("settings", {}))
+    settings.pop("device", None)
+    normalized["settings"] = settings
+    return normalized
+
+
+def _migrate_cache_data(data: dict[str, Any]) -> dict[str, Any]:
+    entries = data.get("entries", {})
+    if not isinstance(entries, dict):
+        raise ValueError("Invalid tournament cache entries during migration")
+
+    migrated_entries: dict[str, Any] = {}
+    for raw_entry in entries.values():
+        if not isinstance(raw_entry, dict):
+            continue
+        entry = _normalize_entry_for_v2(raw_entry)
+        left_fp = entry.get("left_fingerprint")
+        right_fp = entry.get("right_fingerprint")
+        settings = entry.get("settings", {})
+        if not isinstance(left_fp, dict) or not isinstance(right_fp, dict) or not isinstance(settings, dict):
+            continue
+
+        try:
+            cache_key = _make_cache_key(
+                left_fp,
+                right_fp,
+                n=int(settings["n"]),
+                players=int(settings["players"]),
+                fill=settings.get("fill"),
+                policy_mode=str(settings["policy_mode"]),
+                seed=int(settings["seed"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        existing = migrated_entries.get(cache_key)
+        if existing is None:
+            migrated_entries[cache_key] = entry
+            continue
+
+        existing_updated = str(existing.get("updated_at", ""))
+        current_updated = str(entry.get("updated_at", ""))
+        if current_updated >= existing_updated:
+            migrated_entries[cache_key] = entry
+
+    return {"schema_version": _CACHE_SCHEMA_VERSION, "entries": migrated_entries}
+
+
+def load_tournament_cache(cache_path: Path) -> dict[str, Any]:
+    if not cache_path.exists():
+        return {"schema_version": _CACHE_SCHEMA_VERSION, "entries": {}}
+    with cache_path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid tournament cache format in {cache_path}")
+    if data.get("schema_version") != _CACHE_SCHEMA_VERSION:
+        migrated = _migrate_cache_data(data)
+        save_tournament_cache(cache_path, migrated)
+        return migrated
+    entries = data.get("entries", {})
+    if not isinstance(entries, dict):
+        raise ValueError(f"Invalid tournament cache entries in {cache_path}")
+    return {"schema_version": _CACHE_SCHEMA_VERSION, "entries": entries}
+
+
+def save_tournament_cache(cache_path: Path, cache_data: dict[str, Any]) -> None:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = cache_path.with_suffix(cache_path.suffix + f".{os.getpid()}.tmp")
+    temp_path.write_text(json.dumps(cache_data, indent=2, sort_keys=True), encoding="utf-8")
+    temp_path.replace(cache_path)
+
+
+def compute_tournament_ratings(labels: list[str], pairings: list[dict[str, Any]]) -> dict[str, float]:
+    return fit_regularized_elo_ratings(labels, pairings)
+
+
+def _is_canonical_pair(left_fp: dict[str, str], right_fp: dict[str, str]) -> bool:
+    return _stable_json_dumps(left_fp) <= _stable_json_dumps(right_fp)
+
+
+def _swap_pairing_stats(stats: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "games": stats["games"],
+        "wins_a": stats["wins_b"],
+        "wins_b": stats["wins_a"],
+        "ties": stats["ties"],
+        "avg_steps": stats["avg_steps"],
+        "avg_ships_a": stats["avg_ships_b"],
+        "avg_ships_b": stats["avg_ships_a"],
+        "avg_planets_a": stats["avg_planets_b"],
+        "avg_planets_b": stats["avg_planets_a"],
+        "survival_a": stats["survival_b"],
+        "survival_b": stats["survival_a"],
+    }
+
+
+def _merge_pairing_stats(
+    *,
+    left_label: str,
+    right_label: str,
+    stats: dict[str, float],
+    wins_total: dict[str, int],
+    ties_total: dict[str, int],
+    games_total: dict[str, int],
+    steps_sum: dict[str, float],
+    ships_sum: dict[str, float],
+    planets_sum: dict[str, float],
+    alive_sum: dict[str, float],
+) -> None:
+    wins_left = int(stats["wins_a"])
+    wins_right = int(stats["wins_b"])
+    ties = int(stats["ties"])
+    counted = int(stats["games"])
+
+    wins_total[left_label] += wins_left
+    wins_total[right_label] += wins_right
+    ties_total[left_label] += ties
+    ties_total[right_label] += ties
+    games_total[left_label] += counted
+    games_total[right_label] += counted
+    steps_sum[left_label] += float(stats["avg_steps"]) * counted
+    steps_sum[right_label] += float(stats["avg_steps"]) * counted
+    ships_sum[left_label] += float(stats["avg_ships_a"]) * counted
+    ships_sum[right_label] += float(stats["avg_ships_b"]) * counted
+    planets_sum[left_label] += float(stats["avg_planets_a"]) * counted
+    planets_sum[right_label] += float(stats["avg_planets_b"]) * counted
+    alive_sum[left_label] += float(stats["survival_a"]) * counted
+    alive_sum[right_label] += float(stats["survival_b"]) * counted
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Round-robin Orbit Wars tournament")
     parser.add_argument("agents", nargs="*", help="Competitor specs: rule-based key, .zip/.pt, or .onnx")
@@ -69,6 +281,7 @@ def main() -> None:
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--parallel-envs", type=int, default=None, help="Number of Rust envs to batch in parallel per pairing")
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
+    parser.add_argument("--refresh-all", action="store_true", help="Recompute every pairing for this run and overwrite saved results")
     args = parser.parse_args()
 
     config: dict = {}
@@ -112,10 +325,17 @@ def main() -> None:
 
     print(
         f"Resolved evaluation config: players={players} fill={fill or 'none'} "
-        f"policy_mode={policy_mode} parallel_envs={parallel_envs}"
+        f"policy_mode={policy_mode} device={device} parallel_envs={parallel_envs} "
+        f"cache_scope=shared_across_devices"
     )
 
+    cache_path = _DEFAULT_CACHE_PATH
+    cache_data = load_tournament_cache(cache_path)
+    cache_entries: dict[str, Any] = cache_data["entries"]
+    now = datetime.now(UTC).isoformat()
+
     labels = [label_for_spec(agent) for agent in agents]
+    fingerprints = [fingerprint_agent(agent) for agent in agents]
     wins_total = {label: 0 for label in labels}
     ties_total = {label: 0 for label in labels}
     games_total = {label: 0 for label in labels}
@@ -123,56 +343,103 @@ def main() -> None:
     ships_sum = {label: 0.0 for label in labels}
     planets_sum = {label: 0.0 for label in labels}
     alive_sum = {label: 0.0 for label in labels}
-    ratings = {label: 1500.0 for label in labels}
     matrix: dict[tuple[int, int], tuple[int, int, int]] = {}
+    rating_pairings: list[dict[str, Any]] = []
 
-    # Use the SAME seed_base for every pairing so each pairing's game g runs on
-    # the same starting map. Combined with the A/B seat alternation inside
-    # build_roster, this isolates pairwise differences to policy strength
-    # rather than RNG luck — the standard "shared seed pool" tournament design.
-    for pair_index, (i, j) in enumerate(itertools.combinations(range(len(agents)), 2)):
-        results = run_series(
-            agent_specs=[agents[i], agents[j]],
-            games=n,
+    for i, j in itertools.combinations(range(len(agents)), 2):
+        is_canonical = _is_canonical_pair(fingerprints[i], fingerprints[j])
+        cache_key = _make_cache_key(
+            fingerprints[i],
+            fingerprints[j],
+            n=n,
             players=players,
             fill=fill,
-            deterministic=deterministic,
-            device=device,
-            seed_base=seed,
-            parallel_envs=parallel_envs,
+            policy_mode=policy_mode,
+            seed=seed,
         )
-        stats = summarize_pairing_stats(results)
-        wins_a = stats["wins_a"]
-        wins_b = stats["wins_b"]
-        ties = stats["ties"]
-        counted = stats["games"]
+        entry = None if args.refresh_all else cache_entries.get(cache_key)
+        if entry is None:
+            results = run_series(
+                agent_specs=[agents[i], agents[j]],
+                games=n,
+                players=players,
+                fill=fill,
+                deterministic=deterministic,
+                device=device,
+                seed_base=seed,
+                parallel_envs=parallel_envs,
+            )
+            current_stats = summarize_pairing_stats(results)
+            stored_stats = current_stats if is_canonical else _swap_pairing_stats(current_stats)
+            entry = {
+                "left_label": labels[i] if is_canonical else labels[j],
+                "right_label": labels[j] if is_canonical else labels[i],
+                "left_spec": agents[i] if is_canonical else agents[j],
+                "right_spec": agents[j] if is_canonical else agents[i],
+                "left_fingerprint": fingerprints[i] if is_canonical else fingerprints[j],
+                "right_fingerprint": fingerprints[j] if is_canonical else fingerprints[i],
+                "settings": {
+                    "n": n,
+                    "players": players,
+                    "fill": fill,
+                    "policy_mode": policy_mode,
+                    "seed": seed,
+                },
+                "stats": stored_stats,
+                "created_at": cache_entries.get(cache_key, {}).get("created_at", now),
+                "updated_at": now,
+            }
+            cache_entries[cache_key] = entry
+            save_tournament_cache(cache_path, cache_data)
+            source = "computed"
+        else:
+            stored_stats = entry["stats"]
+            current_stats = stored_stats if is_canonical else _swap_pairing_stats(stored_stats)
+            source = "cached"
+
+        stats = current_stats
+
+        wins_a = int(stats["wins_a"])
+        wins_b = int(stats["wins_b"])
+        ties = int(stats["ties"])
+        counted = int(stats["games"])
         matrix[(i, j)] = (wins_a, wins_b, ties)
         matrix[(j, i)] = (wins_b, wins_a, ties)
 
-        wins_total[labels[i]] += wins_a
-        wins_total[labels[j]] += wins_b
-        ties_total[labels[i]] += ties
-        ties_total[labels[j]] += ties
-        games_total[labels[i]] += counted
-        games_total[labels[j]] += counted
-        steps_sum[labels[i]] += stats["avg_steps"] * counted
-        steps_sum[labels[j]] += stats["avg_steps"] * counted
-        ships_sum[labels[i]] += stats["avg_ships_a"] * counted
-        ships_sum[labels[j]] += stats["avg_ships_b"] * counted
-        planets_sum[labels[i]] += stats["avg_planets_a"] * counted
-        planets_sum[labels[j]] += stats["avg_planets_b"] * counted
-        alive_sum[labels[i]] += stats["survival_a"] * counted
-        alive_sum[labels[j]] += stats["survival_b"] * counted
-        update_elo(ratings, labels[i], labels[j], wins_a, wins_b, ties)
+        _merge_pairing_stats(
+            left_label=labels[i],
+            right_label=labels[j],
+            stats=stats,
+            wins_total=wins_total,
+            ties_total=ties_total,
+            games_total=games_total,
+            steps_sum=steps_sum,
+            ships_sum=ships_sum,
+            planets_sum=planets_sum,
+            alive_sum=alive_sum,
+        )
+        rating_pairings.append(
+            {
+                "left_label": labels[i],
+                "right_label": labels[j],
+                "wins_left": wins_a,
+                "wins_right": wins_b,
+                "ties": ties,
+                "games": counted,
+            }
+        )
 
         print(
             f"{labels[i]:<14} vs {labels[j]:<14} "
+            f"[{source}] "
             f"-> {wins_a}-{wins_b} (ties {ties})  "
             f"avg_steps={stats['avg_steps']:5.1f}  "
             f"ships {stats['avg_ships_a']:5.1f}/{stats['avg_ships_b']:5.1f}  "
             f"planets {stats['avg_planets_a']:4.1f}/{stats['avg_planets_b']:4.1f}  "
             f"surv {stats['survival_a']*100:4.0f}%/{stats['survival_b']*100:4.0f}%"
         )
+
+    ratings = compute_tournament_ratings(labels, rating_pairings)
 
     print("\n" + "=" * 110)
     print("TOURNAMENT STANDINGS")
