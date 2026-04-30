@@ -769,12 +769,12 @@ def main():
                         help="Parallel Rust envs. Default: 768 for 2-player, 384 for 4-player.")
     parser.add_argument("--num-players", type=int, default=2,
                         help="Agents per env (2 or 4).")
-    parser.add_argument("--load-model", type=str, default=None)
+    parser.add_argument("--load-model", type=str, default="checkpoints_for_training\smoke5__26.zip")
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=0,
                         help="PPO n_steps. 0 = auto (target ~262k transitions).")
     parser.add_argument("--batch-size", type=int, default=32768)
-    parser.add_argument("--learning-rate", type=float, default=2e-4)
+    parser.add_argument("--learning-rate", type=float, default=1.5e-4)
     parser.add_argument("--checkpoints-per-gen", type=int, default=10)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/training_stage_1_a100")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
