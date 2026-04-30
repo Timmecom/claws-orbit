@@ -1,0 +1,978 @@
+====================================================================
+  PyTorch device : CUDA
+  GPU            : NVIDIA A100 80GB PCIe MIG 7g.79gb
+  Envs           : 4096  (default num_players=2, overriden per phase)
+  Rollout device : CPU (Rayon inside Rust + opponent on CPU)
+  n_steps        : 500  (rollout = 2,048,000 transitions)
+  batch_size     : 8192
+  total_timesteps: 2,000,000
+  checkpoints/gen: 10
+  total gens     : 40  (start=0)
+====================================================================
+  Generation schedule:
+    gen   0  |  Phase 1 — Noop                opp='noop'                  p=4  ent=0.01  kl=0.02  <--
+    gen   1  |  Phase 1 — Noop                opp='noop'                  p=4  ent=0.01  kl=0.02
+    gen   2  |  Phase 2 — League of Fools     opp='noop'                  p=4  ent=0.01  kl=0.02
+    gen   3  |  Phase 2 — League of Fools     opp='noop_terrible'         p=4  ent=0.01  kl=0.02
+    gen   4  |  Phase 2 — League of Fools     opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen   5  |  Phase 2 — League of Fools     opp='one_more_planet_shuttle'  p=4  ent=0.01  kl=0.02
+    gen   6  |  Phase 2 — League of Fools     opp='one_ship_enemy'        p=4  ent=0.01  kl=0.02
+    gen   7  |  Phase 2 — League of Fools     opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen   8  |  Phase 2 — League of Fools     opp='strongest_enemy_suicide'  p=4  ent=0.01  kl=0.02
+    gen   9  |  Phase 2 — League of Fools     opp='delayed_starter_5pct_step200'  p=4  ent=0.01  kl=0.02
+    gen  10  |  Phase 2 — League of Fools     opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  11  |  Phase 2 — League of Fools     opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  12  |  Phase 2 — League of Fools     opp='noop'                  p=4  ent=0.01  kl=0.02
+    gen  13  |  Phase 2 — League of Fools     opp='noop_terrible'         p=4  ent=0.01  kl=0.02
+    gen  14  |  Phase 2 — League of Fools     opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen  15  |  Phase 2 — League of Fools     opp='one_more_planet_shuttle'  p=4  ent=0.01  kl=0.02
+    gen  16  |  Phase 2 — League of Fools     opp='one_ship_enemy'        p=4  ent=0.01  kl=0.02
+    gen  17  |  Phase 2 — League of Fools     opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen  18  |  Phase 2 — League of Fools     opp='strongest_enemy_suicide'  p=4  ent=0.01  kl=0.02
+    gen  19  |  Phase 2 — League of Fools     opp='delayed_starter_5pct_step200'  p=4  ent=0.01  kl=0.02
+    gen  20  |  Phase 2 — League of Fools     opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  21  |  Phase 2 — League of Fools     opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  22  |  Phase 4 — Starter Crusher     opp='starter'               p=4  ent=0.015  kl=0.02
+    gen  23  |  Phase 4 — Starter Crusher     opp='starter'               p=4  ent=0.015  kl=0.02
+    gen  24  |  Phase 4 — Starter Crusher     opp='strongest_enemy_suicide'  p=4  ent=0.015  kl=0.02
+    gen  25  |  Phase 4 — Starter Crusher     opp='starter'               p=4  ent=0.015  kl=0.02
+    gen  26  |  Phase 4 — Starter Crusher     opp='starter'               p=4  ent=0.015  kl=0.02
+    gen  27  |  Phase 4 — Starter Crusher     opp='strongest_enemy_suicide'  p=4  ent=0.015  kl=0.02
+    gen  28  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  29  |  Phase 5 — Starter Crusher + Others  opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen  30  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  31  |  Phase 5 — Starter Crusher + Others  opp='one_ship_neutral'      p=4  ent=0.01  kl=0.02
+    gen  32  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  33  |  Phase 5 — Starter Crusher + Others  opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen  34  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  35  |  Phase 5 — Starter Crusher + Others  opp='one_ship_neutral'      p=4  ent=0.01  kl=0.02
+    gen  36  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  37  |  Phase 5 — Starter Crusher + Others  opp='center_obsessed'       p=4  ent=0.01  kl=0.02
+    gen  38  |  Phase 5 — Starter Crusher + Others  opp='starter'               p=4  ent=0.01  kl=0.02
+    gen  39  |  Phase 5 — Starter Crusher + Others  opp='one_ship_neutral'      p=4  ent=0.01  kl=0.02
+====================================================================
+
+====================================================================
+  GEN   0  |  Phase 1 — Noop
+  Opponent    : 'noop'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+Using cuda device
+  Training for 2,000,000 steps  (TB tag: gen0_Phase_1_-_Noop)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen0_Phase_1_-_Noop_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 375      |
+|    ep_rew_mean     | 1.05     |
+|    success_rate    | 1        |
+| time/              |          |
+|    fps             | 17209    |
+|    iterations      | 1        |
+|    time_elapsed    | 119      |
+|    total_timesteps | 2048000  |
+---------------------------------
+Early stopping at step 0 due to reaching max kl: 0.06
+ 100% ━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000 [ 0:01:56 < 0:00:00 , 15,820 it/s ]
+  Saved gen 0 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v10.zip
+
+====================================================================
+  GEN   1  |  Phase 1 — Noop
+  Opponent    : 'noop'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen1_Phase_1_-_Noop)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen1_Phase_1_-_Noop_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 358      |
+|    ep_rew_mean     | 1.06     |
+|    success_rate    | 0.99     |
+| time/              |          |
+|    fps             | 17061    |
+|    iterations      | 1        |
+|    time_elapsed    | 120      |
+|    total_timesteps | 2048000  |
+---------------------------------
+Early stopping at step 0 due to reaching max kl: 0.05
+ 100% ━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000 [ 0:01:57 < 0:00:00 , 15,235 it/s ]
+  Saved gen 1 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v11.zip
+
+====================================================================
+  GEN   2  |  Phase 2 — League of Fools
+  Opponent    : 'noop'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen2_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen2_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 355      |
+|    ep_rew_mean     | 1.05     |
+|    success_rate    | 0.98     |
+| time/              |          |
+|    fps             | 17435    |
+|    iterations      | 1        |
+|    time_elapsed    | 117      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:01:54 < 0:00:00 , ? it/s ]
+  Saved gen 2 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v12.zip
+
+====================================================================
+  GEN   3  |  Phase 2 — League of Fools
+  Opponent    : 'noop_terrible'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen3_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen3_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 442      |
+|    ep_rew_mean     | 0.713    |
+|    success_rate    | 0.81     |
+| time/              |          |
+|    fps             | 6154     |
+|    iterations      | 1        |
+|    time_elapsed    | 332      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:25 < 0:00:00 , ? it/s ]
+  Saved gen 3 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v13.zip
+
+====================================================================
+  GEN   4  |  Phase 2 — League of Fools
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen4_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen4_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 386      |
+|    ep_rew_mean     | 0.476    |
+|    success_rate    | 0.69     |
+| time/              |          |
+|    fps             | 5620     |
+|    iterations      | 1        |
+|    time_elapsed    | 364      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:56 < 0:00:00 , ? it/s ]
+  Saved gen 4 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v14.zip
+
+====================================================================
+  GEN   5  |  Phase 2 — League of Fools
+  Opponent    : 'one_more_planet_shuttle'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen5_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen5_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 473      |
+|    ep_rew_mean     | 0.354    |
+|    success_rate    | 0.66     |
+| time/              |          |
+|    fps             | 8453     |
+|    iterations      | 1        |
+|    time_elapsed    | 242      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:03:56 < 0:00:00 , ? it/s ]
+  Saved gen 5 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v15.zip
+
+====================================================================
+  GEN   6  |  Phase 2 — League of Fools
+  Opponent    : 'one_ship_enemy'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen6_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen6_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 348      |
+|    ep_rew_mean     | -0.62    |
+|    success_rate    | 0.24     |
+| time/              |          |
+|    fps             | 4913     |
+|    iterations      | 1        |
+|    time_elapsed    | 416      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:06:47 < 0:00:00 , ? it/s ]
+  Saved gen 6 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v16.zip
+
+====================================================================
+  GEN   7  |  Phase 2 — League of Fools
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen7_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen7_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 369      |
+|    ep_rew_mean     | 0.31     |
+|    success_rate    | 0.62     |
+| time/              |          |
+|    fps             | 5689     |
+|    iterations      | 1        |
+|    time_elapsed    | 359      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:52 < 0:00:00 , ? it/s ]
+  Saved gen 7 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v17.zip
+
+====================================================================
+  GEN   8  |  Phase 2 — League of Fools
+  Opponent    : 'strongest_enemy_suicide'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen8_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen8_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 367      |
+|    ep_rew_mean     | 0.0437   |
+|    success_rate    | 0.5      |
+| time/              |          |
+|    fps             | 8209     |
+|    iterations      | 1        |
+|    time_elapsed    | 249      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:04:04 < 0:00:00 , ? it/s ]
+  Saved gen 8 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v18.zip
+
+====================================================================
+  GEN   9  |  Phase 2 — League of Fools
+  Opponent    : 'delayed_starter_5pct_step200'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen9_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen9_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 387      |
+|    ep_rew_mean     | 0.688    |
+|    success_rate    | 0.81     |
+| time/              |          |
+|    fps             | 6165     |
+|    iterations      | 1        |
+|    time_elapsed    | 332      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:24 < 0:00:00 , ? it/s ]
+  Saved gen 9 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v19.zip
+
+====================================================================
+  GEN  10  |  Phase 2 — League of Fools
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen10_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen10_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 468      |
+|    ep_rew_mean     | -0.608   |
+|    success_rate    | 0.15     |
+| time/              |          |
+|    fps             | 6480     |
+|    iterations      | 1        |
+|    time_elapsed    | 316      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:09 < 0:00:00 , ? it/s ]
+  Saved gen 10 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v110.zip
+
+====================================================================
+  GEN  11  |  Phase 2 — League of Fools
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen11_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen11_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 484      |
+|    ep_rew_mean     | -0.672   |
+|    success_rate    | 0.11     |
+| time/              |          |
+|    fps             | 6479     |
+|    iterations      | 1        |
+|    time_elapsed    | 316      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:09 < 0:00:00 , ? it/s ]
+  Saved gen 11 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v111.zip
+
+====================================================================
+  GEN  12  |  Phase 2 — League of Fools
+  Opponent    : 'noop'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen12_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen12_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 299      |
+|    ep_rew_mean     | 1.06     |
+|    success_rate    | 0.99     |
+| time/              |          |
+|    fps             | 17471    |
+|    iterations      | 1        |
+|    time_elapsed    | 117      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:01:54 < 0:00:00 , ? it/s ]
+  Saved gen 12 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v112.zip
+
+====================================================================
+  GEN  13  |  Phase 2 — League of Fools
+  Opponent    : 'noop_terrible'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen13_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen13_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 405      |
+|    ep_rew_mean     | 0.71     |
+|    success_rate    | 0.81     |
+| time/              |          |
+|    fps             | 6068     |
+|    iterations      | 1        |
+|    time_elapsed    | 337      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:29 < 0:00:00 , ? it/s ]
+  Saved gen 13 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v113.zip
+
+====================================================================
+  GEN  14  |  Phase 2 — League of Fools
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen14_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen14_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 366      |
+|    ep_rew_mean     | 0.381    |
+|    success_rate    | 0.65     |
+| time/              |          |
+|    fps             | 5639     |
+|    iterations      | 1        |
+|    time_elapsed    | 363      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:55 < 0:00:00 , ? it/s ]
+  Saved gen 14 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v114.zip
+
+====================================================================
+  GEN  15  |  Phase 2 — League of Fools
+  Opponent    : 'one_more_planet_shuttle'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen15_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen15_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 429      |
+|    ep_rew_mean     | 0.484    |
+|    success_rate    | 0.72     |
+| time/              |          |
+|    fps             | 8539     |
+|    iterations      | 1        |
+|    time_elapsed    | 239      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:03:54 < 0:00:00 , ? it/s ]
+  Saved gen 15 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v115.zip
+
+====================================================================
+  GEN  16  |  Phase 2 — League of Fools
+  Opponent    : 'one_ship_enemy'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen16_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen16_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 328      |
+|    ep_rew_mean     | -0.464   |
+|    success_rate    | 0.29     |
+| time/              |          |
+|    fps             | 4833     |
+|    iterations      | 1        |
+|    time_elapsed    | 423      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:06:54 < 0:00:00 , ? it/s ]
+  Saved gen 16 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v116.zip
+
+====================================================================
+  GEN  17  |  Phase 2 — League of Fools
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen17_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen17_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 362      |
+|    ep_rew_mean     | 0.588    |
+|    success_rate    | 0.75     |
+| time/              |          |
+|    fps             | 5733     |
+|    iterations      | 1        |
+|    time_elapsed    | 357      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:49 < 0:00:00 , ? it/s ]
+  Saved gen 17 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v117.zip
+
+====================================================================
+  GEN  18  |  Phase 2 — League of Fools
+  Opponent    : 'strongest_enemy_suicide'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen18_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen18_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 375      |
+|    ep_rew_mean     | 0.0823   |
+|    success_rate    | 0.52     |
+| time/              |          |
+|    fps             | 8103     |
+|    iterations      | 1        |
+|    time_elapsed    | 252      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:04:07 < 0:00:00 , ? it/s ]
+  Saved gen 18 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v118.zip
+
+====================================================================
+  GEN  19  |  Phase 2 — League of Fools
+  Opponent    : 'delayed_starter_5pct_step200'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen19_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen19_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 375      |
+|    ep_rew_mean     | 0.685    |
+|    success_rate    | 0.81     |
+| time/              |          |
+|    fps             | 6174     |
+|    iterations      | 1        |
+|    time_elapsed    | 331      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:24 < 0:00:00 , ? it/s ]
+  Saved gen 19 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v119.zip
+
+====================================================================
+  GEN  20  |  Phase 2 — League of Fools
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen20_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen20_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 465      |
+|    ep_rew_mean     | -0.541   |
+|    success_rate    | 0.18     |
+| time/              |          |
+|    fps             | 6481     |
+|    iterations      | 1        |
+|    time_elapsed    | 315      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:09 < 0:00:00 , ? it/s ]
+  Saved gen 20 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v120.zip
+
+====================================================================
+  GEN  21  |  Phase 2 — League of Fools
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen21_Phase_2_-_League_of_Fools)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen21_Phase_2_-_League_of_Fools_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 450      |
+|    ep_rew_mean     | -0.532   |
+|    success_rate    | 0.19     |
+| time/              |          |
+|    fps             | 6459     |
+|    iterations      | 1        |
+|    time_elapsed    | 317      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:10 < 0:00:00 , ? it/s ]
+  Saved gen 21 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v121.zip
+
+====================================================================
+  GEN  22  |  Phase 4 — Starter Crusher
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen22_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen22_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 464      |
+|    ep_rew_mean     | -0.635   |
+|    success_rate    | 0.14     |
+| time/              |          |
+|    fps             | 6441     |
+|    iterations      | 1        |
+|    time_elapsed    | 317      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:11 < 0:00:00 , ? it/s ]
+  Saved gen 22 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v122.zip
+
+====================================================================
+  GEN  23  |  Phase 4 — Starter Crusher
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen23_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen23_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 457      |
+|    ep_rew_mean     | -0.545   |
+|    success_rate    | 0.18     |
+| time/              |          |
+|    fps             | 6432     |
+|    iterations      | 1        |
+|    time_elapsed    | 318      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:11 < 0:00:00 , ? it/s ]
+  Saved gen 23 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v123.zip
+
+====================================================================
+  GEN  24  |  Phase 4 — Starter Crusher
+  Opponent    : 'strongest_enemy_suicide'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen24_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen24_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 394      |
+|    ep_rew_mean     | -0.00922 |
+|    success_rate    | 0.47     |
+| time/              |          |
+|    fps             | 8240     |
+|    iterations      | 1        |
+|    time_elapsed    | 248      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:04:03 < 0:00:00 , ? it/s ]
+  Saved gen 24 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v124.zip
+
+====================================================================
+  GEN  25  |  Phase 4 — Starter Crusher
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen25_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen25_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 473      |
+|    ep_rew_mean     | -0.687   |
+|    success_rate    | 0.11     |
+| time/              |          |
+|    fps             | 6481     |
+|    iterations      | 1        |
+|    time_elapsed    | 315      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:09 < 0:00:00 , ? it/s ]
+  Saved gen 25 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v125.zip
+
+====================================================================
+  GEN  26  |  Phase 4 — Starter Crusher
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen26_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen26_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 468      |
+|    ep_rew_mean     | -0.622   |
+|    success_rate    | 0.14     |
+| time/              |          |
+|    fps             | 6488     |
+|    iterations      | 1        |
+|    time_elapsed    | 315      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:08 < 0:00:00 , ? it/s ]
+  Saved gen 26 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v126.zip
+
+====================================================================
+  GEN  27  |  Phase 4 — Starter Crusher
+  Opponent    : 'strongest_enemy_suicide'
+  Num Players : 4
+  ent_coef    : 0.015
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen27_Phase_4_-_Starter_Crusher)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen27_Phase_4_-_Starter_Crusher_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 395      |
+|    ep_rew_mean     | 0.106    |
+|    success_rate    | 0.53     |
+| time/              |          |
+|    fps             | 8300     |
+|    iterations      | 1        |
+|    time_elapsed    | 246      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:04:01 < 0:00:00 , ? it/s ]
+  Saved gen 27 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v127.zip
+
+====================================================================
+  GEN  28  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen28_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen28_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 471      |
+|    ep_rew_mean     | -0.645   |
+|    success_rate    | 0.13     |
+| time/              |          |
+|    fps             | 6312     |
+|    iterations      | 1        |
+|    time_elapsed    | 324      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:17 < 0:00:00 , ? it/s ]
+  Saved gen 28 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v128.zip
+
+====================================================================
+  GEN  29  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen29_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen29_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 337      |
+|    ep_rew_mean     | 0.661    |
+|    success_rate    | 0.79     |
+| time/              |          |
+|    fps             | 5980     |
+|    iterations      | 1        |
+|    time_elapsed    | 342      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:34 < 0:00:00 , ? it/s ]
+  Saved gen 29 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v129.zip
+
+====================================================================
+  GEN  30  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen30_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen30_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 461      |
+|    ep_rew_mean     | -0.635   |
+|    success_rate    | 0.14     |
+| time/              |          |
+|    fps             | 6260     |
+|    iterations      | 1        |
+|    time_elapsed    | 327      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:19 < 0:00:00 , ? it/s ]
+  Saved gen 30 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v130.zip
+
+====================================================================
+  GEN  31  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'one_ship_neutral'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen31_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen31_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 366      |
+|    ep_rew_mean     | 0.0134   |
+|    success_rate    | 0.51     |
+| time/              |          |
+|    fps             | 3976     |
+|    iterations      | 1        |
+|    time_elapsed    | 515      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:08:24 < 0:00:00 , ? it/s ]
+  Saved gen 31 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v131.zip
+
+====================================================================
+  GEN  32  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen32_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen32_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 458      |
+|    ep_rew_mean     | -0.43    |
+|    success_rate    | 0.24     |
+| time/              |          |
+|    fps             | 6401     |
+|    iterations      | 1        |
+|    time_elapsed    | 319      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:13 < 0:00:00 , ? it/s ]
+  Saved gen 32 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v132.zip
+
+====================================================================
+  GEN  33  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen33_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen33_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 335      |
+|    ep_rew_mean     | 0.573    |
+|    success_rate    | 0.75     |
+| time/              |          |
+|    fps             | 6071     |
+|    iterations      | 1        |
+|    time_elapsed    | 337      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:29 < 0:00:00 , ? it/s ]
+  Saved gen 33 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v133.zip
+
+====================================================================
+  GEN  34  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen34_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen34_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 454      |
+|    ep_rew_mean     | -0.592   |
+|    success_rate    | 0.16     |
+| time/              |          |
+|    fps             | 6282     |
+|    iterations      | 1        |
+|    time_elapsed    | 325      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:19 < 0:00:00 , ? it/s ]
+  Saved gen 34 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v134.zip
+
+====================================================================
+  GEN  35  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'one_ship_neutral'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen35_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen35_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 393      |
+|    ep_rew_mean     | 0.00303  |
+|    success_rate    | 0.5      |
+| time/              |          |
+|    fps             | 4034     |
+|    iterations      | 1        |
+|    time_elapsed    | 507      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:08:17 < 0:00:00 , ? it/s ]
+  Saved gen 35 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v135.zip
+
+====================================================================
+  GEN  36  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen36_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen36_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 454      |
+|    ep_rew_mean     | -0.469   |
+|    success_rate    | 0.22     |
+| time/              |          |
+|    fps             | 6195     |
+|    iterations      | 1        |
+|    time_elapsed    | 330      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:23 < 0:00:00 , ? it/s ]
+  Saved gen 36 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v136.zip
+
+====================================================================
+  GEN  37  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'center_obsessed'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen37_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen37_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 311      |
+|    ep_rew_mean     | 0.571    |
+|    success_rate    | 0.75     |
+| time/              |          |
+|    fps             | 6107     |
+|    iterations      | 1        |
+|    time_elapsed    | 335      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:28 < 0:00:00 , ? it/s ]
+  Saved gen 37 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v137.zip
+
+====================================================================
+  GEN  38  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'starter'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen38_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen38_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 466      |
+|    ep_rew_mean     | -0.542   |
+|    success_rate    | 0.18     |
+| time/              |          |
+|    fps             | 6346     |
+|    iterations      | 1        |
+|    time_elapsed    | 322      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:05:15 < 0:00:00 , ? it/s ]
+  Saved gen 38 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v138.zip
+
+====================================================================
+  GEN  39  |  Phase 5 — Starter Crusher + Others
+  Opponent    : 'one_ship_neutral'
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  Training for 2,000,000 steps  (TB tag: gen39_Phase_5_-_Starter_Crusher_+_Others)
+Logging to /home/st6324034/orbit/claws-orbit/tb_logs/run_v1/gen39_Phase_5_-_Starter_Crusher_+_Others_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 383      |
+|    ep_rew_mean     | -0.0833  |
+|    success_rate    | 0.45     |
+| time/              |          |
+|    fps             | 4139     |
+|    iterations      | 1        |
+|    time_elapsed    | 494      |
+|    total_timesteps | 2048000  |
+---------------------------------
+ 100% ━━━━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000  [ 0:08:04 < 0:00:00 , ? it/s ]
+  Saved gen 39 -> /home/st6324034/orbit/claws-orbit/checkpoints/run_v1/run_v139.zip
+
+  All generations complete.

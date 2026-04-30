@@ -26,3 +26,8 @@ SPACES.md
 
 test_agents_v1\tournament_cache.json
 *.ini
+
+# experiments — large per-run artifacts (commit only README + summary outputs)
+experiments/*/checkpoints/
+*.utf16.bak
+.python-version
