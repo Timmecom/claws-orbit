@@ -36,7 +36,7 @@ from typing import Any, Callable
 import numpy as np
 
 import orbit_wars_rs
-from orbit_contract import infer_num_agents_from_initial_planets, seat_ordered_planet_indices
+from orbit_contract import infer_num_agents_from_live_state, seat_ordered_planet_indices
 from orbit_env import ACTION_CHANNELS, MAX_PLANETS, SHIP_BUCKETS
 
 _SUN_CX = float(orbit_wars_rs.CENTER)
@@ -122,6 +122,7 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
     helpers. We pass the raw tuples through — `lib.observation` will wrap
     them as `Planet(*p)` / `Fleet(*f)` itself."""
     raw_planets = env.debug_get_planets(env_idx)
+    raw_initial_planets = env.debug_get_initial_planets(env_idx)
     raw_fleets = env.debug_get_fleets(env_idx)
     raw_comets = env.debug_get_comets(env_idx)
 
@@ -146,13 +147,12 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
         for f in raw_fleets
     ]
 
-    # `initial_planets`: same 7-field shape, but with x/y substituted by the
-    # planet's spawn position (init_x, init_y). Scripts that consult initial
-    # positions only ever read `.x`/`.y`, so this is sufficient.
+    # `initial_planets` is a frozen startup snapshot from before home
+    # assignment, matching the live Kaggle contract.
     initial_7 = [
-        (int(p[0]), int(p[1]), float(p[7]), float(p[8]),
+        (int(p[0]), int(p[1]), float(p[2]), float(p[3]),
          float(p[4]), float(p[5]), float(p[6]))
-        for p in raw_planets
+        for p in raw_initial_planets
     ]
 
     # `comet_planet_ids`: read off the is_comet flag (column 9) since it's
@@ -231,7 +231,12 @@ def _moves_to_action_row(
         if entry is not None:
             planet[2] = entry[0]
             planet[3] = entry[1]
-    num_agents = infer_num_agents_from_initial_planets(initial_planets)
+    num_agents = infer_num_agents_from_live_state(
+        raw_planets,
+        kaggle_obs.get("fleets", []) or [],
+        seat,
+        None,
+    )
 
     mine_indices, enemy_indices = seat_ordered_planet_indices(
         raw_planets,

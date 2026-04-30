@@ -41,6 +41,6 @@ def test_reset_matches_python_reference_for_same_episode_seed(seed: int, num_age
     rs_planets = list(env.debug_get_planets(0))
     assert_planet_lists_equal(rs_planets, py_obs.planets, tol=1e-12, context=f"seed={seed} players={num_agents}")
 
-    rs_initial = [(p[0], p[7], p[8], p[4], p[6]) for p in rs_planets]
-    py_initial = [(p[0], p[2], p[3], p[4], p[6]) for p in py_obs.initial_planets]
+    rs_initial = list(env.debug_get_initial_planets(0))
+    py_initial = [tuple(p) for p in py_obs.initial_planets]
     assert rs_initial == py_initial

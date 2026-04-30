@@ -4,12 +4,13 @@ Round-robin tournament runner with pairwise matrix and Elo-style ratings.
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 try:
@@ -51,8 +52,13 @@ _DEFAULTS = {
     "device": "cpu",
     "parallel_envs": 64,
     "policy_mode": None,
+    "stale_time": None,
 }
 _CONFIG_KEYS = {"agents", *_DEFAULTS.keys()}
+_STALE_TIME_RE = re.compile(r"^\s*(\d+)([smhd]?)\s*$", re.IGNORECASE)
+_CLOCK_TIME_RE = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\s*$", re.IGNORECASE)
+_DATED_TIME_RE = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s+(.+?)\s*$", re.IGNORECASE)
+_DAY_PREFIX_RE = re.compile(r"^\s*(today|yesterday)\s+(.+?)\s*$", re.IGNORECASE)
 
 
 def _resolve_config_path(raw: str) -> Path:
@@ -80,6 +86,81 @@ def _load_config(path: Path) -> dict:
 
 def _stable_json_dumps(data: Any) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+
+def parse_stale_time(raw: str) -> timedelta:
+    match = _STALE_TIME_RE.match(raw)
+    if match is None:
+        raise ValueError("stale time must be an integer with optional unit s, m, h, or d")
+    amount = int(match.group(1))
+    unit = match.group(2).lower() or "s"
+    if unit == "s":
+        return timedelta(seconds=amount)
+    if unit == "m":
+        return timedelta(minutes=amount)
+    if unit == "h":
+        return timedelta(hours=amount)
+    if unit == "d":
+        return timedelta(days=amount)
+    raise ValueError("unsupported stale time unit")
+
+
+def parse_wall_clock_time(raw: str) -> time:
+    match = _CLOCK_TIME_RE.match(raw)
+    if match is None:
+        raise ValueError("wall-clock time must look like 7pm, 7:00pm, or 19:00")
+
+    hour = int(match.group(1))
+    minute = int(match.group(2) or "0")
+    meridiem = (match.group(3) or "").lower()
+
+    if minute < 0 or minute > 59:
+        raise ValueError("minutes must be between 00 and 59")
+
+    if meridiem:
+        if hour < 1 or hour > 12:
+            raise ValueError("12-hour clock hours must be between 1 and 12")
+        if hour == 12:
+            hour = 0
+        if meridiem == "pm":
+            hour += 12
+    elif hour > 23:
+        raise ValueError("24-hour clock hours must be between 0 and 23")
+
+    return time(hour=hour, minute=minute)
+
+
+def parse_calendar_date(raw: str) -> date:
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError as exc:
+        raise ValueError("date must look like YYYY-MM-DD") from exc
+
+
+def resolve_stale_cutoff(raw: str, *, now: datetime) -> tuple[datetime, str]:
+    try:
+        duration = parse_stale_time(raw)
+    except ValueError:
+        local_now = now.astimezone()
+        dated_match = _DATED_TIME_RE.match(raw)
+        if dated_match is not None:
+            target_date = parse_calendar_date(dated_match.group(1))
+            wall_clock = parse_wall_clock_time(dated_match.group(2))
+            cutoff = datetime.combine(target_date, wall_clock, tzinfo=local_now.tzinfo)
+            return cutoff.astimezone(UTC), f"{dated_match.group(1)} {dated_match.group(2)} ({local_now.tzname() or 'local'})"
+
+        day_match = _DAY_PREFIX_RE.match(raw)
+        if day_match is not None:
+            prefix = day_match.group(1).lower()
+            wall_clock = parse_wall_clock_time(day_match.group(2))
+            target_date = local_now.date() if prefix == "today" else local_now.date() - timedelta(days=1)
+            cutoff = datetime.combine(target_date, wall_clock, tzinfo=local_now.tzinfo)
+            return cutoff.astimezone(UTC), f"{prefix} {day_match.group(2)} ({local_now.tzname() or 'local'})"
+
+        wall_clock = parse_wall_clock_time(raw)
+        cutoff = datetime.combine(local_now.date(), wall_clock, tzinfo=local_now.tzinfo)
+        return cutoff.astimezone(UTC), f"today {raw} ({local_now.tzname() or 'local'})"
+    return now - duration, raw
 
 
 def _file_sha256(path: Path) -> str:
@@ -236,6 +317,37 @@ def _swap_pairing_stats(stats: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _entry_timestamp(entry: dict[str, Any]) -> datetime | None:
+    raw = entry.get("updated_at") or entry.get("created_at")
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def is_cache_entry_stale(entry: dict[str, Any], stale_after: timedelta | None, *, now: datetime) -> bool:
+    if stale_after is None:
+        return False
+    timestamp = _entry_timestamp(entry)
+    if timestamp is None:
+        return True
+    return now - timestamp > stale_after
+
+
+def is_cache_entry_stale_before(entry: dict[str, Any], cutoff: datetime | None) -> bool:
+    if cutoff is None:
+        return False
+    timestamp = _entry_timestamp(entry)
+    if timestamp is None:
+        return True
+    return timestamp < cutoff
+
+
 def _merge_pairing_stats(
     *,
     left_label: str,
@@ -282,6 +394,7 @@ def main() -> None:
     parser.add_argument("--parallel-envs", type=int, default=None, help="Number of Rust envs to batch in parallel per pairing")
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
     parser.add_argument("--refresh-all", action="store_true", help="Recompute every pairing for this run and overwrite saved results")
+    parser.add_argument("--stale-time", type=str, default=None, help="Recompute a cached pairing when it is older than this duration or before a local wall-clock cutoff (for example 3600, 30m, 12h, 7d, 7:00pm, yesterday 7:00pm, 2026-04-29 19:00)")
     args = parser.parse_args()
 
     config: dict = {}
@@ -311,9 +424,9 @@ def main() -> None:
     device = pick("device")
     parallel_envs = pick("parallel_envs")
     policy_mode = pick("policy_mode")
+    stale_time = pick("stale_time")
     if policy_mode is not None and policy_mode not in POLICY_MODE_CHOICES:
         parser.error(f"Invalid policy_mode: {policy_mode!r} (choose from {list(POLICY_MODE_CHOICES)})")
-
     requested_players = players_arg if players_arg == "auto" else int(players_arg)
     players = resolve_players(agents, requested_players)
     fill = resolve_fill(players, fill_arg, agents, auto_from_players=players_arg == "auto")
@@ -323,16 +436,21 @@ def main() -> None:
     if players == 4 and fill is None:
         parser.error("Tournament mode uses pairwise comparisons, so 4-player tournaments require --fill random or --fill self.")
 
+    now_dt = datetime.now(UTC)
+    try:
+        stale_cutoff, stale_label = (None, "off") if stale_time is None else resolve_stale_cutoff(stale_time, now=now_dt)
+    except ValueError as exc:
+        parser.error(f"Invalid stale time {stale_time!r}: {exc}")
     print(
         f"Resolved evaluation config: players={players} fill={fill or 'none'} "
         f"policy_mode={policy_mode} device={device} parallel_envs={parallel_envs} "
-        f"cache_scope=shared_across_devices"
+        f"cache_scope=shared_across_devices stale_time={stale_label}"
     )
 
     cache_path = _DEFAULT_CACHE_PATH
     cache_data = load_tournament_cache(cache_path)
     cache_entries: dict[str, Any] = cache_data["entries"]
-    now = datetime.now(UTC).isoformat()
+    now = now_dt.isoformat()
 
     labels = [label_for_spec(agent) for agent in agents]
     fingerprints = [fingerprint_agent(agent) for agent in agents]
@@ -358,7 +476,8 @@ def main() -> None:
             seed=seed,
         )
         entry = None if args.refresh_all else cache_entries.get(cache_key)
-        if entry is None:
+        stale = False if entry is None else is_cache_entry_stale_before(entry, stale_cutoff)
+        if entry is None or stale:
             results = run_series(
                 agent_specs=[agents[i], agents[j]],
                 games=n,
@@ -391,7 +510,7 @@ def main() -> None:
             }
             cache_entries[cache_key] = entry
             save_tournament_cache(cache_path, cache_data)
-            source = "computed"
+            source = "stale_refresh" if stale else "computed"
         else:
             stored_stats = entry["stats"]
             current_stats = stored_stats if is_canonical else _swap_pairing_stats(stored_stats)

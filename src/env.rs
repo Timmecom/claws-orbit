@@ -186,6 +186,7 @@ pub struct CometGroup {
 
 pub struct OrbitEnv {
     pub planets: Vec<Planet>,
+    pub initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)>,
     pub fleets: Vec<Fleet>,
     pub comets: Vec<CometGroup>,
     pub next_fleet_id: usize,
@@ -481,6 +482,7 @@ impl OrbitEnv {
     pub fn new(seed: u64, num_agents: usize) -> Self {
         let mut env = Self {
             planets: Vec::with_capacity(MAX_PLANETS),
+            initial_planets: Vec::with_capacity(MAX_PLANETS),
             fleets: Vec::with_capacity(MAX_FLEETS),
             comets: Vec::new(),
             next_fleet_id: 0,
@@ -506,6 +508,7 @@ impl OrbitEnv {
 
     fn reset_internal(&mut self) {
         self.planets.clear();
+        self.initial_planets.clear();
         self.fleets.clear();
         self.comets.clear();
         self.next_fleet_id = 0;
@@ -524,6 +527,11 @@ impl OrbitEnv {
         let mut init_rng = PyRandomRng::from_seed_u64(self.episode_seed);
         self.angular_velocity = InitRng::uniform_f64(&mut init_rng, 0.025, 0.05);
         generate_planets(&mut self.planets, &mut init_rng);
+        self.initial_planets = self
+            .planets
+            .iter()
+            .map(|p| (p.id, p.owner, p.x, p.y, p.radius, p.ships, p.production))
+            .collect();
         self.next_planet_id = self.planets.iter().map(|p| p.id + 1).max().unwrap_or(0);
         self.prod_per_planet_initial = if self.planets.is_empty() {
             0.0
@@ -810,6 +818,7 @@ impl OrbitEnv {
             let expired: std::collections::HashSet<usize> =
                 expired_comet_pids.into_iter().collect();
             self.planets.retain(|p| !expired.contains(&p.id));
+            self.initial_planets.retain(|p| !expired.contains(&p.0));
             for g in self.comets.iter_mut() {
                 g.planet_ids.retain(|pid| !expired.contains(pid));
             }
@@ -930,6 +939,7 @@ impl OrbitEnv {
         }
         let expired_set: std::collections::HashSet<usize> = expired.into_iter().collect();
         self.planets.retain(|p| !expired_set.contains(&p.id));
+        self.initial_planets.retain(|p| !expired_set.contains(&p.0));
         for g in self.comets.iter_mut() {
             g.planet_ids.retain(|pid| !expired_set.contains(pid));
         }
@@ -1004,6 +1014,15 @@ impl OrbitEnv {
                 vx: 0.0,
                 vy: 0.0,
             });
+            self.initial_planets.push((
+                pid,
+                -1,
+                -99.0,
+                -99.0,
+                COMET_RADIUS,
+                comet_ships as f64,
+                COMET_PRODUCTION,
+            ));
             // trim path vec to match
             let _ = i;
         }
