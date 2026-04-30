@@ -23,3 +23,5 @@ dummy_bench.onnx
 
 rule-agents/
 SPACES.md
+
+test_agents_v1\tournament_cache.json

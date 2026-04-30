@@ -14,6 +14,7 @@ This version:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
 import os
@@ -59,28 +60,130 @@ from orbit_env import (
 # ==========================================================================
 PHASES = [
     {
-        "name": "Phase 1 — Noop",
+        "name": "Phase 1a — Noop",
         "gen_count": 2,                                                      # 0 - 1
-        "opponents": ["noop"],
-        "num_players": 4,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": 0.02,
-    },
-    {
-        "name": "Phase 2 — League of Fools",
-        "gen_count": 20,                                                      # 2 - 11, 14 - 25 ##, 26 - 37, 38 - 49
         "opponents": [
-            "noop", "noop_terrible", "center_obsessed", 
-            "one_more_planet_shuttle", "one_ship_enemy", "center_obsessed", 
-            "strongest_enemy_suicide", "delayed_starter_5pct_step200", 
-            "starter", "starter"
+            "noop","noop_terrible","farthest_target","anti_starter_defender",
+            "one_more_planet_shuttle","weakest_source","edge_obsessed",
+            "safe_reserve_starter","center_obsessed","greedy_neutral_starter",
+            "strongest_enemy_suicide","one_ship_enemy","opener"
             ],
         "num_players": 4,
         "log_std_init": None,
         "ent_coef": 0.01,
         "target_kl": 0.02,
+        "mix_opponents_per_episode": True,
+        "learner_seat_mode": "random_0_1",
     },
+    {
+        "name": "Phase 1b — Noop",
+        "gen_count": 3,                                                      # 2 - 4
+        "opponents": [
+            "noop","noop_terrible","farthest_target","anti_starter_defender",
+            "one_more_planet_shuttle","weakest_source","edge_obsessed",
+            "safe_reserve_starter","center_obsessed","greedy_neutral_starter",
+            "strongest_enemy_suicide","one_ship_enemy","opener",
+            "one_ship_neutral","random","multi_source_focus_starter",
+            "delayed_starter_20pct_step300","anti_neutral_rusher",
+            ],
+        "num_players": 4,
+        "log_std_init": None,
+        "ent_coef": 0.009,
+        "target_kl": 0.02,
+        "mix_opponents_per_episode": True,
+        "learner_seat_mode": "random_0_1",
+    },
+    {
+        "name": "Phase 1c — Noop",
+        "gen_count": 6,                                                      # 5 - 10
+        "opponents": [
+            "noop","noop_terrible","farthest_target","anti_starter_defender",
+            "one_more_planet_shuttle","weakest_source","edge_obsessed",
+            "safe_reserve_starter","center_obsessed","greedy_neutral_starter",
+            "strongest_enemy_suicide","one_ship_enemy","opener",
+            "delayed_starter_20pct_step300","anti_neutral_rusher",
+            "edge_raider","rand_starter","rand_starter_better",
+            "starter","starter_20","center_controller",
+            ],
+        "num_players": 4,
+        "log_std_init": None,
+        "ent_coef": 0.008,
+        "target_kl": 0.018,
+        "mix_opponents_per_episode": True,
+        "learner_seat_mode": "random_0_1",
+    },
+        {
+        "name": "Phase 1d — Noop",
+        "gen_count": 8,                                                      # 11 - 18
+        "opponents": [
+            "noop","noop_terrible","farthest_target","anti_starter_defender",
+            "one_more_planet_shuttle","weakest_source","edge_obsessed",
+            "safe_reserve_starter","center_obsessed","greedy_neutral_starter",
+            "strongest_enemy_suicide","one_ship_enemy","opener",
+            "delayed_starter_20pct_step300","anti_neutral_rusher",
+            "edge_raider","rand_starter","rand_starter_better",
+            "starter","starter_20","center_controller",
+            "high_prod_starter","trap_weak_source","pressure_balancer"
+            ],
+        "num_players": 4,
+        "log_std_init": None,
+        "ent_coef": 0.007,
+        "target_kl": 0.01,
+        "mix_opponents_per_episode": True,
+        "learner_seat_mode": "random_0_1",
+    },
+    # {
+    #     "name": "Phase 2 — Noop +",
+    #     "gen_count": 2,                                                      # 0 - 1
+    #     "opponents": [
+    #         "noop","noop_terrible","farthest_target","anti_starter_defender",
+    #         "one_more_planet_shuttle","weakest_source","edge_obsessed",
+    #         "safe_reserve_starter","center_obsessed","greedy_neutral_starter",
+    #         "strongest_enemy_suicide","one_ship_enemy","opener", # New folks incoming
+    #         "one_ship_neutral","random","multi_source_focus_starter",
+    #         "delayed_starter_20pct_step300","anti_neutral_rusher",
+    #         "edge_raider","rand_starter","rand_starter_better",
+    #         "starter","starter_20","center_controller",
+    #         "high_prod_starter","trap_weak_source","pressure_balancer"
+    #         ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    #     "mix_opponents_per_episode": True,
+    #     "learner_seat_mode": "random_0_1",
+    # },
+    #     {
+    #     "name": "Phase 3 — Noop ++",
+    #     "gen_count": 5,                                                      # 0 - 1
+    #     "opponents": [
+    #         "one_ship_neutral","random","multi_source_focus_starter",
+    #         "delayed_starter_20pct_step300","anti_neutral_rusher",
+    #         "edge_raider","rand_starter","rand_starter_better",
+    #         "starter","starter_20","center_controller",
+    #         "high_prod_starter","trap_weak_source","pressure_balancer"
+    #         ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    #     "mix_opponents_per_episode": True,
+    #     "learner_seat_mode": "random_0_1",
+    # },
+    # {
+    #     "name": "Phase 2 — League of Fools",
+    #     "gen_count": 20,                                                      # 2 - 11, 14 - 25 ##, 26 - 37, 38 - 49
+    #     "opponents": [
+    #         "noop", "noop_terrible", "center_obsessed", 
+    #         "one_more_planet_shuttle", "one_ship_enemy", "center_obsessed", 
+    #         "strongest_enemy_suicide", "delayed_starter_5pct_step200", 
+    #         "starter", "starter"
+    #         ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    # },
     # {
     #     "name": "Phase 3 — League of Second-class Degenerates",
     #     "gen_count": 18, # 25 - 44
@@ -94,55 +197,59 @@ PHASES = [
     #     "ent_coef": 0.01,
     #     "target_kl": 0.02,
     # },
-    {
-        "name": "Phase 4 — Starter Crusher",
-        "gen_count": 6,   # 45 - 52
-        "opponents": ["starter","starter","strongest_enemy_suicide"],
-        "num_players": 4,
-        "log_std_init": None,
-        "ent_coef": 0.015,
-        "target_kl": 0.02,
-    },
-    {
-        "name": "Phase 5 — Starter Crusher + Others",
-        "gen_count": 12,   # 45 - 52
-        "opponents": ["starter","center_obsessed","starter","one_ship_neutral"],
-        "num_players": 4,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": 0.02,
-    },
     # {
-    #     "name": "Phase 3 — Division 2",
-    #     "gen_count": 40,    # 53 - 92
-    #     "opponents": [
-    #         {
-    #             "type": "self_pool",
-    #             "latest_weight": 0.1,
-
-    #             "recent_k": 8,
-    #             "recent_weight": 0.46,
-
-    #             "rule_agents": ["noop", "starter"],
-    #             "rule_weight": 0.05,
-
-    #             "best_model_path": "rl/checkpoints/training_stage_1/smoke2_11.zip",
-    #             "best_weight": 0.12,
-
-    #             "promoted_models": [
-    #                 "rl/checkpoints/training_stage_1/smoke2_6.zip",
-    #                 "rl/checkpoints/training_stage_1/smoke2_9.zip",
-    #                 "rl/checkpoints/training_stage_1/smoke2_10.zip",
-    #                 "rl/checkpoints/training_stage_1/smoke2_11.zip"
-    #                 ],
-    #             "promoted_weight": 0.5,
-    #         }
-    #     ],
+    #     "name": "Phase 4 — Starter Crusher",
+    #     "gen_count": 6,   # 45 - 52
+    #     "opponents": ["starter","starter","strongest_enemy_suicide"],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.015,
+    #     "target_kl": 0.02,
+    # },
+    # {
+    #     "name": "Phase 5 — Starter Crusher + Others",
+    #     "gen_count": 12,   # 45 - 52
+    #     "opponents": ["starter","center_obsessed","starter","one_ship_neutral"],
     #     "num_players": 4,
     #     "log_std_init": None,
     #     "ent_coef": 0.01,
     #     "target_kl": 0.02,
     # },
+    {
+        "name": "Phase 3 — Division 2",
+        "gen_count": 40,    # 19 - 58
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.,
+
+                "recent_k": 8,
+                "recent_weight": -0.,
+
+                "rule_agents": ["starter","starter_20","center_controller",
+            "high_prod_starter","trap_weak_source","pressure_balancer"],
+                "rule_weight": 0.3,
+
+                "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                "best_weight": -0.,
+
+                "promoted_models": [
+                    "rl/checkpoints/training_stage_1/smoke2_11.zip",
+                    "rl/checkpoints/training_stage_1/smoke3__13.zip",
+                    "rl/checkpoints/training_stage_1/smoke3__14.zip",
+                    "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                    "rl/checkpoints/training_stage_1/smoke4__7.zip",
+                    "rl/checkpoints/training_stage_1/smoke5__11.zip",
+                    "rl/checkpoints/training_stage_1/smoke5__12.zip"
+                    ],
+                "promoted_weight": 0.7,
+            }
+        ],
+        "num_players": 2,
+        "log_std_init": None,
+        "ent_coef": 0.007,
+        "target_kl": 0.01,
+    },
 ]
 
 STEPS_PER_GEN = 2_000_000
@@ -207,6 +314,11 @@ def summarize_opponent_spec(spec: Any) -> str:
     return repr(spec)
 
 
+def summarize_opponent_specs(specs: list[Any]) -> str:
+    labels = [summarize_opponent_spec(spec) for spec in specs]
+    return "pool[" + ", ".join(labels) + "]"
+
+
 def build_gen_schedule(phases):
     schedule = []
     for phase_idx, phase in enumerate(phases):
@@ -215,14 +327,40 @@ def build_gen_schedule(phases):
         ent_coef = phase.get("ent_coef", 0.0)
         target_kl = phase.get("target_kl", None)
         num_players = phase.get("num_players", 2)
+        mix_opponents_per_episode = bool(phase.get("mix_opponents_per_episode", False))
+        learner_seat_mode = str(phase.get("learner_seat_mode", "fixed_0"))
+        if learner_seat_mode not in {"fixed_0", "random_0_1"}:
+            raise ValueError(
+                f"Unknown learner_seat_mode {learner_seat_mode!r} in phase {phase['name']!r}"
+            )
+        if learner_seat_mode == "random_0_1" and num_players != 4:
+            raise ValueError(
+                f"learner_seat_mode='random_0_1' requires num_players == 4 in phase {phase['name']!r}"
+            )
         for local_gen in range(phase["gen_count"]):
-            opponent_spec = opps[local_gen % len(opps)]
+            if mix_opponents_per_episode:
+                opponent_spec = None
+                opponent_specs = list(opps)
+                opponent_label = summarize_opponent_specs(opponent_specs)
+                opponent_mode = "mixed_phase_pool"
+            else:
+                opponent_spec = opps[local_gen % len(opps)]
+                opponent_specs = [opponent_spec]
+                opponent_label = summarize_opponent_spec(opponent_spec)
+                if isinstance(opponent_spec, dict) and opponent_spec.get("type") == "self_pool":
+                    opponent_mode = "self_pool"
+                else:
+                    opponent_mode = "fixed"
             schedule.append({
                 "phase_idx": phase_idx,
                 "phase_name": phase["name"],
                 "opponent_spec": opponent_spec,
-                "opponent_label": summarize_opponent_spec(opponent_spec),
+                "opponent_specs": opponent_specs,
+                "opponent_label": opponent_label,
+                "opponent_mode": opponent_mode,
                 "num_players": num_players,
+                "mix_opponents_per_episode": mix_opponents_per_episode,
+                "learner_seat_mode": learner_seat_mode,
                 "apply_std_init": (local_gen == 0 and std_val is not None),
                 "log_std_init": std_val,
                 "ent_coef": ent_coef,
@@ -251,6 +389,10 @@ def canonical_spec_key(spec: Any) -> str:
             return str(Path(spec).resolve())
         return f"rule:{spec}"
     return json.dumps(spec, sort_keys=True)
+
+
+def pool_member_key(spec: Any, deterministic: bool = False) -> str:
+    return f"{canonical_spec_key(spec)}|det={int(bool(deterministic))}"
 
 
 def collect_prior_checkpoints(save_dir: str, run_name: str, before_generation: int) -> list[dict[str, Any]]:
@@ -287,10 +429,17 @@ def collect_prior_checkpoints(save_dir: str, run_name: str, before_generation: i
     return records
 
 
-def add_pool_member(pool_members: dict[str, dict[str, Any]], spec: Any, raw_weight: float, source: str):
+def add_pool_member(
+    pool_members: dict[str, dict[str, Any]],
+    spec: Any,
+    raw_weight: float,
+    source: str,
+    *,
+    deterministic: bool = False,
+):
     if raw_weight <= 0:
         return
-    key = canonical_spec_key(spec)
+    key = pool_member_key(spec, deterministic=deterministic)
     entry = pool_members.get(key)
     if entry is None:
         pool_members[key] = {
@@ -298,22 +447,92 @@ def add_pool_member(pool_members: dict[str, dict[str, Any]], spec: Any, raw_weig
             "label": summarize_opponent_spec(spec),
             "raw_weight": float(raw_weight),
             "sources": [source],
+            "deterministic": bool(deterministic),
         }
     else:
         entry["raw_weight"] += float(raw_weight)
         entry["sources"].append(source)
 
 
-def build_self_pool_from_spec(
+def _materialize_pool_entries(pool_members: dict[str, dict[str, Any]], *, device: torch.device) -> list[dict[str, Any]]:
+    entries = []
+    total = sum(member["raw_weight"] for member in pool_members.values())
+    checkpoint_labels: list[str] = []
+    for member in pool_members.values():
+        spec = member["spec"]
+        deterministic = bool(member.get("deterministic", False))
+        if isinstance(spec, str) and spec.endswith((".zip", ".pt")):
+            opponent = SB3Opponent(spec, device=device, deterministic=deterministic)
+            checkpoint_labels.append(member["label"])
+        else:
+            opponent = resolve_opponent(spec)
+        entries.append({
+            "label": member["label"],
+            "opponent": opponent,
+            "weight": member["raw_weight"] / total,
+            "sources": member["sources"],
+            "deterministic": deterministic,
+        })
+    print(f"  [self-pool] RL checkpoint opponents on {device}: {len(checkpoint_labels)}")
+    for label in checkpoint_labels:
+        print(f"    * {label}")
+    return entries
+
+
+def _log_pool_entries(header: str, entries: list[dict[str, Any]]) -> None:
+    print(header)
+    for entry in sorted(entries, key=lambda e: e["weight"], reverse=True):
+        source_str = ",".join(entry["sources"])
+        suffix = " deterministic" if entry.get("deterministic") else ""
+        print(
+            f"    - {entry['label']:<45} weight={entry['weight']:.3f}  "
+            f"from={source_str}{suffix}"
+        )
+
+
+def log_cuda_memory(stage: str, *, device: torch.device) -> None:
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return
+    allocated_gb = torch.cuda.memory_allocated(device) / (1024 ** 3)
+    reserved_gb = torch.cuda.memory_reserved(device) / (1024 ** 3)
+    print(
+        f"  [cuda mem] {stage}: allocated={allocated_gb:.2f} GiB  "
+        f"reserved={reserved_gb:.2f} GiB"
+    )
+
+
+def cleanup_generation_resources(
+    env: Any | None,
+    opponent_fn: Any | None,
+    *,
+    device: torch.device,
+    generation: int,
+) -> None:
+    if env is not None:
+        env.close()
+    elif opponent_fn is not None:
+        close_fn = getattr(opponent_fn, "close", None)
+        if callable(close_fn):
+            close_fn()
+    gc.collect()
+    if device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    log_cuda_memory(f"gen {generation} after cleanup", device=device)
+
+
+def collect_self_pool_members(
+    pool_members: dict[str, dict[str, Any]],
     *,
     pool_spec: dict[str, Any],
     latest_model_path: str | None,
     current_generation: int,
     save_dir: str,
     run_name: str,
-    device: torch.device,
-):
-    pool_members: dict[str, dict[str, Any]] = {}
+    raw_weight: float = 1.0,
+    source_prefix: str = "self_pool",
+) -> None:
+    if raw_weight <= 0:
+        return
 
     latest_weight = float(pool_spec.get("latest_weight", 0.0))
     best_model_path = pool_spec.get("best_model_path")
@@ -327,28 +546,60 @@ def build_self_pool_from_spec(
     deterministic = bool(pool_spec.get("deterministic", False))
 
     if latest_model_path is not None and latest_weight > 0:
-        add_pool_member(pool_members, str(Path(latest_model_path).resolve()), latest_weight, "latest")
+        add_pool_member(
+            pool_members,
+            str(Path(latest_model_path).resolve()),
+            raw_weight * latest_weight,
+            f"{source_prefix}:latest",
+            deterministic=deterministic,
+        )
 
     if best_model_path and best_weight > 0:
-        add_pool_member(pool_members, str(Path(best_model_path).resolve()), best_weight, "best")
+        add_pool_member(
+            pool_members,
+            str(Path(best_model_path).resolve()),
+            raw_weight * best_weight,
+            f"{source_prefix}:best",
+            deterministic=deterministic,
+        )
 
     if promoted_models and promoted_weight > 0:
-        each = promoted_weight / len(promoted_models)
+        each = raw_weight * promoted_weight / len(promoted_models)
         for spec in promoted_models:
-            normalized_spec = str(Path(spec).resolve()) if isinstance(spec, str) and spec.endswith((".zip", ".pt", ".onnx")) else spec
-            add_pool_member(pool_members, normalized_spec, each, "promoted")
+            normalized_spec = (
+                str(Path(spec).resolve())
+                if isinstance(spec, str) and spec.endswith((".zip", ".pt", ".onnx"))
+                else spec
+            )
+            add_pool_member(
+                pool_members,
+                normalized_spec,
+                each,
+                f"{source_prefix}:promoted",
+                deterministic=deterministic,
+            )
 
     if rule_agents and rule_weight > 0:
-        each = rule_weight / len(rule_agents)
+        each = raw_weight * rule_weight / len(rule_agents)
         for spec in rule_agents:
-            add_pool_member(pool_members, spec, each, "rule")
+            add_pool_member(
+                pool_members,
+                spec,
+                each,
+                f"{source_prefix}:rule",
+                deterministic=deterministic,
+            )
 
     if recent_k > 0 and recent_weight > 0:
-        prior = collect_prior_checkpoints(save_dir=save_dir, run_name=run_name, before_generation=current_generation)
+        prior = collect_prior_checkpoints(
+            save_dir=save_dir,
+            run_name=run_name,
+            before_generation=current_generation,
+        )
         existing = set(pool_members.keys())
         chosen_specs: list[str] = []
         for record in prior:
-            key = canonical_spec_key(record["path"])
+            key = pool_member_key(record["path"], deterministic=deterministic)
             if key in existing:
                 continue
             chosen_specs.append(record["path"])
@@ -356,41 +607,97 @@ def build_self_pool_from_spec(
             if len(chosen_specs) >= recent_k:
                 break
         if chosen_specs:
-            each = recent_weight / len(chosen_specs)
+            each = raw_weight * recent_weight / len(chosen_specs)
             for spec in chosen_specs:
-                add_pool_member(pool_members, spec, each, "recent")
+                add_pool_member(
+                    pool_members,
+                    spec,
+                    each,
+                    f"{source_prefix}:recent",
+                    deterministic=deterministic,
+                )
+
+
+def build_self_pool_from_spec(
+    *,
+    pool_spec: dict[str, Any],
+    latest_model_path: str | None,
+    current_generation: int,
+    save_dir: str,
+    run_name: str,
+    device: torch.device,
+):
+    pool_members: dict[str, dict[str, Any]] = {}
+    collect_self_pool_members(
+        pool_members,
+        pool_spec=pool_spec,
+        latest_model_path=latest_model_path,
+        current_generation=current_generation,
+        save_dir=save_dir,
+        run_name=run_name,
+    )
 
     if not pool_members:
         fallback_spec = str(Path(latest_model_path).resolve()) if latest_model_path else SELF_PLAY_FALLBACK
         print(f"  [self-pool] no valid members — falling back to {fallback_spec!r}")
         return resolve_opponent(fallback_spec)
 
-    entries = []
-    total = sum(member["raw_weight"] for member in pool_members.values())
+    print(f"  [self-pool] materializing {len(pool_members)} unique members for generation {current_generation}")
     for member in pool_members.values():
-        spec = member["spec"]
-        if isinstance(spec, str) and spec.endswith((".zip", ".pt")):
-            opponent = SB3Opponent(spec, device=device, deterministic=deterministic) # Updated this
+        print(f"    candidate: {member['label']}  sources={','.join(member['sources'])}")
+    entries = _materialize_pool_entries(pool_members, device=device)
+    _log_pool_entries("  [self-pool] members:", entries)
+    return OpponentPool(entries)
+
+
+def build_phase_opponent_pool(
+    *,
+    opponent_specs: list[Any],
+    latest_model_path: str | None,
+    current_generation: int,
+    save_dir: str,
+    run_name: str,
+    device: torch.device,
+):
+    pool_members: dict[str, dict[str, Any]] = {}
+    for idx, spec in enumerate(opponent_specs):
+        source_prefix = f"phase[{idx}]"
+        if spec == "self":
+            resolved_spec = str(Path(latest_model_path).resolve()) if latest_model_path else SELF_PLAY_FALLBACK
+            add_pool_member(pool_members, resolved_spec, 1.0, source_prefix)
+        elif isinstance(spec, dict):
+            spec_type = spec.get("type")
+            if spec_type != "self_pool":
+                raise ValueError(f"Unknown opponent dict spec type in mixed phase: {spec_type!r}")
+            collect_self_pool_members(
+                pool_members,
+                pool_spec=spec,
+                latest_model_path=latest_model_path,
+                current_generation=current_generation,
+                save_dir=save_dir,
+                run_name=run_name,
+                raw_weight=1.0,
+                source_prefix=source_prefix,
+            )
         else:
-            opponent = resolve_opponent(spec)
-        entries.append({
-            "label": member["label"],
-            "opponent": opponent,
-            "weight": member["raw_weight"] / total,
-            "sources": member["sources"],
-        })
+            add_pool_member(pool_members, spec, 1.0, source_prefix)
 
-    print("  [self-pool] members:")
-    for entry in sorted(entries, key=lambda e: e["weight"], reverse=True):
-        source_str = ",".join(entry["sources"])
-        print(f"    - {entry['label']:<45} weight={entry['weight']:.3f}  from={source_str}")
+    if not pool_members:
+        raise ValueError("Mixed-opponent phase produced an empty opponent pool")
 
+    print(f"  [phase-opponent-pool] materializing {len(pool_members)} unique members for generation {current_generation}")
+    for member in pool_members.values():
+        print(f"    candidate: {member['label']}  sources={','.join(member['sources'])}")
+    entries = _materialize_pool_entries(pool_members, device=device)
+    _log_pool_entries("  [phase-opponent-pool] members:", entries)
     return OpponentPool(entries)
 
 
 def resolve_gen_opponent(
     opponent_spec: Any,
     *,
+    opponent_specs: list[Any] | None,
+    mix_opponents_per_episode: bool,
     latest_model_path: str | None,
     current_generation: int,
     save_dir: str,
@@ -398,6 +705,16 @@ def resolve_gen_opponent(
     device: torch.device,
 ):
     """Returns a callable opponent_fn for RustOrbitWarsVecEnv."""
+    if mix_opponents_per_episode:
+        return build_phase_opponent_pool(
+            opponent_specs=list(opponent_specs or []),
+            latest_model_path=latest_model_path,
+            current_generation=current_generation,
+            save_dir=save_dir,
+            run_name=run_name,
+            device=device,
+        )
+
     if opponent_spec == "self":
         if latest_model_path is None:
             print(f"  [self-play] no checkpoint yet — falling back to {SELF_PLAY_FALLBACK!r}")
@@ -428,6 +745,8 @@ def build_checkpoint_metadata(
     phase_index: int,
     phase_name: str,
     opponent_tag: str,
+    opponent_mode: str,
+    learner_seat_mode: str,
     num_players: int,
     total_timesteps: int,
     checkpoint_kind: str,
@@ -438,6 +757,8 @@ def build_checkpoint_metadata(
         "phase_index": int(phase_index),
         "phase_name": str(phase_name),
         "opponent_tag": str(opponent_tag),
+        "opponent_mode": str(opponent_mode),
+        "learner_seat_mode": str(learner_seat_mode),
         "num_players": int(num_players),
         "total_timesteps": int(total_timesteps),
         "checkpoint_kind": str(checkpoint_kind),
@@ -497,7 +818,9 @@ def main():
     for g, s in enumerate(gen_schedule):
         mark = "  <--" if g == args.start_gen else ""
         print(f"    gen {g:>3}  |  {s['phase_name']:<28}  "
-              f"opp={s['opponent_label']!r:<22}  p={s['num_players']}  ent={s['ent_coef']}  kl={s['target_kl']}{mark}")
+              f"opp={s['opponent_label']!r:<22}  mode={s['opponent_mode']:<16}  "
+              f"seat={s['learner_seat_mode']:<10}  p={s['num_players']}  "
+              f"ent={s['ent_coef']}  kl={s['target_kl']}{mark}")
     print("=" * 68)
 
     os.makedirs(args.save_dir, exist_ok=True)
@@ -523,25 +846,33 @@ def main():
             custom_objects={"learning_rate": args.learning_rate},
         )
 
+    env = None
+    opponent_fn = None
     for gen in range(args.start_gen, total_gens):
         sched = gen_schedule[gen]
 
         print("\n" + "=" * 68)
         print(f"  GEN {gen:>3}  |  {sched['phase_name']}")
         print(f"  Opponent    : {sched['opponent_label']!r}")
+        print(f"  Opp Mode    : {sched['opponent_mode']}")
+        print(f"  Learner Seat: {sched['learner_seat_mode']}")
         print(f"  Num Players : {sched['num_players']}")
         print(f"  ent_coef    : {sched['ent_coef']}")
         print(f"  target_kl   : {sched['target_kl']}")
         print(f"{'=' * 68}")
 
+        log_cuda_memory(f"gen {gen} before pool build", device=device)
         opponent_fn = resolve_gen_opponent(
             sched["opponent_spec"],
+            opponent_specs=sched["opponent_specs"],
+            mix_opponents_per_episode=sched["mix_opponents_per_episode"],
             latest_model_path=latest_model_path,
             current_generation=gen,
             save_dir=args.save_dir,
             run_name=args.run_name,
             device=device,
         )
+        log_cuda_memory(f"gen {gen} after pool build", device=device)
 
         seed_base = gen * args.num_envs * 100
         vec = RustOrbitWarsVecEnv(
@@ -550,6 +881,7 @@ def main():
             opponent_fn=opponent_fn,
             seed=seed_base,
             auto_reset=True,
+            learner_seat_mode=sched["learner_seat_mode"],
         )
         env = VecMonitor(vec)
         # Obs is already in [-1, 1] (Rust normalizes); only standardise the
@@ -601,6 +933,8 @@ def main():
             phase_index=sched["phase_idx"],
             phase_name=sched["phase_name"],
             opponent_tag=sched["opponent_label"],
+            opponent_mode=sched["opponent_mode"],
+            learner_seat_mode=sched["learner_seat_mode"],
             num_players=sched["num_players"],
             total_timesteps=num_timesteps,
             checkpoint_kind=checkpoint_kind,
@@ -622,13 +956,21 @@ def main():
             tb_log_name=tb_tag,
             reset_num_timesteps=True,
         )
+        log_cuda_memory(f"gen {gen} after learn", device=device)
 
         latest_model_path = os.path.join(args.save_dir, f"{args.run_name}{gen}.zip")
         model.save(latest_model_path)
         write_checkpoint_metadata(latest_model_path, metadata_factory(args.total_timesteps, "final"))
         print(f"  Saved gen {gen} -> {latest_model_path}")
 
-        env.close()
+        cleanup_generation_resources(
+            env,
+            opponent_fn,
+            device=device,
+            generation=gen,
+        )
+        env = None
+        opponent_fn = None
 
 
     print("\n  All generations complete.")

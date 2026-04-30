@@ -535,12 +535,12 @@ impl OrbitEnv {
         let angular_velocity = self.angular_velocity;
 
         // Snapshot fleet positions (post-movement, pre-removal) for sweep
-        let fleet_snapshot: Vec<(usize, f64, f64)> =
-            self.fleets
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (i, f.x, f.y))
-                .collect();
+        let fleet_snapshot: Vec<(usize, f64, f64)> = self
+            .fleets
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (i, f.x, f.y))
+            .collect();
 
         let n_planets = self.planets.len();
         for i in 0..n_planets {
@@ -928,16 +928,14 @@ impl OrbitEnv {
             caches.mine[player].sort_by(|a, b| {
                 let ka = keys[*a];
                 let kb = keys[*b];
-                ka.0
-                    .total_cmp(&kb.0)
+                ka.0.total_cmp(&kb.0)
                     .then_with(|| ka.1.total_cmp(&kb.1))
                     .then_with(|| self.planets[*a].id.cmp(&self.planets[*b].id))
             });
             caches.enemy[player].sort_by(|a, b| {
                 let ka = keys[*a];
                 let kb = keys[*b];
-                ka.0
-                    .total_cmp(&kb.0)
+                ka.0.total_cmp(&kb.0)
                     .then_with(|| ka.1.total_cmp(&kb.1))
                     .then_with(|| self.planets[*a].id.cmp(&self.planets[*b].id))
             });

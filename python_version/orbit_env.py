@@ -373,6 +373,7 @@ class OpponentPool:
         self.entries = list(entries)
         self.probs = (weights / total).astype(np.float64)
         self._assignments: Optional[np.ndarray] = None
+        self._closed = False
 
     def _sample_assignments(self, num_envs: int, num_opps: int) -> np.ndarray:
         return np.random.choice(len(self.entries), size=(num_envs, num_opps), p=self.probs).astype(np.int32)
@@ -389,6 +390,8 @@ class OpponentPool:
         self._assignments[done] = self._sample_assignments(int(done.sum()), self._assignments.shape[1])
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
+        if self._closed:
+            raise RuntimeError("OpponentPool was closed and cannot be used")
         batch, num_opps, _ = obs.shape
         if self._assignments is None or self._assignments.shape != (batch, num_opps):
             self.reset_assignments(batch, num_opps)
@@ -405,6 +408,18 @@ class OpponentPool:
             flat_out[idx] = entry["opponent"](flat_obs[idx])
 
         return out
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        for entry in self.entries:
+            opponent = entry.get("opponent")
+            close_fn = getattr(opponent, "close", None)
+            if callable(close_fn):
+                close_fn()
+        self.entries.clear()
+        self._assignments = None
+        self._closed = True
 
 
 class OrbitWarsActionDistribution(Distribution):
@@ -461,16 +476,16 @@ class OrbitWarsActionDistribution(Distribution):
 class RustOrbitWarsVecEnv(VecEnv):
     """SB3/sb4 VecEnv wrapping `orbit_wars_rs.VectorizedOrbitWars`.
 
-    Learner is always player 0. Other seats (if any) are driven by
-    `opponent_fn`; pass None for a 1-player environment.
+    Learner seat defaults to player 0, but 4-player training can optionally
+    randomize the learner between seats 0 and 1 on episode boundaries. Other
+    seats (if any) are driven by `opponent_fn`; pass None for a 1-player
+    environment.
 
     The entire per-step Python hot path is:
         1. opponent_fn(opp_obs)                 # 1 NN forward (if N>1)
         2. stack learner + opp actions          # 1 numpy assign
         3. env.step_compile(...)                # 1 Rust call, GIL-released
     """
-
-    LEARNER_IDX: int = 0
 
     def __init__(
         self,
@@ -479,14 +494,24 @@ class RustOrbitWarsVecEnv(VecEnv):
         opponent_fn: Optional[OpponentFn] = None,
         seed: int = 0,
         auto_reset: bool = True,
+        learner_seat_mode: str = "fixed_0",
     ):
         self.num_players = int(num_players)
         self.opponent_fn = opponent_fn
+        self.auto_reset = bool(auto_reset)
+        self.learner_seat_mode = str(learner_seat_mode)
+        if self.learner_seat_mode not in {"fixed_0", "random_0_1"}:
+            raise ValueError(
+                f"Unknown learner_seat_mode {self.learner_seat_mode!r}; "
+                "expected 'fixed_0' or 'random_0_1'"
+            )
+        if self.learner_seat_mode == "random_0_1" and self.num_players != 4:
+            raise ValueError("learner_seat_mode='random_0_1' is only supported for 4-player envs")
         self.env = orbit_wars_rs.VectorizedOrbitWars(
             num_envs=num_envs,
             num_agents=self.num_players,
             seed=int(seed),
-            auto_reset=bool(auto_reset),
+            auto_reset=self.auto_reset,
         )
 
         # All obs values are normalized to [-1, 1] in Rust.
@@ -503,9 +528,32 @@ class RustOrbitWarsVecEnv(VecEnv):
         )
         self._opp_obs: Optional[np.ndarray] = None
         self._pending_actions: Optional[np.ndarray] = None
+        self._env_indices = np.arange(num_envs, dtype=np.int64)
+        self._learner_indices = np.zeros((num_envs,), dtype=np.int64)
+        self._reset_learner_indices = np.zeros((num_envs,), dtype=np.int64)
+        self._opponent_abs_seats = self._build_opponent_abs_seats(self._learner_indices)
+
+    def _sample_learner_seats(self, num_envs: int) -> np.ndarray:
+        if self.learner_seat_mode == "fixed_0":
+            return np.zeros((num_envs,), dtype=np.int64)
+        return np.random.randint(0, 2, size=(num_envs,), dtype=np.int64)
+
+    def _build_opponent_abs_seats(self, learner_indices: np.ndarray) -> np.ndarray:
+        all_seats = np.arange(self.num_players, dtype=np.int64)
+        mask = all_seats[None, :] != learner_indices[:, None]
+        return np.broadcast_to(all_seats, (learner_indices.shape[0], self.num_players))[mask].reshape(
+            learner_indices.shape[0], self.num_players - 1
+        )
+
+    def _set_learner_indices(self, learner_indices: np.ndarray) -> None:
+        learner_indices = np.asarray(learner_indices, dtype=np.int64).reshape(self.num_envs)
+        self._learner_indices = learner_indices
+        self._opponent_abs_seats = self._build_opponent_abs_seats(learner_indices)
 
     def reset(self) -> np.ndarray:
-        r = self.env.reset_learner(self.LEARNER_IDX)
+        self._set_learner_indices(self._sample_learner_seats(self.num_envs))
+        self._reset_learner_indices = self._learner_indices.copy()
+        r = self.env.reset_learners(self._learner_indices)
         self._opp_obs = np.asarray(r["opp_obs"])
         if self.num_players > 1 and hasattr(self.opponent_fn, "reset_assignments"):
             self.opponent_fn.reset_assignments(self.num_envs, self.num_players - 1)
@@ -518,27 +566,34 @@ class RustOrbitWarsVecEnv(VecEnv):
         self._pending_actions = a
 
     def step_wait(self):
-        self._nn_buf[:, self.LEARNER_IDX] = self._pending_actions
+        self._nn_buf.fill(0.0)
+        self._nn_buf[self._env_indices, self._learner_indices] = self._pending_actions
         need_opp_obs = self.num_players > 1 and self.opponent_fn not in (None, "rust_random")
+        self._reset_learner_indices = self._sample_learner_seats(self.num_envs)
 
         if self.num_players > 1:
             if self.opponent_fn is None:
-                self._nn_buf[:, 1:].fill(0.0)
+                pass
             elif self.opponent_fn == "rust_random":
                 # Fast path: skip Python opp work entirely; Rust samples
                 # uniformly-random legal actions for every non-learner seat
                 # in parallel using per-env opp_rng. Output shape and
                 # semantics match `random_opponent(self._opp_obs)`.
-                self._nn_buf[:, 1:] = np.asarray(
-                    self.env.sample_random_opponent_actions(self.LEARNER_IDX)
+                self._nn_buf[self._env_indices[:, None], self._opponent_abs_seats] = np.asarray(
+                    self.env.sample_random_opponent_actions_seated(self._learner_indices)
                 )
             else:
                 opp = self.opponent_fn(self._opp_obs)
                 if opp.dtype != np.float32:
                     opp = opp.astype(np.float32, copy=False)
-                self._nn_buf[:, 1:] = opp
+                self._nn_buf[self._env_indices[:, None], self._opponent_abs_seats] = opp
 
-        result = self.env.step_compile_train(self._nn_buf, self.LEARNER_IDX, need_opp_obs)
+        result = self.env.step_compile_train_seated(
+            self._nn_buf,
+            self._learner_indices,
+            self._reset_learner_indices,
+            need_opp_obs,
+        )
 
         obs = np.asarray(result["obs"])
         if need_opp_obs:
@@ -553,6 +608,10 @@ class RustOrbitWarsVecEnv(VecEnv):
 
         wins = np.asarray(result.get("is_success", np.zeros_like(dones)))
         terminated = np.asarray(result.get("terminated", dones))
+        if self.auto_reset and dones.any():
+            updated = self._learner_indices.copy()
+            updated[dones] = self._reset_learner_indices[dones]
+            self._set_learner_indices(updated)
 
         if self.num_players > 1 and hasattr(self.opponent_fn, "on_episode_end"):
             self.opponent_fn.on_episode_end(dones)
@@ -568,7 +627,22 @@ class RustOrbitWarsVecEnv(VecEnv):
         return obs, rewards, dones, infos
 
     def close(self) -> None:
-        pass
+        opponent_fn = self.opponent_fn
+        close_fn = getattr(opponent_fn, "close", None)
+        if callable(close_fn):
+            close_fn()
+        self.opponent_fn = None
+        self._opp_obs = None
+        self._pending_actions = None
+        self._nn_buf = None
+        self._opponent_abs_seats = None
+        self._learner_indices = None
+        self._reset_learner_indices = None
+        self._env_indices = None
+        close_env = getattr(self.env, "close", None)
+        if callable(close_env):
+            close_env()
+        self.env = None
 
     def get_attr(self, attr_name, indices=None):
         n = self.num_envs if indices is None else len(list(indices))
@@ -879,6 +953,9 @@ class SB3Opponent:
         dist = self._model.policy.get_distribution(t)
         acts = dist.mode() if self.deterministic else dist.sample()
         return acts.detach().cpu().numpy().reshape(batch, num_opps, MAX_PLANETS, ACTION_CHANNELS)
+
+    def close(self) -> None:
+        self._model = None
 
 
 class ONNXOpponent:

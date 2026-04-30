@@ -1,174 +1,209 @@
-# Plan: Profile + Optimize Orbit Wars PPO Training Speed
+# Discrepancy Audit — Kaggle reference vs user pipeline
 
 ## Context
 
-Both the bench harness and the training script have regressed by roughly **~8×** on this branch:
+Goal: surface every discrepancy between the canonical Kaggle source (`python_version/orbit_wars.{py,json}`, `python_version/test_orbit_wars.py`) and the user's reimplementation (Rust env in `src/`, Python wrapper `python_version/orbit_env.py`, training in `python_version/train_self_play_aut.py`, eval in `test_agents_v1/`, packaging in `submissions/package.py`). For each discrepancy: location, severity, fix direction, and a test to catch it.
 
-| Path | Before | Now | Slowdown |
-|---|---|---|---|
-| `bench_wrapper.py` (steps/sec) | **250k+** | **~30k** | ~8.3× |
-| `train_self_play_aut.py` (steps/sec) | **~14k** | **~1.7k** | ~8.2× |
+Severity legend
+- **CRITICAL** — changes game outcome / breaks Kaggle submission
+- **HIGH** — silent gameplay drift between training env and live env
+- **MEDIUM** — edge cases / specific scenarios diverge
+- **LOW** — cosmetic / very low risk
 
-The wrapper-vs-training ratio (~18×) is unchanged — that gap is the cost of PPO/policy/buffer/GPU and was already there. What's *new* is an ~8× regression that hits **both** runs equally, which means the regression must live in code that's common to both: **the Rust env step + the numpy-side handling of its outputs**. The PPO/transformer/buffer hot path is *not* the regression — it was always the 18× tax.
-
-What changed on this branch:
-
-- **OBS_DIM 2420 → 2929** (+21%) — `MAX_PLANETS 40→44`, `PLANET_FEATS 30→33`, `GLOBAL_FEATS 20→25`.
-- **ACTION_DIM 120 → 132** (+10%); **TARGET_INDEX_DIM 80 → 88**.
-- New seat-canonical planet ordering in Rust (`src/env.rs` ~200–325) — extra per-step affine transform + sort/partition per env per agent.
-- New `target_mask` emitted from Rust on top of `source_mask` (extra per-env-per-agent fill).
-- Reward shaping moved entirely into Rust (potential Φ + invalid penalty + clip).
-- Transformer was **shrunk** in params (so the policy itself isn't the new cost).
-
-A 21% obs growth and a +10% mask doesn't account for an 8× cliff on its own. The most likely true culprits are: the new **seat-canonical transform** running per env per agent inside the Rayon parallel section (4× the work for 4 players), the **new target_mask write**, and possibly **lost Rayon parallelism** if the new code holds a borrow / does a sequential pass that wasn't there before. We have to measure to find out.
-
-GPU is in use elsewhere — **we cannot run training**. All profiling/optimization happens via [bench_wrapper.py](python_version/bench_wrapper.py) plus new CPU stress tests, focusing on the Rust env and its Python boundary. We measure component-level timings rather than end-to-end training fps.
-
-Goal: profile every per-step component, fix the hottest paths, and document each `% gain` in [OPTIMIZING.md](OPTIMIZING.md) at the repo root.
+Note on agent claims: the parallel Explore agents flagged a few items I could not personally verify (comet spawn off‑by‑2, comet path resampling). I've kept them but downgraded their severity to "needs parity test to confirm" rather than asserting they're broken. Constants (`BOARD_SIZE`, `SUN_RADIUS`, `EPISODE_STEPS`, `SHIP_SPEED`, `COMET_SPEED`, `COMET_SPAWN_STEPS`, `ROTATION_RADIUS_LIMIT`) **all match exactly** between [orbit_wars.py:17-27](python_version/orbit_wars.py:17) and [src/env.rs:6-17](src/env.rs:6).
 
 ---
 
-## Hot-Path Map (verified during exploration)
+## A. GAME RULES — Python ref vs Rust env
 
-Per-step Python work in `OnPolicyAlgorithm.collect_rollouts` ([sb4/common/on_policy_algorithm.py:194-256](python_version/sb4/common/on_policy_algorithm.py:194)):
+### A1. Comet RNG seeding diverges (CONFIRMED) — **CRITICAL**
+- Ref: [orbit_wars.py:419](python_version/orbit_wars.py:419) — `random.Random(f"orbit_wars-comet-{episode_seed}-{step + 1}")` (Python string‑seeded Mersenne Twister).
+- User: [src/env.rs:779](src/env.rs:779) — `ChaCha8Rng::seed_from_u64(mix_seed(self.episode_seed, spawn_step))` with custom mixer at [src/env.rs:314](src/env.rs:314).
+- Effect: comet `paths` and `comet_ships` (4× `randint(1,99)` then min) deterministically diverge between Rust training and Kaggle interpreter for the same `episode_seed`. Replay determinism across the two impls is impossible; agent strategies tuned to comet schedules in training will see different schedules on Kaggle.
+- Fix: port Python's `random.Random(string)` behavior in Rust (e.g. seed ChaCha by hashing the same string with the same algorithm Python uses for `Random.seed(str)` — which is a SHA‑512 truncation per CPython source). Cleaner alternative: pre‑generate the comet schedule in Python once per episode and pass it into the Rust env.
+- Test: `tests/test_comet_parity.py` — for ≥20 seeds, run Python `interpreter()` with no agents (or a noop agent) up through step 50/150/250/350/450 and compare `obs.comets` (paths, planet_ids, ships) against Rust `debug_get_comets(0)` after the matching steps. **Hard equality** for ship counts and `np.allclose(atol=1e-9)` for path coordinates.
 
-1. `obs_as_tensor(self._last_obs, self.device)` — `torch.from_numpy + .to(device)`
-2. `self.policy(obs_tensor)` — forward (transformer + heads + **`apply_action_masks_torch`** + dist sample)
-3. `actions.cpu().numpy()` — **GPU→CPU sync #1**
-4. `env.step(clipped_actions)` → `RustOrbitWarsVecEnv.step_wait` ([orbit_env.py:520-565](python_version/orbit_env.py:520))
-   - opponent forward (if any) → assemble `_nn_buf`
-   - `env.step_compile(...)` — Rust call, GIL released
-   - per-env Python loop building `infos` dict ([orbit_env.py:557-563](python_version/orbit_env.py:557))
-5. `for idx, done in enumerate(dones): ...` timeout bootstrap loop ([on_policy_algorithm.py:236-245](python_version/sb4/common/on_policy_algorithm.py:236)) — `obs_to_tensor` + `predict_values` per done env (and `predict_values` itself runs the **transformer + apply_action_masks_torch again**, which is wasted work since the value head doesn't need the mask)
-6. `rollout_buffer.add(...)` — does `value.clone().cpu().numpy().flatten()` + `log_prob.clone().cpu().numpy()` → **GPU→CPU sync #2 + #3** ([buffers.py:475-476](python_version/sb4/common/buffers.py:475))
+### A2. Fleet speed lower bound (CONFIRMED) — **HIGH**
+- Ref: [orbit_wars.py:504-505](python_version/orbit_wars.py:504) — `speed = 1.0 + (max-1)*(log(ships)/log(1000))**1.5; speed = min(speed, max_speed)` (no lower clamp).
+- User: [src/env.rs:485-486](src/env.rs:485) and [src/env.rs:1033-1034](src/env.rs:1033) — `speed_raw.min(max_speed).max(1.0)` (clamps to ≥ 1.0).
+- Effect: With `ships=1`, Python: `speed = 1.0 + 5*(0/log1000)^1.5 = 1.0` exact (matches). With `ships<1`: impossible since launches require `ships > 0` and `int()`. Practically, Python guarantees `speed >= 1.0` because `log(ships) >= 0` for `ships >= 1` and the term is non‑negative. **The .max(1.0) in Rust is a no‑op for the legal input domain** — so this is actually defensive equality. Verify by scanning whether anywhere fleets can have `ships < 1`. Likely **LOW in practice; HIGH only if combat ever produces a fractional/zero‑ship surviving fleet** — review this.
+- Fix: if confirmed safe, drop the `.max(1.0)` for byte‑exact parity, or leave with a comment.
+- Test: `tests/test_speed_formula_parity.py` — for `ships ∈ {1, 2, 5, 10, 50, 100, 500, 1000, 5000}`, assert Rust speed (via a debug accessor or by stepping a one‑fleet env) matches Python formula to f64 precision.
 
-Per-forward mask cost in [orbit_env.py:244-257](python_version/orbit_env.py:244) `_action_masks_torch`:
-- `target_active[:, None, :].expand(B, 44, 88).clone()` — materializes `(B, 44, 88)` bool every call
-- `diag` `(44, 88)` reallocated every call
-- `apply_action_masks_torch` then does `.reshape().clone()` on the logits as well ([orbit_env.py:262](python_version/orbit_env.py:262))
-- Called inside `forward()` AND inside `evaluate_actions()` during the PPO update — i.e. once per env-step plus once per minibatch sample.
+### A3. Comet spawn step timing (UNVERIFIED) — **HIGH (pending parity test)**
+- Ref: [orbit_wars.py:411-413](python_version/orbit_wars.py:411) — `step = get(obs0, "step", 0); if (step + 1) in COMET_SPAWN_STEPS:` where `obs0.step` is Kaggle's framework counter.
+- User: [src/env.rs:448-452](src/env.rs:448) — `spawn_step = self.step_count + 2; if COMET_SPAWN_STEPS.contains(&spawn_step) { spawn_comets(spawn_step); }`. Comment claims `step == self.step_count + 1 at this point`, which makes `spawn_step = (step) + 1` — equivalent to Python.
+- Effect: equivalent **iff** the Kaggle framework's `obs.step` advances exactly one ahead of `self.step_count` at the moment of comet check. The +2 is suspicious; off‑by‑one would shift all comet spawns one step early/late.
+- Fix: if test fails, change to `step_count + 1` or audit when Kaggle assigns `obs.step`.
+- Test: covered by A1's comet parity test — divergence in spawn step would manifest as missing/extra comet groups at known steps.
 
-Rust **already returns** `source_mask` and `target_mask` from `step_compile` — Python is recomputing identical info on GPU.
+### A4. Comet path resampling algorithm (UNVERIFIED) — **MEDIUM (pending parity test)**
+- Ref: [orbit_wars.py:215-223](python_version/orbit_wars.py:215) — greedy single‑pass: accumulate `cum`, append when `cum >= target`, bump `target += comet_speed`.
+- User: [src/gen.rs:283-312](src/gen.rs:283) — precompute cumulative arc length, binary‑search for each `k * comet_speed`.
+- Effect: in theory the two algorithms select the same dense‑sample indices (first `i` where prefix‑sum ≥ k·speed). In practice floating‑point sums in two different orders may select neighboring indices at tie boundaries. Likely identical for non‑pathological inputs.
+- Fix: only if A1's parity test reveals path mismatches; replace Rust binary search with a sequential greedy scan to match Python's accumulation order.
+- Test: covered by A1.
 
----
+### A5. Terminal reward dtype: int vs float (CONFIRMED, semantic) — **LOW**
+- Ref: [orbit_wars.py:690-692](python_version/orbit_wars.py:690) — sets `state[i].reward = 1` / `-1` (Python ints).
+- User: [src/env.rs:734-737](src/env.rs:734) — `f32` `TERMINAL_WIN`/`TERMINAL_LOSS`.
+- Effect: training compares numerically — no impact. If a rule agent does `reward is 1` (`is` comparison) it'd break, but no agent should.
+- Fix: none needed.
+- Test: optional `tests/test_reward_dtype_compat.py` — assert `reward == 1` and `reward in (1, -1)` both pass on either impl.
 
-## Plan
-
-### Phase A — Establish baselines + isolate the regression (no edits)
-
-The 8× cliff on `bench_wrapper raw` (which has zero Python policy work) is the headline. Before doing anything else we need numbers that pinpoint **which** Rust call regressed.
-
-Run all three modes of `bench_wrapper.py` and record numbers in `OPTIMIZING.md`:
-
-```
-python python_version/bench_wrapper.py raw          # pure Rust ceiling
-python python_version/bench_wrapper.py vecenv       # rust_random opp (Rust-side sampling)
-python python_version/bench_wrapper.py onnx         # ONNX opp on CPU
-python python_version/bench_wrapper.py profile raw
-python python_version/bench_wrapper.py profile vecenv
-python python_version/bench_wrapper.py profile onnx
-```
-
-Then extend `bench_wrapper.py` (the only edit allowed in Phase A) to add a few diagnostic micro-benches that split the Rust call in two. The current `bench_raw` calls `env.step(actions)`; that returns a dict with **8** numpy arrays now (`obs, reward, done, action_mask, terminated, is_success, source_mask, target_mask` — Phase 3 confirmed this). Add:
-
-- **`bench_step_only`** — call `env.step(actions)` and ignore the return (or store the dict but don't iterate it). Measures pure Rust + PyO3 array creation cost.
-- **`bench_step_compile`** — call `env.step_compile(nn_buf, 0)` directly with zero learner action and zero opp action. This is the call that training actually uses; `step` is what `bench_raw` currently uses, so the two might not be apples-to-apples.
-- **`bench_step_compile_no_target_mask`** — if/when we modify Rust to make target_mask optional, retest. (Only if Phase A points the finger at it. Marked as a stretch goal.)
-- **`bench_num_agents`** — sweep `num_agents ∈ {1, 2, 4}` for `step_compile`. The seat-canonical transform runs **once per agent per env**; a 4×-on-num-agents scaling would localize the regression.
-- **`bench_num_envs`** — sweep `NUM_ENVS ∈ {128, 256, 512, 1024, 2048, 4096}` for `step_compile`. If Rayon is healthy the cost-per-step should be roughly flat past CPU saturation; if not, parallelism regressed.
-- **`bench_obs_size`** — drop the policy obs dim by skipping `opp_obs` extraction (`step` instead of `step_compile`) — gives a rough measure of how much of the cost is the larger obs serialization vs the env step itself.
-
-Each new mode runs the same 10-step warmup + N-step measurement pattern as the existing benches. Output is one CSV-style line per config so we can paste straight into `OPTIMIZING.md`.
-
-Decision tree after Phase A:
-- If `bench_step_only` is fast but `bench_step_compile` is slow → regression is in the new Rust hot path inside `step_compile` (seat-canonical, target_mask, Φ shaping). Focus phase C on Rust.
-- If both are slow → regression is core env step (not in `step_compile`-specific shaping). Focus on per-env loop, observation writer.
-- If `num_agents` scaling is super-linear → seat-canonical transform per-agent is the culprit.
-- If `num_envs` scaling regressed (cost-per-step rises faster than before) → Rayon parallelism is broken on this branch.
-
-### Phase B — Profile the Rust hot path
-
-Use `py-spy` (sampling profiler) and Rust-side timing markers to find where the seconds-per-step go. Plan steps:
-
-1. Run `py-spy record --rate 500 -- python python_version/bench_wrapper.py raw` and `... vecenv` for ~30 s each. Save flamegraph SVGs into `profiles/`.
-2. If `py-spy` shows most time in PyO3 array construction or numpy alloc, the regression is the wider return tuple (8 arrays now, was fewer). If it shows time inside Rust we drop to step 3.
-3. Add cheap timing markers in Rust around the four big phases of `step_compile` (compile actions, step envs, write obs/masks, build PyDict). Put them behind a `#[cfg(feature="bench-timers")]` so they don't ship in release builds. Print accumulated millis per phase per N steps.
-   - **NOTE:** This involves editing Rust + rebuilding `orbit_wars_rs`. If the user prefers not to rebuild, we substitute by adding `chrome::trace` style logging via a thread-local timer, or by writing a separate Rust micro-bench in the existing crate. We will ask the user before rebuilding.
-4. Optionally use `cargo flamegraph` against a Rust-only main that runs `VectorizedOrbitWars::step_compile` in a loop — purely Rust, no Python overhead, nails the regression to a function.
-
-Also build a small **CPU training-shaped harness** at `python_version/bench_train_loop.py` to make sure no Python regression hides in our shadow. It runs a CPU `OrbitWarsTransformerPolicy` against `RustOrbitWarsVecEnv` for ~256 steps and prints per-component `time.perf_counter()` breakdown: obs→tensor, policy forward, action→numpy, env.step, buffer.add. This is secondary — only diagnostic.
-
-### Phase C — Optimizations, applied + measured one at a time
-
-Each optimization gets its own entry in `OPTIMIZING.md`: hypothesis, change, before/after numbers, `% gain`. Phase A's diagnostic results decide the order — what follows is a prioritized menu, with the **Rust-side items first** because that's where the 8× regression lives.
-
-**C1. Reclaim Rayon parallelism in `step_compile`** *(if Phase A shows num_envs scaling is broken)*
-- Inspect `step_compile` in `src/lib.rs` to confirm the per-env section is still inside `par_iter_mut().zip(...).for_each(...)` and that no `&mut self` borrow forces sequentialization.
-- Check the new seat-canonical transform code in `src/env.rs:200-325` — if it allocates a `Vec<Planet>` per env per agent, replace with a stack-allocated `[..; MAX_PLANETS]` or with index permutation arrays held inside the env struct (zero alloc).
-- Verify the new `target_mask` write isn't holding a global lock or shared `RwLock` over a writer.
-- Expected gain: large (this is the most likely cause of the cliff).
-
-**C2. Cache the seat-canonical permutation per env**
-- The seat-canonical transform partitions planets into mine/enemy in canonical order. Planet positions are constant for an episode (or change rarely). Compute the canonical index permutation **once at episode reset**, store on the env struct, and reuse every step. The per-step writer just dereferences the cached perm.
-- Expected gain: medium-large; per-step transform-and-sort goes from O(MAX_PLANETS × num_agents) to O(MAX_PLANETS × num_agents) of pure copy.
-
-**C3. Make `target_mask` and `source_mask` cheap or optional**
-- If the Rust env writes both masks unconditionally on every `step_compile` and the Python side only sometimes consumes them, add a `with_masks: bool` flag on `step_compile` (or two variants). When `False`, skip the writes — saves ~2× B × num_agents × (MAX_PLANETS + 88) bytes/step of memory traffic.
-- Even when `True`, fuse the mask write into the same loop as the obs write so we only walk the planet list once per env per agent.
-
-**C4. Fuse / reduce the PyDict construction in `step_compile` return**
-- `step_compile` now returns 8 numpy arrays. Each PyArray construction takes the GIL briefly. Options:
-  - Return a tuple of arrays (faster than dict in PyO3) and adapt the Python side.
-  - Or pre-allocate one big buffer once on the Python side and have Rust write into it (`numpy::IntoPyArray::into_pyarray` reuses if compatible).
-- Expected gain: small but free.
-
-**C5. Drop opp_obs when num_agents == 1**
-- `step_compile` always writes `opp_obs` of shape `(B, num_opps, OBS_DIM)`. For 1-player runs `num_opps == 0`, return an empty 0-byte placeholder. Already true? — verify and skip alloc if so.
-
-**C6. Increase `--num-envs`** *(if Phase A shows headroom)*
-- Default 128. From the bench sweep, pick the elbow point and update `train_self_play_aut.py` default + adjust `auto_n_steps` accordingly. Document the speed vs. wall-time tradeoff.
-
-**C7. (Python-side, if any regression remains after C1-C6)**
-- C7a. Skip mask recomputation in Python — consume Rust-side `source_mask`/`target_mask`. Rewrite `apply_action_masks_torch` to take precomputed masks. Plumb through RolloutBuffer for the train pass too.
-- C7b. Vectorize `_action_masks_numpy` (random/ONNX opp): drop the `np.broadcast_to(...).copy()` of `(B, 44, 88)` — keep the `(B, 88)` `target_active` and apply the diagonal bias inside `_sample_masked_indices` directly.
-- C7c. Cut redundant copies in `step_wait`: skip `infos` Python loop when `not dones.any()`; remove the `terminal_obs` fallback (Rust no longer emits that key).
-- C7d. ONNX-export / CPU-pin the opponent path so opponent inference doesn't share the learner GPU. Verify `SB3Opponent` honors `device="cpu"` in `resolve_gen_opponent`.
-- C7e. Keep `values`/`log_probs` off the per-step CPU sync path: bulk-copy at end of rollout instead of `.clone().cpu().numpy()` per step.
-
-**C8. Stretch / experimental**
-- `torch.compile(self.features_extractor, mode="reduce-overhead")` after correctness check.
-- Pinned-memory obs transfer with `non_blocking=True`.
-- bf16 on the learner forward via `autocast` (already partially used).
-
-### Phase D — Final verification
-
-After Phase C is done (or after each major item), rerun:
-- `bench_wrapper.py raw`, `vecenv`, `onnx` at the chosen `--num-envs` — record final fps.
-- `bench_train_loop.py` — record final per-component breakdown.
-- `cProfile` and `py-spy` once more to confirm the new hot path makes sense.
-- Update `OPTIMIZING.md` with cumulative `% gain` per item and a final aggregate.
-
-Target: at minimum recover the 8× regression on `bench_wrapper raw` (back to >250k). Stretch goal: exceed prior baseline thanks to fewer redundant computations.
-
-User runs the actual training when GPU frees up.
+### A6. Configuration scrubbing fallback (LOW)
+- Ref: [orbit_wars.py:338-341](python_version/orbit_wars.py:338) — try `configuration.seed = None`, except → `configuration["seed"] = None`.
+- User pipeline (`train_self_play_aut.py`, `test_agents_v1/`) doesn't run `interpreter()` so scrubbing is irrelevant locally; on Kaggle this is fine. Rust env never exposes `episode_seed` through obs tensor.
+- Fix: none.
+- Test: covered by F1 below.
 
 ---
 
-## Critical files
+## B. OBSERVATION & ACTION SCHEMA — training env vs Kaggle interpreter
 
-- [python_version/orbit_env.py](python_version/orbit_env.py) — `_action_masks_torch` (244), `apply_action_masks_torch` (260), `RustOrbitWarsVecEnv.step_wait` (520), `EntityTransformerExtractor.forward` (736), `OrbitWarsTransformerPolicy.forward` (817), opponents (842–950).
-- [python_version/sb4/common/on_policy_algorithm.py](python_version/sb4/common/on_policy_algorithm.py) — `collect_rollouts` (194-268).
-- [python_version/sb4/common/buffers.py](python_version/sb4/common/buffers.py) — `RolloutBuffer.add` (440-479), `_get_samples` (508).
-- [python_version/sb4/ppo/ppo.py](python_version/sb4/ppo/ppo.py) — train loop, where `evaluate_actions` is called per minibatch.
-- [python_version/bench_wrapper.py](python_version/bench_wrapper.py) — extend with NUM_ENVS sweep + add new modes.
-- (new) `python_version/bench_train_loop.py` — CPU stress harness.
-- (new) `OPTIMIZING.md` — running gain log at repo root.
-- Rust side (read-only for this plan): `src/lib.rs` `step_compile`, `src/env.rs` mask + observation writers — confirms `source_mask`/`target_mask` are already paid for.
+### B1. Observation contract: tensor (Rust) vs dict (Kaggle) — **HIGH (architectural, not a bug if bridged)**
+- Ref: [orbit_wars.json:37-77](python_version/orbit_wars.json:37) — observation is a dict with `planets/fleets/player/angular_velocity/initial_planets/next_fleet_id/comets/comet_planet_ids/remainingOverageTime`.
+- User training env: [src/env.rs:23-31](src/env.rs:23) — `OBS_DIM = 2929` packed `(my_planets | enemy_planets | globals)` float32 tensor.
+- Effect: not a bug — the Rust env is an accelerated training harness. The bridge is `test_agents_v1/kaggle_script_adapter.py` (`_build_kaggle_obs`). Risk: anyone bypassing the adapter trains/tests against an obs schema that doesn't exist on Kaggle.
+- Fix: enforce that all submission entrypoints and any "Kaggle‑style" eval go through the adapter. Add a top‑level docstring in `orbit_env.py` documenting the divergence.
+- Test: `tests/test_kaggle_obs_schema_keys.py` — assert `_build_kaggle_obs()` output dict has exactly the keys listed in `orbit_wars.json` observation, no extras (catch leakage of `vx/vy`, `is_comet`, `episode_seed`).
 
-## Verification
+### B2. Action contract: discrete tensor (Rust) vs `[from_id, angle, ships]` list (Kaggle) — **CRITICAL for submission**
+- Ref: [orbit_wars.json:80-94](python_version/orbit_wars.json:80) and [orbit_wars.py:456-485](python_version/orbit_wars.py:456) — list of 3‑tuples; Kaggle iterates and validates per move.
+- User: [src/env.rs:440](src/env.rs:440) `step()` accepts decoded tensor; the adapter converts a Kaggle move list to a Rust action row in `kaggle_script_adapter.py` (`_moves_to_action_row`).
+- Effect: a packaged submission's `act()` MUST return Kaggle's list format. If the generated `submissions/_main_template.py` ever returns a tensor or a numpy array, Kaggle will silently fail.
+- Fix: in `submissions/package.py`/`_main_template.py`, guarantee the final `return` is `list[list[int|float|int]]`. Add an assertion inside generated `act()`.
+- Test: `tests/test_packaged_act_returns_kaggle_format.py` — extract every `submissions/*.tar.gz`, import its `main`, call `main.act(sample_obs, sample_config)` and assert: returns `list`, every element is length‑3, types match `(int, float, int)`. Already partially covered by `tests/test_submission_action_parity_2p.py` and `_4p.py` — verify those check shape/type, not just semantics.
 
-Without GPU we can't measure end-to-end training fps. Instead:
-- Phase A baseline numbers from `bench_wrapper.py` reproduce on demand.
-- Phase B `bench_train_loop.py` produces stable per-component microsecond breakdowns; each C-item must improve the relevant component without regressing others.
-- A standalone unit test confirms `apply_action_masks_torch(obs)` (old) and `apply_action_masks_torch(precomputed_masks)` (new) produce identical action distributions on a fixed random seed — protects correctness during C1.
-- After Phase D, hand the branch back to the user; they validate against real GPU training and confirm fps recovery.
+### B3. `remainingOverageTime` default (CONFIRMED) — **HIGH for Kaggle production**
+- Ref: [orbit_wars.json:78](python_version/orbit_wars.json:78) — `"remainingOverageTime": 60`.
+- User: `submissions/smoke_test.py` patches `env.specification["observation"]["remainingOverageTime"]["default"]` from `--agent-timeout` (default 2 in `kaggle_environments`). If a developer runs smoke without `--agent-timeout 60`, they validate against a 30× tighter timeout than live Kaggle — false negative for slow agents that would actually pass on Kaggle, false positive in the opposite direction is also possible.
+- Fix: change `smoke_test.py` default to 60 and print a warning when `!= 60`.
+- Test: `tests/test_smoke_default_timeout.py` — parse `smoke_test.py` argparse default; assert it's 60.
+
+---
+
+## C. TRAINING PIPELINE (`train_self_play_aut.py`)
+
+### C1. Training env identity = Rust env, not Kaggle interpreter — **HIGH (by design, document it)**
+- The training loop in [python_version/train_self_play_aut.py](python_version/train_self_play_aut.py) wraps `RustOrbitWarsVecEnv` from `orbit_env.py`. It never hits `interpreter()`. So every A‑section discrepancy (especially A1 comet RNG, possibly A3 spawn timing) means policies are trained on a slightly different game than they're evaluated on at submission.
+- Fix: A1 + A3 fixes. Then run a "gauntlet" eval that pits the trained policy in the **Kaggle interpreter** (via `kaggle_script_adapter`) and confirms scores within tolerance of training‑env scores.
+- Test: `tests/test_train_eval_score_parity.py` — small/short run: train (or load) a policy, run N=100 episodes through both Rust env and Kaggle interpreter (using packaged submission); assert mean reward differs by < threshold (e.g. ±0.1).
+
+### C2. Existing config test is sparse
+- `tests/test_train_self_play_aut_config.py` exists but only checks config/CLI surface. There is no test asserting the training env passes the same observations as `_build_kaggle_obs` would.
+- Test: extend that file to assert every CLI default matches what was used for the most recent submission (catch silent training‑recipe drift).
+
+---
+
+## D. EVALUATION / WATCH (`test_agents_v1/`)
+
+### D1. Local arena uses Rust env directly — **HIGH risk of mis‑scoring agents**
+- `test_agents_v1/arena_core.py` and `tournament.py` run matches via the Rust env, then convert to Kaggle obs at the boundary (`kaggle_script_adapter.py`). Combat resolution, comet spawning, sun crossing → all Rust‑side. Any A‑class divergence directly biases tournament rankings vs Kaggle.
+- Fix: same as A1/A3. Plus add a "kaggle‑replay" mode to the arena that runs the canonical interpreter and compares scores side‑by‑side periodically.
+- Test: `tests/test_arena_vs_kaggle_score_parity.py` — for each agent in `rule-agents/`, play 50 episodes via arena and 50 via `kaggle_environments.make("orbit_wars").run([...])`; assert score distributions agree.
+
+### D2. Replay format
+- `test_agents_v1/replay_data.js` and `tournament.json`/`tournament_cache.json` use a custom JSON layout for the viewer. Kaggle replays use a different shape (the `env.toJSON()` output). Not a bug — these are local viewer artifacts.
+- Fix: none (document in `test_agents_v1/README.md` that the viewer is local‑only).
+
+---
+
+## E. PACKAGING / SUBMISSION (`submissions/package.py`)
+
+### E1. No automated post‑build tarball verification — **HIGH**
+- `submissions/package.py` builds a tarball but no step extracts it in an isolated subprocess and confirms `import main; main.act(sample_obs, sample_config)` succeeds.
+- Fix: at end of `package.py`, run `python -c "..."` in a subprocess with extracted tarball on a fresh `sys.path`, calling `act()` once with a synthetic Kaggle obs. Fail the build on import error or wrong return type.
+- Test: `tests/test_submission_isolation.py` — for every existing `submissions/*.tar.gz`, repeat that subprocess test. Currently `test_submission_packaging_smoke.py` covers a fresh build; extend it to verify return type per B2.
+
+### E2. Bundled `envs/orbit_env.py` may strip too much / too little
+- The packaging script presumably strips training‑only symbols. If the strip leaves a dangling import (`from torch import ...` at module top) but stripped the use, the tarball imports fine; if it strips a symbol still referenced at submission load time, Kaggle fails on `NameError`.
+- Fix: cover via E1's import‑in‑isolation check — that catches both classes.
+- Test: same as E1.
+
+### E3. 2p vs 4p inference at submission time — **MEDIUM**
+- [orbit_contract.py:6-14](python_version/orbit_contract.py:6) provides `infer_num_agents_from_initial_planets`. The packaged `act()` must call this on every invocation (or once per episode) — Kaggle launches the same submission for both 2p and 4p games.
+- Fix: confirm `_main_template.py` calls the inferer on first turn and sets the obs‑build / action‑decode path accordingly. Audit by reading the template.
+- Test: `tests/test_submission_2p_4p_runs.py` — run smoke for one tarball under both `--num-players 2` and `--num-players 4`; both must finish without error.
+
+---
+
+## F. TEST COVERAGE GAPS — `test_orbit_wars.py` reference behaviors not pinned in user suite
+
+The reference suite has 28 tests at [python_version/test_orbit_wars.py](python_version/test_orbit_wars.py). The following are **not covered** in `tests/`:
+
+| # | Reference test | Reference line | Asserts | Severity |
+|---|---|---|---|---|
+| F1 | `test_seed_hidden_from_agents_but_in_replay` | 667 | After init, `configuration.seed is None` and `env.info["seed"]` is the original | HIGH (Kaggle invariant) |
+| F2 | `test_seed_hidden_when_unset_by_user` | 702 | When user passes no seed, a generated one still ends up in `env.info` and absent from config | HIGH |
+| F3 | `test_reward_tie_at_max_steps` | 360 | Equal ships at step 498 → both get +1 (not 0, not −1) | HIGH |
+| F4 | `test_reward_all_eliminated` | 377 | All players empty (no planets, no fleets) → all get −1 | HIGH |
+| F5 | `test_reward_4_player_elimination` | 393 | 4p with one survivor → survivor +1, others −1 | HIGH |
+| F6 | `test_reward_includes_fleet_ships` | 410 | Reward at termination uses `planet_ships + fleet_ships` for ranking | HIGH |
+| F7 | `test_rewards_set_at_max_steps` | 302 | At step 498, rewards reflect ship totals (current Rust test only checks `done=True`) | MEDIUM |
+| F8 | `test_fast_fleet_hits_planet_before_sun` | 495 | Fleet path crossing both planet and sun → planet collision wins | CRITICAL (untested priority logic) |
+| F9 | `test_combat_resolution_user_example` | 59 | 4p combat: 41/20/20/42 at one planet → neutral 9 | MEDIUM |
+| F10 | `test_scrubbed_config_passes_remote_agent_make` | 721 | Kaggle config schema accepts `seed: null` after scrub | MEDIUM |
+
+User suite (`tests/test_upstream_regression.py`) covers F1, F2, F10 partially against Python interpreter only — none of those run the Rust env, so a Rust‑side regression of those rules wouldn't trip them.
+
+---
+
+## G. Recommended new tests (deduplicated, prioritized)
+
+Highest priority — add to `tests/`:
+
+1. **`test_comet_parity.py`** (A1, A3, A4) — for 20 seeds, run both Python interpreter and Rust env to step 451; compare `comets` (paths float‑equal, planet_ids equal, comet_ships equal). Catches A1, A3, A4 in one shot.
+2. **`test_speed_formula_parity.py`** (A2) — exhaustive tabular parity check across ship counts 1..5000.
+3. **`test_kaggle_obs_schema_keys.py`** (B1) — `_build_kaggle_obs()` returns exactly the keys in `orbit_wars.json`.
+4. **`test_packaged_act_returns_kaggle_format.py`** (B2, E1) — every tarball imports cleanly in a subprocess and `act()` returns `list[list[3]]`.
+5. **`test_smoke_default_timeout.py`** (B3) — `smoke_test.py` defaults `--agent-timeout` to 60.
+6. **`test_arena_vs_kaggle_score_parity.py`** (D1) — top‑3 rule agents score within ±0.1 mean reward across 50 episodes between arena and Kaggle interpreter.
+7. **Reward end‑state tests against Rust env** (F3–F7) — lift `test_reward_*` from the reference and run them against `orbit_env.py` → Rust env, not just Python.
+8. **`test_fleet_hits_planet_before_sun.py`** (F8) — port the reference scenario to Rust.
+9. **`test_submission_2p_4p_runs.py`** (E3) — smoke each shipped tarball under both player counts.
+
+Lower priority / nice‑to‑have:
+
+10. `test_reward_dtype_compat.py` (A5).
+11. Extend `test_train_self_play_aut_config.py` (C2) to snapshot the most‑recent‑submission training recipe.
+
+---
+
+## H. Critical files to touch (for fixes)
+
+- [src/env.rs:779](src/env.rs:779) — comet RNG seeding (A1).
+- [src/env.rs:448-452](src/env.rs:448) — comet spawn step arithmetic (A3).
+- [src/gen.rs:283-312](src/gen.rs:283) — comet path resampling (A4) if A1 test reveals divergence.
+- [src/env.rs:486](src/env.rs:486) and [src/env.rs:1034](src/env.rs:1034) — speed clamp (A2).
+- [submissions/package.py](submissions/package.py) — append `_verify_tarball()` (E1) and template return‑type guard (B2).
+- [submissions/_main_template.py](submissions/_main_template.py) — confirm `act()` returns Kaggle list format unconditionally (B2) and infers num_agents per call (E3).
+- [submissions/smoke_test.py](submissions/smoke_test.py) — change `--agent-timeout` default to 60 (B3).
+- [python_version/orbit_env.py](python_version/orbit_env.py) — module docstring documenting obs‑schema divergence (B1).
+- [test_agents_v1/kaggle_script_adapter.py](test_agents_v1/kaggle_script_adapter.py) — confirm only canonical Kaggle keys ever leak into `_build_kaggle_obs` output (B1).
+
+---
+
+## I. Verification end‑to‑end
+
+After implementing fixes:
+
+1. `pytest tests/ -x -q` — full suite green.
+2. `python submissions/package.py --checkpoint <ckpt> --out submissions/test.tar.gz` then `python submissions/smoke_test.py submissions/test.tar.gz --agent-timeout 60 --num-players 2` and again with `--num-players 4` — both pass.
+3. `pytest tests/test_comet_parity.py tests/test_arena_vs_kaggle_score_parity.py -x` — these are the two highest‑signal end‑to‑end checks; if they pass, training, eval, and packaging are aligned with Kaggle.
+4. Manual: load any submission tarball into Kaggle's `kaggle_environments`: `from kaggle_environments import make; env = make("orbit_wars"); env.run([str(tarball), str(tarball)])` — should complete 500 steps without error.
+
+---
+
+## J. What was NOT found
+
+Despite the broad audit, no evidence was found of:
+
+- Wrong `BOARD_SIZE`, `SUN_RADIUS`, `EPISODE_STEPS`, `SHIP_SPEED`, `COMET_SPEED`, `COMET_SPAWN_STEPS`, or `ROTATION_RADIUS_LIMIT` in Rust vs Python.
+- Production formula divergence (`+= production` for owned planets in both).
+- Step order (launch → produce → move → rotate → combat) divergence.
+- Termination at step 498 logic divergence.
+- Action validation divergence on the Rust side (`apply_action` mirrors `process_moves`).
+- Fleet velocity ever exposed to Kaggle agents through the adapter.
+
+The bulk of the audit's findings concentrate in **comet generation determinism** (A1) and **submission‑pipeline robustness** (B2/B3/E1) — these are the highest‑leverage items.
