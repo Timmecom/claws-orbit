@@ -604,6 +604,83 @@ def _make_tar(stage: Path, out_path: Path) -> tuple[int, int]:
     return len(members), out_path.stat().st_size
 
 
+def _verify_packaged_agent_runtime(tarball: Path) -> None:
+    """Extract the built tarball in a fresh subprocess and prove `main.agent`
+    imports, loads weights, and returns Kaggle-format moves."""
+    code = r"""
+import importlib.util
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+tarball = Path(sys.argv[1])
+with tempfile.TemporaryDirectory(prefix="kaggle_pkg_verify_") as tmp:
+    stage = Path(tmp)
+    with tarfile.open(tarball, "r:gz") as tf:
+        tf.extractall(stage, filter="data")
+    main_path = stage / "main.py"
+    if not main_path.exists():
+        nested = list(stage.glob("*/main.py"))
+        if len(nested) != 1:
+            raise SystemExit(f"no main.py found after extracting {tarball}")
+        main_path = nested[0]
+        stage = main_path.parent
+
+    spec = importlib.util.spec_from_file_location("packaged_main_verify", main_path)
+    if spec is None or spec.loader is None:
+        raise SystemExit("failed to create import spec for packaged main.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(stage))
+    try:
+        spec.loader.exec_module(module)
+        obs = {
+            "player": 0,
+            "step": 0,
+            "turn": 0,
+            "angular_velocity": 0.0,
+            "remainingOverageTime": 60.0,
+            "planets": [
+                [0, 0, 10.0, 10.0, 3.0, 100.0, 1.0],
+                [1, 1, 90.0, 90.0, 3.0, 100.0, 1.0],
+            ],
+            "fleets": [],
+            "initial_planets": [
+                [0, 0, 10.0, 10.0, 3.0, 100.0, 1.0],
+                [1, 1, 90.0, 90.0, 3.0, 100.0, 1.0],
+            ],
+            "comets": [],
+            "comet_planet_ids": [],
+        }
+        moves = module.agent(obs)
+    finally:
+        sys.path.pop(0)
+
+    if not isinstance(moves, list):
+        raise SystemExit(f"agent() must return list, got {type(moves).__name__}")
+    for idx, move in enumerate(moves):
+        if not isinstance(move, list) or len(move) != 3:
+            raise SystemExit(f"move {idx} has invalid shape: {move!r}")
+        int(move[0])
+        float(move[1])
+        int(move[2])
+print("RUNTIME OK")
+"""
+    res = subprocess.run(
+        [sys.executable, "-c", code, str(tarball)],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise SystemExit(
+            "Packaged tarball failed runtime verification in a clean subprocess:\n"
+            f"  exit code: {res.returncode}\n"
+            f"  --- stdout ---\n{res.stdout}\n"
+            f"  --- stderr ---\n{res.stderr}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -729,6 +806,8 @@ def main() -> None:
         if extra:
             print(f"[package] note: extra top-level entries: {extra}")
         print(f"[package] tarball top-level: {sorted(top)}")
+        _verify_packaged_agent_runtime(out_path)
+        print("[package] runtime verify OK")
         print(f"[package] OK")
 
     finally:

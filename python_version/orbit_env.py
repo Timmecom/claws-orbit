@@ -3,6 +3,13 @@ python_version/orbit_env.py
 
 Thin SB3/sb4 VecEnv bridge over the Rust `orbit_wars_rs` engine.
 
+Important: this module is a training/inference bridge, not a drop-in copy of
+Kaggle's structured observation contract. The Rust engine exposes a packed
+float tensor for speed; Kaggle submissions and rule-script evaluation must go
+through `test_agents_v1.kaggle_script_adapter._build_kaggle_obs` or the
+generated `submissions/main.py` builder when they need the canonical dict
+schema.
+
 The hot path is a single call into Rust:
 
     result = env.step_compile(nn_actions, learner_idx)
@@ -935,7 +942,10 @@ class SB3Opponent:
             self._model = PPO.load(
                 self.model_path,
                 device=self.device,
-                custom_objects={"lr_schedule": lambda _: 0.0},
+                custom_objects={
+                    "policy_class": OrbitWarsTransformerPolicy,
+                    "lr_schedule": lambda _: 0.0,
+                },
             )
             self._model.policy.eval()
 

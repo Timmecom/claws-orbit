@@ -1,0 +1,14 @@
+{
+  "run_name": "smoke4__",
+  "generation": 7,
+  "phase_index": 2,
+  "phase_name": "Phase 3 \u2014 Noop ++",
+  "opponent_tag": "pool[one_ship_neutral, random, multi_source_focus_starter, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "random_0_1",
+  "num_players": 4,
+  "total_timesteps": 2000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_aut.py"
+}

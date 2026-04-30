@@ -7,7 +7,7 @@ use env::{
     SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
-    IntoPyArray, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray3, PyReadonlyArray4,
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray3, PyReadonlyArray4,
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -60,14 +60,27 @@ pub struct VectorizedOrbitWars {
 impl VectorizedOrbitWars {
     #[new]
     #[pyo3(signature = (num_envs, num_agents=2, seed=42, auto_reset=true))]
-    pub fn new(num_envs: usize, num_agents: usize, seed: u64, auto_reset: bool) -> PyResult<Self> {
+    pub fn new(
+        py: Python<'_>,
+        num_envs: usize,
+        num_agents: usize,
+        seed: u64,
+        auto_reset: bool,
+    ) -> PyResult<Self> {
         if num_agents != 2 && num_agents != 4 {
             return Err(PyValueError::new_err("num_agents must be 2 or 4"));
         }
-        let envs: Vec<OrbitEnv> = (0..num_envs)
-            .into_par_iter()
-            .map(|i| OrbitEnv::new(seed.wrapping_add(i as u64), num_agents))
-            .collect();
+        // OrbitEnv::new -> reset_internal -> Python::with_gil. If we ran the
+        // parallel constructor with the GIL still held by the calling thread,
+        // rayon workers would block forever in PyGILState_Ensure while we
+        // block in collect() waiting for them. Release the GIL for the
+        // duration so workers can serialize on it.
+        let envs: Vec<OrbitEnv> = py.allow_threads(|| {
+            (0..num_envs)
+                .into_par_iter()
+                .map(|i| OrbitEnv::new(seed.wrapping_add(i as u64), num_agents))
+                .collect()
+        });
         Ok(Self {
             envs,
             num_envs,
@@ -407,6 +420,26 @@ impl VectorizedOrbitWars {
 
     pub fn debug_next_fleet_id(&self, idx: usize) -> PyResult<usize> {
         Ok(self.get_env(idx)?.next_fleet_id)
+    }
+
+    pub fn debug_episode_seed(&self, idx: usize) -> PyResult<u64> {
+        Ok(self.get_env(idx)?.episode_seed)
+    }
+
+    pub fn debug_observation(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+    ) -> PyResult<Py<PyArray1<f32>>> {
+        let env = self.get_env(idx)?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let caches = env.compute_step_caches();
+        let mut obs = vec![0.0f32; OBS_DIM];
+        env.write_normalized_observation_with_caches(player_id as i32, &mut obs, &caches);
+        Ok(obs.into_pyarray(py).to_owned())
     }
 
     /// Replace the full state of a single env. Each planet tuple:

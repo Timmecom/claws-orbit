@@ -1,0 +1,12 @@
+{
+  "run_name": "smoke3__",
+  "generation": 13,
+  "phase_index": 1,
+  "phase_name": "Phase 2 \u2014 League of Fools",
+  "opponent_tag": "noop_terrible",
+  "num_players": 4,
+  "total_timesteps": 2000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_aut.py"
+}

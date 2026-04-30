@@ -308,12 +308,12 @@ def _planet_velocity_fields(
                 continue
             cur_x = float(path[cur_idx][0])
             cur_y = float(path[cur_idx][1])
-            if cur_idx > 0:
-                prev_x = float(path[cur_idx - 1][0])
-                prev_y = float(path[cur_idx - 1][1])
-            else:
-                prev_x = -99.0
-                prev_y = -99.0
+            if cur_idx <= 0:
+                p_vx[i] = 0.0
+                p_vy[i] = 0.0
+                continue
+            prev_x = float(path[cur_idx - 1][0])
+            prev_y = float(path[cur_idx - 1][1])
             p_vx[i] = cur_x - prev_x
             p_vy[i] = cur_y - prev_y
             continue
@@ -363,7 +363,8 @@ def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
     cur_angle = np.arctan2(cy_now, cx_now)
 
     for t in range(1, horizon + 1):
-        future_angle = cur_angle + angular_velocity * t
+        future_t = t - 1
+        future_angle = cur_angle + angular_velocity * future_t
         rx = CENTER + r_now * np.cos(future_angle)
         ry = CENTER + r_now * np.sin(future_angle)
         x_out = p_x.copy()
@@ -377,11 +378,23 @@ def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
             base = comet_idx_for_planet[pi]
             if path is None or len(path) == 0:
                 continue
-            f_clamped = max(0, min(len(path) - 1, base + t))
+            f_clamped = max(0, min(len(path) - 1, base + future_t))
             x_out[pi], y_out[pi] = path[f_clamped]
         out[t - 1, :, 0] = x_out
         out[t - 1, :, 1] = y_out
     return out
+
+
+def _build_comet_lookup(comets_data):
+    lookup = {}
+    for cg in comets_data:
+        ids = cg.get("planet_ids", []) or []
+        paths = cg.get("paths", []) or []
+        path_idx = int(cg.get("path_index", 0) or 0)
+        for j, pid in enumerate(ids):
+            if j < len(paths):
+                lookup[int(pid)] = (paths[j], path_idx)
+    return lookup
 
 
 def _build_obs(obs, player_id, num_agents):
@@ -431,10 +444,17 @@ def _build_obs(obs, player_id, num_agents):
         p_prod[i] = p[6]
         is_comet[i] = p[0] in comet_planet_ids
 
+    comet_lookup = _build_comet_lookup(comets_data)
     init_lookup = {ip[0]: (ip[2], ip[3]) for ip in initial_planets}
     init_xy = np.empty((n_planets, 2), dtype=np.float64)
     for i in range(n_planets):
-        init_xy[i] = init_lookup.get(int(p_ids[i]), (p_x[i], p_y[i]))
+        pid = int(p_ids[i])
+        if bool(is_comet[i]):
+            entry = comet_lookup.get(pid)
+            if entry is not None and entry[0]:
+                init_xy[i] = entry[0][0]
+                continue
+        init_xy[i] = init_lookup.get(pid, (p_x[i], p_y[i]))
 
     p_vx, p_vy = _planet_velocity_fields(
         p_ids, p_x, p_y, p_radius, init_xy, is_comet, comets_data,
@@ -483,7 +503,8 @@ def _build_obs(obs, player_id, num_agents):
     mean_prod = total_prod_all / total_planet_count
     prod_per_planet_now = total_prod_all / total_planet_count
     if initial_planets:
-        prod_per_planet_initial = sum(float(p[6]) for p in initial_planets) / max(1, len(initial_planets))
+        non_comet_initial = [p for p in initial_planets if int(p[0]) not in comet_planet_ids]
+        prod_per_planet_initial = sum(float(p[6]) for p in non_comet_initial) / max(1, len(non_comet_initial))
     else:
         prod_per_planet_initial = 0.0
 
@@ -549,17 +570,13 @@ def _build_obs(obs, player_id, num_agents):
     if n_fleets > 0:
         comet_path_for_planet = [None] * n_planets
         comet_idx_for_planet = [0] * n_planets
-        for cg in comets_data:
-            ids = cg.get("planet_ids", []) or []
-            paths = cg.get("paths", []) or []
-            base_idx = int(cg.get("path_index", 0) or 0)
-            for j, pid in enumerate(ids):
-                where = np.where(p_ids == pid)[0]
-                if len(where) == 0 or j >= len(paths):
-                    continue
-                pi = int(where[0])
-                comet_path_for_planet[pi] = paths[j]
-                comet_idx_for_planet[pi] = base_idx
+        for pid, (path, base_idx) in comet_lookup.items():
+            where = np.where(p_ids == pid)[0]
+            if len(where) == 0:
+                continue
+            pi = int(where[0])
+            comet_path_for_planet[pi] = path
+            comet_idx_for_planet[pi] = base_idx
 
         planet_pos = _predict_planet_positions(
             p_x, p_y, init_xy, is_comet, p_radius,
@@ -673,7 +690,7 @@ def _build_obs(obs, player_id, num_agents):
             out[base + 17] = float(np.clip(rcdx / BOARD_HALF, -1.0, 1.0))
             out[base + 18] = float(np.clip(rcdy / BOARD_HALF, -1.0, 1.0))
             dist = math.hypot(cdx, cdy)
-            out[base + 19] = _bin(dist <= centroid_radius)
+            out[base + 19] = _bin(dist <= centroid_radius + 1e-9)
             strength = max(0.0, min(1.0, 1.0 - dist / r_safe))
             out[base + 20] = _b(strength)
             across_d2 = _point_segment_dist_sq(
@@ -806,32 +823,52 @@ def _build_obs(obs, player_id, num_agents):
 # ===========================================================================
 # Action decoder
 # ===========================================================================
+def _predict_target_pos_for_decode(tgt, t, angular_velocity, comet_lookup):
+    pid = int(tgt[0])
+    entry = comet_lookup.get(pid)
+    if entry is not None:
+        path, path_index = entry
+        if path:
+            future = min(max(float(path_index) + float(t), 0.0), float(len(path) - 1))
+            lo = int(math.floor(future))
+            hi = min(lo + 1, len(path) - 1)
+            frac = future - float(lo)
+            ax, ay = path[lo]
+            bx, by = path[hi]
+            return (
+                float(ax) + (float(bx) - float(ax)) * frac,
+                float(ay) + (float(by) - float(ay)) * frac,
+            )
+        return float(tgt[2]), float(tgt[3])
+
+    dx = float(tgt[2]) - CENTER
+    dy = float(tgt[3]) - CENTER
+    orbital_r = math.hypot(dx, dy)
+    if orbital_r > 1e-6 and orbital_r + float(tgt[4]) < ROTATION_RADIUS_LIMIT:
+        cur_angle = math.atan2(dy, dx)
+        future_angle = cur_angle + angular_velocity * float(t)
+        return (
+            CENTER + orbital_r * math.cos(future_angle),
+            CENTER + orbital_r * math.sin(future_angle),
+        )
+    return float(tgt[2]), float(tgt[3])
+
+
 def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
-    """Translate (MAX_PLANETS, 3) MultiDiscrete actions → Kaggle move list.
-
-    Each row is (launch ∈ {0,1}, target_idx ∈ [0, 88), bucket ∈ [0, 4)).
-    target_idx indexes into the unified [mine | enemy] table:
-      target_idx < MAX_PLANETS          → mine[target_idx]
-      target_idx >= MAX_PLANETS         → enemy[target_idx - MAX_PLANETS]
-
-    Lead-targeting heuristic for moving planets is the same as the sample
-    main.py — over-fitting to it isn't an issue because the model emits the
-    target slot, not the angle.
-    """
+    """Translate (MAX_PLANETS, 3) MultiDiscrete actions → Kaggle move list."""
     if isinstance(kaggle_obs, dict):
         planets = kaggle_obs.get("planets", [])
         ang_vel = float(kaggle_obs.get("angular_velocity", 0.0) or 0.0)
-        comet_planet_ids = set(kaggle_obs.get("comet_planet_ids", []) or [])
         comets_data = kaggle_obs.get("comets", []) or []
     else:
         planets = getattr(kaggle_obs, "planets", [])
         ang_vel = float(getattr(kaggle_obs, "angular_velocity", 0.0) or 0.0)
-        comet_planet_ids = set(getattr(kaggle_obs, "comet_planet_ids", []) or [])
         comets_data = getattr(kaggle_obs, "comets", []) or []
 
     moves = []
     n_mine = len(mine)
     n_enemy = len(enemy)
+    comet_lookup = _build_comet_lookup(comets_data)
 
     for s in range(MAX_PLANETS):
         if s >= n_mine:
@@ -839,8 +876,6 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
         if int(action_matrix[s, 0]) != 1:
             continue
         target_idx = int(action_matrix[s, 1])
-        if target_idx == s:  # self-target (same mine slot)
-            continue
         if target_idx < MAX_PLANETS:
             if target_idx >= n_mine:
                 continue
@@ -863,70 +898,69 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
 
         log_ships = math.log(max(1.0, float(ships)))
         speed_raw = 1.0 + (SHIP_SPEED - 1.0) * (log_ships * INV_LOG_1000) ** 1.5
+        # Launch buckets always produce ships >= 1, so this lower clamp is
+        # defensive and matches the Rust-side legal-input domain.
         fleet_speed = max(1.0, min(SHIP_SPEED, speed_raw))
 
         sx, sy = float(src[2]), float(src[3])
-        tx, ty = float(tgt[2]), float(tgt[3])
         src_r = float(src[4])
-        tgt_r = float(tgt[4])
+        r_offset = src_r + 0.1
 
-        flight_steps = 1.0
-        if int(tgt[0]) in comet_planet_ids:
-            # Comet: lookup precomputed path and iterate to converge on the
-            # intercept index.
-            path = None
-            path_idx = 0
-            for cg in comets_data:
-                ids = cg.get("planet_ids", []) or []
-                if int(tgt[0]) in ids:
-                    j = ids.index(int(tgt[0]))
-                    paths = cg.get("paths", []) or []
-                    if j < len(paths):
-                        path = paths[j]
-                        path_idx = int(cg.get("path_index", 0) or 0)
+        def f_at(t):
+            px, py = _predict_target_pos_for_decode(
+                tgt, max(float(t) - 1.0, 0.0), ang_vel, comet_lookup
+            )
+            return math.hypot(px - sx, py - sy) - (r_offset + float(t) * fleet_speed)
+
+        dist_now = math.hypot(float(tgt[2]) - sx, float(tgt[3]) - sy)
+        target_max_speed = 4.0 if int(tgt[0]) in comet_lookup else 0.5
+        closing = max(fleet_speed - target_max_speed, 0.5)
+        t_cap_est = int(math.ceil(max(dist_now - r_offset, 0.0) / closing)) + 16
+        t_cap_est = max(8, min(250, t_cap_est))
+
+        bracket_lo = 0.0
+        bracket_hi = -1.0
+        f_lo = f_at(0.0)
+        for ti in range(1, t_cap_est + 1):
+            t = float(ti)
+            if f_at(t) <= 0.0:
+                bracket_lo = t - 1.0
+                bracket_hi = t
+                f_lo = f_at(bracket_lo)
+                break
+        if bracket_hi < 0.0 and t_cap_est < 250:
+            for ti in range(t_cap_est + 1, 251):
+                t = float(ti)
+                if f_at(t) <= 0.0:
+                    bracket_lo = t - 1.0
+                    bracket_hi = t
+                    f_lo = f_at(bracket_lo)
                     break
-            if path:
-                dist = math.hypot(tx - sx, ty - sy)
-                travel = max(0.0, dist - src_r - tgt_r - 0.1)
-                turns = int(travel / fleet_speed)
-                for _ in range(2):
-                    fi = max(0, min(len(path) - 1, path_idx + turns))
-                    fx, fy = path[fi]
-                    new_dist = math.hypot(fx - sx, fy - sy)
-                    travel = max(0.0, new_dist - src_r - tgt_r - 0.1)
-                    turns = int(travel / fleet_speed)
-                fi = max(0, min(len(path) - 1, path_idx + turns))
-                fx, fy = path[fi]
-                angle = math.atan2(fy - sy, fx - sx)
-                flight_steps = max(1.0, float(turns))
-            else:
-                angle = math.atan2(ty - sy, tx - sx)
+
+        if bracket_hi < 0.0:
+            px, py = float(tgt[2]), float(tgt[3])
+            flight_steps = 1.0
         else:
-            # Orbiting planet: walk an arc forward by angular_velocity * t.
-            dx0 = tx - CENTER
-            dy0 = ty - CENTER
-            orbital_r = math.hypot(dx0, dy0)
-            if orbital_r + tgt_r < ROTATION_RADIUS_LIMIT and ang_vel > 0:
-                cur_angle = math.atan2(dy0, dx0)
-                dist = math.hypot(tx - sx, ty - sy)
-                travel = max(0.0, dist - src_r - tgt_r - 0.1)
-                t_reach = travel / fleet_speed
-                fx = fy = 0.0
-                for _ in range(3):
-                    fa = cur_angle + ang_vel * max(t_reach - 1.0, 0.0)
-                    fx = CENTER + orbital_r * math.cos(fa)
-                    fy = CENTER + orbital_r * math.sin(fa)
-                    new_dist = math.hypot(fx - sx, fy - sy)
-                    travel = max(0.0, new_dist - src_r - tgt_r - 0.1)
-                    t_reach = travel / fleet_speed
-                angle = math.atan2(fy - sy, fx - sx)
-                flight_steps = max(1.0, t_reach)
-            else:
-                dist = math.hypot(tx - sx, ty - sy)
-                travel = max(0.0, dist - src_r - tgt_r - 0.1)
-                t_reach = travel / fleet_speed
-                angle = math.atan2(ty - sy, tx - sx)
-                flight_steps = max(1.0, t_reach)
+            lo = bracket_lo
+            hi = bracket_hi
+            flo = f_lo
+            for _ in range(16):
+                mid = 0.5 * (lo + hi)
+                fmid = f_at(mid)
+                if (hi - lo) < 1e-3:
+                    break
+                if (flo <= 0.0) == (fmid <= 0.0):
+                    lo = mid
+                    flo = fmid
+                else:
+                    hi = mid
+            intercept_t = 0.5 * (lo + hi)
+            px, py = _predict_target_pos_for_decode(
+                tgt, max(intercept_t - 1.0, 0.0), ang_vel, comet_lookup
+            )
+            flight_steps = max(1.0, intercept_t)
+
+        angle = math.atan2(py - sy, px - sx)
 
         dirx = math.cos(angle)
         diry = math.sin(angle)

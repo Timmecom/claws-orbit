@@ -6,6 +6,31 @@ use rand_chacha::ChaCha8Rng;
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
+pub trait CometRng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64;
+}
+
+pub trait InitRng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64;
+    fn randint_inclusive(&mut self, low: u32, high: u32) -> u32;
+}
+
+impl CometRng for ChaCha8Rng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64 {
+        self.gen_range(low..high)
+    }
+}
+
+impl InitRng for ChaCha8Rng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64 {
+        self.gen_range(low..high)
+    }
+
+    fn randint_inclusive(&mut self, low: u32, high: u32) -> u32 {
+        self.gen_range(low..=high)
+    }
+}
+
 pub const MIN_PLANET_GROUPS: usize = 5;
 pub const MAX_PLANET_GROUPS: usize = 10;
 pub const MIN_STATIC_GROUPS: usize = 3;
@@ -25,9 +50,9 @@ struct TmpPlanet {
     prod: f64,
 }
 
-pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
+pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut impl InitRng) {
     out.clear();
-    let num_q1 = rng.gen_range(MIN_PLANET_GROUPS..=MAX_PLANET_GROUPS);
+    let num_q1 = rng.randint_inclusive(MIN_PLANET_GROUPS as u32, MAX_PLANET_GROUPS as u32) as usize;
     let mut id_counter: usize = 0;
 
     // Phase 1: static groups
@@ -36,16 +61,16 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         if static_groups >= MIN_STATIC_GROUPS {
             break;
         }
-        let prod = rng.gen_range(1..=5) as f64;
+        let prod = rng.randint_inclusive(1, 5) as f64;
         let r = 1.0 + prod.ln();
-        let angle = rng.gen_range(0.0..(PI / 2.0));
+        let angle = rng.uniform_f64(0.0, PI / 2.0);
         let min_orbital = ROTATION_RADIUS_LIMIT - r;
         let denom = angle.cos().max(angle.sin());
         let max_orbital = (BOARD_SIZE - CENTER - r) / denom;
-        if min_orbital >= max_orbital {
+        if min_orbital > max_orbital {
             continue;
         }
-        let orbital_r = rng.gen_range(min_orbital..max_orbital);
+        let orbital_r = rng.uniform_f64(min_orbital, max_orbital);
         let x = CENTER + orbital_r * angle.cos();
         let y = CENTER + orbital_r * angle.sin();
 
@@ -58,8 +83,8 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         if (x - CENTER) < r + 5.0 || (y - CENTER) < r + 5.0 {
             continue;
         }
-        let s1 = rng.gen_range(5..=99);
-        let s2 = rng.gen_range(5..=99);
+        let s1 = rng.randint_inclusive(5, 99);
+        let s2 = rng.randint_inclusive(5, 99);
         let ships = s1.min(s2) as f64;
 
         let tps = [
@@ -133,10 +158,10 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
         if attempts >= max_attempts {
             break;
         }
-        let prod = rng.gen_range(1..=5) as f64;
+        let prod = rng.randint_inclusive(1, 5) as f64;
         let r = 1.0 + prod.ln();
-        let x = rng.gen_range((CENTER + 15.0)..(BOARD_SIZE - r - 5.0));
-        let y = rng.gen_range((CENTER + 15.0)..(BOARD_SIZE - r - 5.0));
+        let x = rng.uniform_f64(CENTER + 15.0, BOARD_SIZE - r - 5.0);
+        let y = rng.uniform_f64(CENTER + 15.0, BOARD_SIZE - r - 5.0);
         let orbital_r = dist((x, y), (CENTER, CENTER));
         if orbital_r < SUN_RADIUS + r + 10.0 {
             continue;
@@ -146,7 +171,7 @@ pub fn generate_planets(out: &mut Vec<Planet>, rng: &mut ChaCha8Rng) {
                 continue;
             }
         }
-        let ships = rng.gen_range(5..=30) as f64;
+        let ships = rng.randint_inclusive(5, 30) as f64;
         let tps = [
             TmpPlanet {
                 x: y,
@@ -229,7 +254,7 @@ pub fn generate_comet_paths(
     spawn_step: usize,
     comet_ids: &HashSet<usize>,
     comet_speed: f64,
-    rng: &mut ChaCha8Rng,
+    rng: &mut impl CometRng,
 ) -> Option<Vec<Vec<(f64, f64)>>> {
     // Classify planets once
     let mut stat: Vec<(f64, f64, f64)> = Vec::new();
@@ -255,15 +280,15 @@ pub fn generate_comet_paths(
         .collect();
 
     for _ in 0..300 {
-        let e = rng.gen_range(0.75_f64..0.93);
-        let a = rng.gen_range(60.0_f64..150.0);
+        let e = rng.uniform_f64(0.75_f64, 0.93);
+        let a = rng.uniform_f64(60.0_f64, 150.0);
         let perihelion = a * (1.0 - e);
         if perihelion < SUN_RADIUS + COMET_RADIUS {
             continue;
         }
         let b = a * (1.0 - e * e).sqrt();
         let c_val = a * e;
-        let phi = rng.gen_range((PI / 6.0)..(PI / 3.0));
+        let phi = rng.uniform_f64(PI / 6.0, PI / 3.0);
         let cos_phi = phi.cos();
         let sin_phi = phi.sin();
 

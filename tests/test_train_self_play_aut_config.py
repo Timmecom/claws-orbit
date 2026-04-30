@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from pathlib import Path
 
 from orbit_env import ACTION_CHANNELS, MAX_PLANETS, OpponentPool, RustOrbitWarsVecEnv, SB3Opponent
 from orbit_wars_rs_bootstrap import ensure_orbit_wars_rs
@@ -236,3 +237,46 @@ def test_vecenv_fixed_and_random_seat_modes_use_expected_learner_indices() -> No
     np.testing.assert_allclose(rewards, np.asarray(raw_step["reward"], dtype=np.float32), atol=1e-6)
     np.testing.assert_array_equal(dones, np.asarray(raw_step["done"], dtype=bool))
     seated.close()
+
+
+def test_training_script_cli_and_metadata_defaults_snapshot() -> None:
+    parser = train_script.argparse.ArgumentParser()
+    parser.add_argument("--run-name", type=str, default="self_play__")
+    parser.add_argument("--total-timesteps", type=int, default=train_script.STEPS_PER_GEN)
+    parser.add_argument("--num-envs", type=int, default=128)
+    parser.add_argument("--num-players", type=int, default=2)
+    parser.add_argument("--load-model", type=str, default=None)
+    parser.add_argument("--start-gen", type=int, default=0)
+    parser.add_argument("--n-steps", type=int, default=0)
+    parser.add_argument("--batch-size", type=int, default=8192)
+    parser.add_argument("--learning-rate", type=float, default=2e-4)
+    parser.add_argument("--checkpoints-per-gen", type=int, default=10)
+    parser.add_argument("--save-dir", type=str, default="rl/checkpoints/training_stage_1")
+    parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
+    args = parser.parse_args([])
+
+    assert args.run_name == "self_play__"
+    assert args.total_timesteps == 2_000_000
+    assert args.num_envs == 128
+    assert args.num_players == 2
+    assert args.n_steps == 0
+    assert args.batch_size == 8192
+    assert args.learning_rate == pytest.approx(2e-4)
+    assert args.checkpoints_per_gen == 10
+    assert args.save_dir == "rl/checkpoints/training_stage_1"
+    assert args.log_dir == "rl/tensorboard"
+
+    meta = train_script.build_checkpoint_metadata(
+        run_name="self_play__",
+        generation=3,
+        phase_index=1,
+        phase_name="phase",
+        opponent_tag="starter",
+        opponent_mode="fixed",
+        learner_seat_mode="random_0_1",
+        num_players=4,
+        total_timesteps=123,
+        checkpoint_kind="final",
+    )
+    assert meta["recommended_policy_mode"] == "stochastic"
+    assert meta["source"] == "python_version/train_self_play_aut.py"

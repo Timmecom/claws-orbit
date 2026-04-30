@@ -1,0 +1,14 @@
+{
+  "run_name": "smoke5__",
+  "generation": 16,
+  "phase_index": 3,
+  "phase_name": "Phase 1d \u2014 Noop",
+  "opponent_tag": "pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "random_0_1",
+  "num_players": 4,
+  "total_timesteps": 2000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_aut.py"
+}

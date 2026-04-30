@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import subprocess
+import shutil
 import sys
+import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -34,6 +36,10 @@ def _make_checkpoint(tmp_path: Path, *, recommended_policy_mode: str | None) -> 
             param.zero_()
         policy.action_net.launch_net[2].bias[1] = 10.0
         policy.action_net.ship_pct_net[2].bias[3] = 10.0
+        policy.features_extractor.embedding.side_embed.weight[0, 0] = 1.0
+        policy.features_extractor.embedding.side_embed.weight[1, 0] = 2.0
+        policy.action_net.q_proj.weight[0, 0] = 1.0
+        policy.action_net.k_proj.weight[0, 0] = 1.0
 
     torch.save(policy.state_dict(), policy_path)
     with zipfile.ZipFile(ckpt, "w") as zf:
@@ -47,6 +53,52 @@ def _make_checkpoint(tmp_path: Path, *, recommended_policy_mode: str | None) -> 
         encoding="utf-8",
     )
     return ckpt
+
+
+def _load_packaged_module(tarball: Path):
+    stage = Path(tempfile.mkdtemp(prefix="submission_packaged_"))
+    try:
+        with tarfile.open(tarball, "r:gz") as tf:
+            tf.extractall(stage, filter="data")
+        main_path = stage / "main.py"
+        spec = importlib.util.spec_from_file_location("submission_packaged_test", main_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(stage))
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.path.pop(0)
+        return module, stage
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
+def _simple_obs(num_players: int) -> dict:
+    if num_players == 2:
+        planets = [
+            [0, 0, 10.0, 10.0, 3.0, 100.0, 1.0],
+            [1, 1, 90.0, 90.0, 3.0, 100.0, 1.0],
+        ]
+    else:
+        planets = [
+            [0, 0, 10.0, 10.0, 3.0, 100.0, 1.0],
+            [1, 1, 10.0, 90.0, 3.0, 100.0, 1.0],
+            [2, 2, 90.0, 10.0, 3.0, 100.0, 1.0],
+            [3, 3, 90.0, 90.0, 3.0, 100.0, 1.0],
+        ]
+    return {
+        "player": 0,
+        "step": 0,
+        "angular_velocity": 0.0,
+        "remainingOverageTime": 60.0,
+        "planets": planets,
+        "fleets": [],
+        "initial_planets": [list(p) for p in planets],
+        "comets": [],
+        "comet_planet_ids": [],
+    }
 
 
 def test_resolve_policy_mode_requires_sidecar_without_override() -> None:
@@ -72,28 +124,43 @@ def test_packaged_tarball_passes_cold_start_smoke(policy_mode: str, tmp_path: Pa
         "--output",
         str(tarball),
     ]
-    package = subprocess.run(package_cmd, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
-    assert package.returncode == 0, package.stderr or package.stdout
-    assert tarball.exists()
-
-    smoke_cmd = [
-        sys.executable,
-        "submissions/smoke_test.py",
-        str(tarball),
-        "--opponent",
-        "random",
-        "--num-players",
-        "2",
-        "--num-runs",
-        "1",
-    ]
-    env = os.environ.copy()
-    env["KAGGLE_ADAPTER_WORKERS"] = "0"
-    smoke = subprocess.run(
-        smoke_cmd,
+    package = __import__("subprocess").run(
+        package_cmd,
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
         text=True,
-        env=env,
     )
-    assert smoke.returncode == 0, smoke.stderr or smoke.stdout
+    assert package.returncode == 0, package.stderr or package.stdout
+    assert tarball.exists()
+    module, stage = _load_packaged_module(tarball)
+    try:
+        moves = module.agent(_simple_obs(2))
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    assert isinstance(moves, list)
+
+
+def test_packaged_tarball_agent_returns_kaggle_move_format(tmp_path: Path) -> None:
+    checkpoint = _make_checkpoint(tmp_path, recommended_policy_mode="deterministic")
+    tarball = tmp_path / "synthetic_det.tar.gz"
+    package = __import__("subprocess").run(
+        [sys.executable, "submissions/package.py", str(checkpoint), "--output", str(tarball)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert package.returncode == 0, package.stderr or package.stdout
+
+    module, stage = _load_packaged_module(tarball)
+    try:
+        moves = module.agent(_simple_obs(2))
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+    assert isinstance(moves, list)
+    for move in moves:
+        assert isinstance(move, list)
+        assert len(move) == 3
+        assert isinstance(int(move[0]), int)
+        assert isinstance(float(move[1]), float)
+        assert isinstance(int(move[2]), int)

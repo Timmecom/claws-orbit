@@ -90,19 +90,24 @@ def test_packaged_agent_matches_rust_for_static_crossing_and_control() -> None:
     assert int(control_moves[0][0]) == 0
 
 
-def test_rendered_main_static_branch_uses_reach_time_before_sun_filter() -> None:
-    _, source, tmpdir = _load_rendered_main()
+def test_rendered_main_sun_filter_uses_full_static_reach_segment() -> None:
+    module, _, tmpdir = _load_rendered_main()
     try:
-        static_branch = """            else:
-                dist = math.hypot(tx - sx, ty - sy)
-                travel = max(0.0, dist - src_r - tgt_r - 0.1)
-                t_reach = travel / fleet_speed
-                angle = math.atan2(ty - sy, tx - sx)
-                flight_steps = max(1.0, t_reach)
-"""
-        assert static_branch in source
-        assert source.index("flight_steps = max(1.0, t_reach)") < source.index(
-            "if _point_segment_dist_sq(CENTER, CENTER, spawn_x, spawn_y, end_x, end_y) < SUN_R2:"
-        )
+        crossing_obs = _build_kaggle_obs(_make_env((10.0, 50.0), (90.0, 50.0)), 0, 0)
+        control_obs = _build_kaggle_obs(_make_env((10.0, 10.0), (90.0, 10.0)), 0, 0)
+
+        crossing_features, crossing_mine, crossing_enemy = module._build_obs(crossing_obs, player_id=0, num_agents=2)
+        control_features, control_mine, control_enemy = module._build_obs(control_obs, player_id=0, num_agents=2)
+        assert crossing_features.shape == (orbit_wars_rs.OBS_DIM,)
+        assert control_features.shape == (orbit_wars_rs.OBS_DIM,)
+
+        action_matrix = np.zeros((orbit_wars_rs.MAX_PLANETS, 3), dtype=np.float32)
+        action_matrix[0] = (1.0, float(orbit_wars_rs.MAX_PLANETS), 3.0)
+
+        crossing_moves = module._decode_actions(action_matrix, crossing_obs, 0, crossing_mine, crossing_enemy)
+        control_moves = module._decode_actions(action_matrix, control_obs, 0, control_mine, control_enemy)
+
+        assert crossing_moves == []
+        assert len(control_moves) == 1
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

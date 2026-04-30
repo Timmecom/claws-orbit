@@ -129,6 +129,7 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
     # heuristic, which would otherwise corrupt across our parallel envs.
     step = int(env.debug_step_count(env_idx))
     angular_velocity = float(env.debug_angular_velocity(env_idx))
+    next_fleet_id = int(env.debug_next_fleet_id(env_idx))
 
     # The Rust env yields 10-tuples (id, owner, x, y, radius, ships,
     # production, init_x, init_y, is_comet); Kaggle scripts expect the
@@ -169,10 +170,10 @@ def _build_kaggle_obs(env: Any, env_idx: int, seat: int) -> dict[str, Any]:
     return {
         "player": int(seat),
         "step": step,
-        "turn": step,
         "planets": planets_7,
         "fleets": fleets_7,
         "initial_planets": initial_7,
+        "next_fleet_id": next_fleet_id,
         "comet_planet_ids": comet_ids,
         "comets": comets,
         "angular_velocity": angular_velocity,
@@ -217,11 +218,24 @@ def _moves_to_action_row(
     out = np.zeros((MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
     raw_planets = list(kaggle_obs.get("planets", []) or [])
     initial_planets = list(kaggle_obs.get("initial_planets", []) or [])
+    effective_initial_planets = [list(p) for p in initial_planets]
+    comet_init_by_id: dict[int, tuple[float, float]] = {}
+    for cg in kaggle_obs.get("comets", []) or []:
+        ids = cg.get("planet_ids", []) or []
+        paths = cg.get("paths", []) or []
+        for j, pid in enumerate(ids):
+            if j < len(paths) and paths[j]:
+                comet_init_by_id[int(pid)] = (float(paths[j][0][0]), float(paths[j][0][1]))
+    for planet in effective_initial_planets:
+        entry = comet_init_by_id.get(int(planet[0]))
+        if entry is not None:
+            planet[2] = entry[0]
+            planet[3] = entry[1]
     num_agents = infer_num_agents_from_initial_planets(initial_planets)
 
     mine_indices, enemy_indices = seat_ordered_planet_indices(
         raw_planets,
-        initial_planets,
+        effective_initial_planets,
         seat,
         num_agents,
         float(orbit_wars_rs.BOARD_SIZE),

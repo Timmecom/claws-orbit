@@ -1,4 +1,7 @@
-use crate::gen::{generate_comet_paths, generate_planets};
+use crate::gen::CometRng;
+use crate::gen::{generate_comet_paths, generate_planets, InitRng};
+use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
@@ -191,7 +194,7 @@ pub struct OrbitEnv {
     pub angular_velocity: f64,
     pub num_agents: usize,
     pub episode_seed: u64,
-    pub rng: ChaCha8Rng,
+    pub next_reset_seed: u64,
     /// Separate RNG for opponent action sampling so that draws from
     /// `fill_random_opp_actions` do not advance the env's physics RNG
     /// (which controls comet spawn ships, etc.).
@@ -310,12 +313,168 @@ fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -
     ex * ex + ey * ey
 }
 
-#[inline(always)]
-fn mix_seed(seed: u64, step: usize) -> u64 {
-    let mut x = seed ^ (step as u64).wrapping_add(0x9e3779b97f4a7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
-    x ^ (x >> 31)
+struct PyRandomRng {
+    mt: [u32; 624],
+    index: usize,
+}
+
+impl PyRandomRng {
+    fn init_genrand(seed: u32) -> ([u32; 624], usize) {
+        let mut mt = [0u32; 624];
+        mt[0] = seed;
+        for i in 1..624 {
+            let prev = mt[i - 1];
+            mt[i] = 1812433253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
+        }
+        (mt, 624)
+    }
+
+    fn init_by_array(init_key: &[u32]) -> Self {
+        let (mut mt, index) = Self::init_genrand(19650218u32);
+        let mut i = 1usize;
+        let mut j = 0usize;
+        let mut k = 624usize.max(init_key.len());
+        while k > 0 {
+            let prev = mt[i - 1];
+            let mix = (prev ^ (prev >> 30)).wrapping_mul(1664525u32);
+            mt[i] = (mt[i] ^ mix)
+                .wrapping_add(init_key[j])
+                .wrapping_add(j as u32);
+            i += 1;
+            j += 1;
+            if i >= 624 {
+                mt[0] = mt[623];
+                i = 1;
+            }
+            if j >= init_key.len() {
+                j = 0;
+            }
+            k -= 1;
+        }
+        k = 623;
+        while k > 0 {
+            let prev = mt[i - 1];
+            let mix = (prev ^ (prev >> 30)).wrapping_mul(1566083941u32);
+            mt[i] = (mt[i] ^ mix).wrapping_sub(i as u32);
+            i += 1;
+            if i >= 624 {
+                mt[0] = mt[623];
+                i = 1;
+            }
+            k -= 1;
+        }
+        mt[0] = 0x8000_0000;
+        Self { mt, index }
+    }
+
+    fn from_seed_u64(seed: u64) -> Self {
+        let bits = 64usize.saturating_sub(seed.leading_zeros() as usize);
+        let keyused = if bits == 0 { 1 } else { (bits - 1) / 32 + 1 };
+        let mut key = [0u32; 2];
+        key[0] = seed as u32;
+        if keyused > 1 {
+            key[1] = (seed >> 32) as u32;
+        }
+        Self::init_by_array(&key[..keyused])
+    }
+
+    fn from_seed_string(seed: &str) -> PyResult<Self> {
+        Python::with_gil(|py| {
+            let random_mod = py.import("random")?;
+            let rng = random_mod.getattr("Random")?.call1((seed,))?;
+            let state = rng.call_method0("getstate")?;
+            let inner = state.get_item(1)?.downcast::<PyTuple>()?;
+            let mut mt = [0u32; 624];
+            for (idx, slot) in mt.iter_mut().enumerate() {
+                *slot = inner.get_item(idx)?.extract::<u32>()?;
+            }
+            let index = inner.get_item(624)?.extract::<usize>()?;
+            Ok(Self { mt, index })
+        })
+    }
+
+    #[inline]
+    fn twist(&mut self) {
+        const N: usize = 624;
+        const M: usize = 397;
+        const MATRIX_A: u32 = 0x9908_b0df;
+        const UPPER_MASK: u32 = 0x8000_0000;
+        const LOWER_MASK: u32 = 0x7fff_ffff;
+
+        for kk in 0..(N - M) {
+            let y = (self.mt[kk] & UPPER_MASK) | (self.mt[kk + 1] & LOWER_MASK);
+            self.mt[kk] = self.mt[kk + M] ^ (y >> 1) ^ if (y & 1) != 0 { MATRIX_A } else { 0 };
+        }
+        for kk in (N - M)..(N - 1) {
+            let y = (self.mt[kk] & UPPER_MASK) | (self.mt[kk + 1] & LOWER_MASK);
+            self.mt[kk] = self.mt[kk + M - N] ^ (y >> 1) ^ if (y & 1) != 0 { MATRIX_A } else { 0 };
+        }
+        let y = (self.mt[N - 1] & UPPER_MASK) | (self.mt[0] & LOWER_MASK);
+        self.mt[N - 1] = self.mt[M - 1] ^ (y >> 1) ^ if (y & 1) != 0 { MATRIX_A } else { 0 };
+        self.index = 0;
+    }
+
+    #[inline]
+    fn next_u32(&mut self) -> u32 {
+        if self.index >= 624 {
+            self.twist();
+        }
+        let mut y = self.mt[self.index];
+        self.index += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        y
+    }
+
+    #[inline]
+    fn random_f64(&mut self) -> f64 {
+        let a = (self.next_u32() >> 5) as u64;
+        let b = (self.next_u32() >> 6) as u64;
+        ((a << 26) + b) as f64 * (1.0 / 9_007_199_254_740_992.0)
+    }
+
+    #[inline]
+    fn getrandbits(&mut self, k: u32) -> u32 {
+        debug_assert!((1..=32).contains(&k));
+        self.next_u32() >> (32 - k)
+    }
+
+    #[inline]
+    fn randbelow(&mut self, n: u32) -> u32 {
+        debug_assert!(n > 0);
+        let k = u32::BITS - n.leading_zeros();
+        loop {
+            let r = self.getrandbits(k);
+            if r < n {
+                return r;
+            }
+        }
+    }
+
+    #[inline]
+    fn randint_inclusive(&mut self, low: u32, high: u32) -> u32 {
+        low + self.randbelow(high - low + 1)
+    }
+}
+
+impl CometRng for PyRandomRng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64 {
+        low + (high - low) * self.random_f64()
+    }
+}
+
+impl InitRng for PyRandomRng {
+    fn uniform_f64(&mut self, low: f64, high: f64) -> f64 {
+        low + (high - low) * self.random_f64()
+    }
+
+    fn randint_inclusive(&mut self, low: u32, high: u32) -> u32 {
+        PyRandomRng::randint_inclusive(self, low, high)
+    }
 }
 
 impl OrbitEnv {
@@ -330,7 +489,7 @@ impl OrbitEnv {
             angular_velocity: 0.0,
             num_agents,
             episode_seed: seed,
-            rng: ChaCha8Rng::seed_from_u64(seed),
+            next_reset_seed: seed,
             opp_rng: ChaCha8Rng::seed_from_u64(seed.wrapping_add(0x9e3779b97f4a7c15)),
             done: false,
             rewards: vec![0.0; num_agents],
@@ -354,9 +513,17 @@ impl OrbitEnv {
         self.done = false;
         self.rewards.iter_mut().for_each(|r| *r = 0.0);
 
-        self.episode_seed = self.rng.gen::<u64>();
-        self.angular_velocity = self.rng.gen_range(0.025_f64..0.05);
-        generate_planets(&mut self.planets, &mut self.rng);
+        self.episode_seed = self.next_reset_seed;
+        self.next_reset_seed = self
+            .next_reset_seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.opp_rng =
+            ChaCha8Rng::seed_from_u64(self.episode_seed.wrapping_add(0x9e3779b97f4a7c15));
+
+        let mut init_rng = PyRandomRng::from_seed_u64(self.episode_seed);
+        self.angular_velocity = InitRng::uniform_f64(&mut init_rng, 0.025, 0.05);
+        generate_planets(&mut self.planets, &mut init_rng);
         self.next_planet_id = self.planets.iter().map(|p| p.id + 1).max().unwrap_or(0);
         self.prod_per_planet_initial = if self.planets.is_empty() {
             0.0
@@ -367,7 +534,7 @@ impl OrbitEnv {
         // Assign home planets
         let num_groups = self.planets.len() / 4;
         if num_groups > 0 {
-            let home_group = self.rng.gen_range(0..num_groups);
+            let home_group = init_rng.randint_inclusive(0, num_groups as u32 - 1) as usize;
             let base = home_group * 4;
 
             if self.num_agents == 2 {
@@ -483,6 +650,9 @@ impl OrbitEnv {
             for f in self.fleets.iter_mut() {
                 let ships_arr = f.ships;
                 let speed_raw = 1.0 + (max_speed - 1.0) * (ships_arr.ln() / log_1000).powf(1.5);
+                // Legal fleets always have ships >= 1, so Python's formula is
+                // already >= 1.0 in the live domain; this lower clamp is
+                // defensive and should be a semantic no-op.
                 let speed = speed_raw.min(max_speed).max(1.0);
                 let old_x = f.x;
                 let old_y = f.y;
@@ -606,8 +776,13 @@ impl OrbitEnv {
                 };
                 let old_x = self.planets[planet_idx].x;
                 let old_y = self.planets[planet_idx].y;
-                self.planets[planet_idx].vx = npx - old_x;
-                self.planets[planet_idx].vy = npy - old_y;
+                if old_x < 0.0 {
+                    self.planets[planet_idx].vx = 0.0;
+                    self.planets[planet_idx].vy = 0.0;
+                } else {
+                    self.planets[planet_idx].vx = npx - old_x;
+                    self.planets[planet_idx].vy = npy - old_y;
+                }
                 self.planets[planet_idx].x = npx;
                 self.planets[planet_idx].y = npy;
                 let radius = self.planets[planet_idx].radius;
@@ -776,7 +951,9 @@ impl OrbitEnv {
             .map(|p| p.id)
             .collect();
 
-        let mut comet_rng = ChaCha8Rng::seed_from_u64(mix_seed(self.episode_seed, spawn_step));
+        let seed_label = format!("orbit_wars-comet-{}-{}", self.episode_seed, spawn_step);
+        let mut comet_rng = PyRandomRng::from_seed_string(&seed_label)
+            .expect("failed to mirror Python comet RNG state");
         let paths_opt = generate_comet_paths(
             &initial_planets,
             self.angular_velocity,
@@ -794,7 +971,7 @@ impl OrbitEnv {
         // comet ships: min of 4 draws in [1,99]
         let mut comet_ships: i64 = 100;
         for _ in 0..4 {
-            let r = comet_rng.gen_range(1..=99) as i64;
+            let r = comet_rng.randint_inclusive(1, 99) as i64;
             if r < comet_ships {
                 comet_ships = r;
             }
@@ -886,15 +1063,34 @@ impl OrbitEnv {
             nearest_mine: vec![[usize::MAX; 4]; n_planets],
         };
 
+        let mut comet_init_xy: HashMap<usize, (f64, f64)> = HashMap::new();
+        for group in &self.comets {
+            for (local_idx, pid) in group.planet_ids.iter().enumerate() {
+                if let Some(path) = group.paths.get(local_idx) {
+                    if let Some(&(x0, y0)) = path.first() {
+                        comet_init_xy.insert(*pid, (x0, y0));
+                    }
+                }
+            }
+        }
+
         let n_agents = self.num_agents.min(4);
         let mut canonical_init_xy: [Vec<(f64, f64)>; 4] =
             std::array::from_fn(|_| vec![(0.0_f64, 0.0_f64); n_planets]);
         for player in 0..n_agents {
             let (xx, xy, yx, yy, ox, oy) = seat_canonical_transform(self.num_agents, player);
             for (i, p) in self.planets.iter().enumerate() {
+                let (init_x, init_y) = if p.is_comet {
+                    comet_init_xy
+                        .get(&p.id)
+                        .copied()
+                        .unwrap_or((p.init_x, p.init_y))
+                } else {
+                    (p.init_x, p.init_y)
+                };
                 canonical_init_xy[player][i] = (
-                    ox + xx * p.init_x + xy * p.init_y,
-                    oy + yx * p.init_x + yy * p.init_y,
+                    ox + xx * init_x + xy * init_y,
+                    oy + yx * init_x + yy * init_y,
                 );
             }
         }
@@ -1031,6 +1227,8 @@ impl OrbitEnv {
                 f.owner as usize
             };
             let speed_raw = 1.0 + (SHIP_SPEED - 1.0) * (f.ships.ln() / log_1000).powf(1.5);
+            // Legal fleets always have ships >= 1, so the >= 1.0 clamp is
+            // defensive rather than behavior-changing for parity.
             let speed = speed_raw.min(SHIP_SPEED).max(1.0);
             let dirx = f.angle.cos();
             let diry = f.angle.sin();
@@ -1329,7 +1527,7 @@ impl OrbitEnv {
                 out[base + 17] = (((rcdx) / board_half) as f32).clamp(-1.0, 1.0);
                 out[base + 18] = (((rcdy) / board_half) as f32).clamp(-1.0, 1.0);
                 let dist = (cdx * cdx + cdy * cdy).sqrt();
-                out[base + 19] = bin_norm(dist <= centroid_radius);
+                out[base + 19] = bin_norm(dist <= centroid_radius + 1e-9);
                 let strength_raw = (1.0 - dist / r_safe).max(0.0).min(1.0);
                 out[base + 20] = b_norm(strength_raw as f32);
                 let across_d2 = point_segment_dist_sq(CENTER, CENTER, p.x, p.y, cx, cy);

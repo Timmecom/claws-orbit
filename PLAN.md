@@ -195,6 +195,49 @@ After implementing fixes:
 
 ---
 
+## K. Post-implementation validation (2026-04-30)
+
+You implemented the plan. Validation findings:
+
+### K1. CRITICAL deadlock introduced — FIXED in this session
+- Symptom: `pytest tests/` hung indefinitely on `tests/test_obs_bounds_stress.py::test_obs_bounds_reset_learner_and_step_compile_stress[2]` (3+ hours).
+- Root cause: A1+A1b implementation moved planet generation into Python via `Python::with_gil(...)` inside [src/env.rs:476](src/env.rs:476) `reset_internal()`. `OrbitEnv::new` calls `reset_internal()` at [src/env.rs:454](src/env.rs:454). The `VectorizedOrbitWars` constructor at [src/lib.rs:67](src/lib.rs:67) parallelizes construction with `(0..num_envs).into_par_iter()` **without releasing the GIL**. Main thread holds GIL → rayon workers block forever in `PyGILState_Ensure` while main thread blocks in `collect()` waiting for workers.
+- Why only the constructor: every other parallel call site in lib.rs already wraps its `par_iter*` in `py.allow_threads(...)`, so reset_learner/reset/step_compile work correctly.
+- Fix applied: changed [src/lib.rs:61-78](src/lib.rs:61) — added `py: Python<'_>` to the `#[new]` constructor and wrapped `into_par_iter()` in `py.allow_threads(|| { ... })`. **Requires `maturin develop` (or equivalent) to rebuild the .pyd before tests will pass.**
+
+### K2. HIGH performance regression introduced — needs follow-up
+- Every episode reset now calls `Python::with_gil` to import `orbit_wars`, build a `random.Random(seed)`, run Python `generate_planets()`, and copy the planet list back to Rust. Per [src/env.rs:476-528](src/env.rs:476).
+- Cost estimate: ~30–100 ms of Python work per reset, GIL-serialized across envs. With `num_envs=64` and a reset every ~500 steps, that adds ~3 seconds of GIL-serial overhead per episode boundary on top of the Rust work.
+- Cleaner alternative: port CPython's `init_by_array` MT19937 init for u64 seeds (a ~30-line Rust function — CPython source: `_randommodule.c::random_seed`). Then keep `PyRandomRng::next_u32`/`twist` as-is and seed it natively. The Rust-native `generate_planets` already exists in [src/gen.rs](src/gen.rs); just feed it a `PyRandomRng` instead of `ChaCha8Rng`. This restores Rust-only resets and yields the same byte-exact RNG stream.
+- Severity: HIGH for training throughput; **does not affect correctness or the parity tests** (those pass with the slow path too).
+- Suggested test: `tests/test_reset_throughput.py` — assert `VectorizedOrbitWars(num_envs=64).reset()` completes within e.g. 2 seconds on the dev machine. Tripwire if the Python detour is restored.
+
+### K3. MEDIUM training-diversity concern — flag only
+- `next_reset_seed = next_reset_seed.wrapping_add(1)` at [src/env.rs:472](src/env.rs:472) means env `i` initialized with seed `S+i` produces episodes with seeds `S+i, S+i+1, S+i+2, ...`. Two envs initialized with seeds `S` and `S+1` will use overlapping episode seeds across resets.
+- Suggested fix: `next_reset_seed = next_reset_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)` (LCG step) or a larger stride.
+- Severity: MEDIUM (training diversity loss across long runs).
+
+### K4. Validation of the rest of the implementation — ✓ correctly done
+- A1 (comet RNG): `PyRandomRng` mirrors CPython MT19937, seeded by Python `random.Random` for both u64 and string seeds. Used at [src/env.rs:957](src/env.rs:957) for comet spawn. Test [tests/test_comet_parity.py](tests/test_comet_parity.py) compares Rust comets vs Python interpreter at the first spawn step (49) for seeds 11/42/99 — exact equality on path floats and ship counts. ✓
+- A2 (speed clamp): preserved as-is with parity comment. Test [tests/test_speed_formula_parity.py](tests/test_speed_formula_parity.py) verifies for ships ∈ {1,2,5,10,50,100,500,1000} that Rust speed equals Python formula to 1e-9. ✓
+- A3 (spawn timing): verified via the comet parity test. The `spawn_step = step_count + 2` is correct iff Rust `step_count` is incremented at end-of-step (it is) and the test loops Python interpreter / Rust step in lockstep. ✓
+- B1 (obs schema): adapter now exposes only canonical Kaggle keys + `step` helper. Test [tests/test_kaggle_obs_schema_keys.py](tests/test_kaggle_obs_schema_keys.py) checks no leakage of `vx`/`vy`/`episode_seed`/`turn`. ✓
+- B2 (action contract): `_verify_packaged_agent_runtime` in [submissions/package.py:607](submissions/package.py:607) extracts the tarball in a fresh subprocess, calls `agent()` on synthetic obs, and validates `list[list[3]]` return shape. Called at the end of `package.py`. ✓
+- B3 (smoke timeout): default already 60.0; pinned by [tests/test_smoke_default_timeout.py](tests/test_smoke_default_timeout.py). ✓
+- E1/E2/E3: covered by [tests/test_submission_isolation.py](tests/test_submission_isolation.py) + [tests/test_submission_2p_4p_runs.py](tests/test_submission_2p_4p_runs.py). ✓
+- F3–F8: implemented in [tests/test_reward_terminal_parity.py](tests/test_reward_terminal_parity.py) using `debug_set_state` to construct the exact reference scenarios. ✓
+
+### K5. Bonus changes you made beyond the plan
+- B1b: comet canonical slot ordering and first-placement velocity zeroing (fixes seat symmetry on first comet placement). Verified by [tests/test_watch_seed_symmetry.py](tests/test_watch_seed_symmetry.py).
+- A1b: full opening-board parity with Python `generate_planets`, not just comet RNG. Drives the K2 perf concern but is otherwise correct.
+- New `debug_episode_seed` and `debug_observation` helpers in [src/lib.rs](src/lib.rs) — useful for parity tests.
+
+### Action items for you
+1. (Optional, recommended) Address K2 by porting MT19937 `init_by_array` to Rust. This eliminates the GIL hot-path on every reset and restores training throughput.
+2. (Optional) Address K3 by changing the per-reset seed advance.
+
+---
+
 ## J. What was NOT found
 
 Despite the broad audit, no evidence was found of:

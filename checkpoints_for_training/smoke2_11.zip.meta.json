@@ -1,0 +1,12 @@
+{
+  "run_name": "smoke2_",
+  "generation": 11,
+  "phase_index": 1,
+  "phase_name": "Phase 2 \u2014 League of Fools",
+  "opponent_tag": "delayed_starter_5pct_step200",
+  "num_players": 4,
+  "total_timesteps": 2000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_aut.py"
+}
