@@ -1,0 +1,2 @@
+class NullEnvError(Exception):
+    pass

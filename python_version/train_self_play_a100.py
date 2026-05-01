@@ -79,7 +79,7 @@ from orbit_env import (
 PHASES = [
     {
         "name": "Phase 1 — Division 1 - 2p",
-        "gen_count": 5,
+        "gen_count": 1,
         "opponents": [
             {
                 "type": "self_pool",
@@ -114,7 +114,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 1 - 4p",
-        "gen_count": 10,    
+        "gen_count": 2,    
         "opponents": [
             {
                 "type": "self_pool",
@@ -149,7 +149,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 2 - 2p",
-        "gen_count": 5,
+        "gen_count": 1,
         "opponents": [
             {
                 "type": "self_pool",
@@ -188,7 +188,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 1 - 4p",
-        "gen_count": 10,    
+        "gen_count": 2,    
         "opponents": [
             {
                 "type": "self_pool",
@@ -221,9 +221,7 @@ PHASES = [
         "ent_coef": 0.007,
         "target_kl": 0.01,
     },
-
-
-]
+] * 5
 
 STEPS_PER_GEN = 5_000_000
 SELF_PLAY_FALLBACK = "random"
@@ -792,7 +790,8 @@ def main():
 
     os.environ["RAYON_NUM_THREADS"] = str(args.num_rayon_threads)
     if args.num_envs is None:
-        args.num_envs = 384 if args.num_players == 4 else 768
+        # args.num_envs = 384 if args.num_players == 4 else 768
+        args.num_envs = 768
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = args.opponent_device
@@ -839,13 +838,38 @@ def main():
 
     model = None
     if latest_model_path is not None:
-        print(f"  [load model] Initializing from {latest_model_path}")
-        model = PPO.load(
+        ppo_kwargs = dict(
+                policy=OrbitWarsTransformerPolicy,
+                env=env,
+                device=device,
+                verbose=1,
+                tensorboard_log=log_dir,
+                learning_rate=args.learning_rate,
+                n_steps=auto_n_steps,
+                batch_size=args.batch_size,
+                n_epochs=5,
+                gamma=0.995,
+                gae_lambda=0.95,
+                clip_range=0.15,
+                clip_range_vf=None,
+                normalize_advantage=True,
+                ent_coef=sched["ent_coef"],
+                policy_kwargs={**TRANSFORMER_KWARGS},
+            )
+        fresh_model = PPO(**ppo_kwargs)
+
+        old_model = PPO.load(
             latest_model_path,
             env=None,
             device=device,
             custom_objects={"learning_rate": args.learning_rate},
         )
+
+        fresh_model.policy.load_state_dict(old_model.policy.state_dict())
+
+        del old_model
+        model = fresh_model
+
         maybe_compile_policy(model, args.compile_policy)
 
     env = None

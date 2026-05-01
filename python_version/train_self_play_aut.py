@@ -216,8 +216,8 @@ PHASES = [
     #     "target_kl": 0.02,
     # },
     {
-        "name": "Phase 3 — Division 2",
-        "gen_count": 40,    # 19 - 58
+        "name": "Phase 3a — Division 2 - 2p",
+        "gen_count": 12,    # 19 - 30
         "opponents": [
             {
                 "type": "self_pool",
@@ -250,6 +250,42 @@ PHASES = [
         "ent_coef": 0.007,
         "target_kl": 0.01,
     },
+    {
+        "name": "Phase 3b — Division 2 - 4p",
+        "gen_count": 12,    # 31 - 42
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.,
+
+                "recent_k": 8,
+                "recent_weight": -0.,
+
+                "rule_agents": ["starter","starter_20","center_controller",
+            "high_prod_starter","trap_weak_source","pressure_balancer"],
+                "rule_weight": 0.25,
+
+                "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                "best_weight": -0.,
+
+                "promoted_models": [
+                    "rl/checkpoints/training_stage_1/smoke2_11.zip",
+                    "rl/checkpoints/training_stage_1/smoke3__13.zip",
+                    "rl/checkpoints/training_stage_1/smoke3__14.zip",
+                    "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                    "rl/checkpoints/training_stage_1/smoke4__7.zip",
+                    "rl/checkpoints/training_stage_1/smoke5__11.zip",
+                    "rl/checkpoints/training_stage_1/smoke5__12.zip"
+                    ],
+                "promoted_weight": 0.75,
+            }
+        ],
+        "num_players": 4,
+        "log_std_init": None,
+        "ent_coef": 0.007,
+        "target_kl": 0.01,
+    },
+
 ]
 
 STEPS_PER_GEN = 2_000_000
@@ -788,7 +824,7 @@ def main():
     parser.add_argument("--n-steps", type=int, default=0,
                         help="PPO n_steps. 0 = auto (target ~65k transitions).")
     parser.add_argument("--batch-size", type=int, default=8192)
-    parser.add_argument("--learning-rate", type=float, default=2e-4)
+    parser.add_argument("--learning-rate", type=float, default=1.5e-4)
     parser.add_argument("--checkpoints-per-gen", type=int, default=10)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/training_stage_1")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
