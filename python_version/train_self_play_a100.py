@@ -79,7 +79,7 @@ from orbit_env import (
 PHASES = [
     {
         "name": "Phase 1 — Division 1 - 2p",
-        "gen_count": 5,
+        "gen_count": 1,
         "opponents": [
             {
                 "type": "self_pool",
@@ -114,7 +114,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 1 - 4p",
-        "gen_count": 10,    
+        "gen_count": 2,    
         "opponents": [
             {
                 "type": "self_pool",
@@ -149,7 +149,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 2 - 2p",
-        "gen_count": 5,
+        "gen_count": 1,
         "opponents": [
             {
                 "type": "self_pool",
@@ -174,7 +174,7 @@ PHASES = [
                     "checkpoints_for_training/smoke5__21.zip",
                     "checkpoints_for_training/smoke5__20.zip",
                     "checkpoints_for_training/smoke3__13.zip",
-                    "checkpoints_for_training/smoke5__0.zip",
+                    "checkpoints_for_training/smoke5__19.zip",
                     "checkpoints_for_training/smoke2_11.zip",
                     "checkpoints_for_training/smoke4__0.zip"
                     ],
@@ -188,7 +188,7 @@ PHASES = [
     },
     {
         "name": "Phase 2 — Division 1 - 4p",
-        "gen_count": 10,    
+        "gen_count": 2,    
         "opponents": [
             {
                 "type": "self_pool",
@@ -221,9 +221,7 @@ PHASES = [
         "ent_coef": 0.007,
         "target_kl": 0.01,
     },
-
-
-]
+] * 5
 
 STEPS_PER_GEN = 5_000_000
 SELF_PLAY_FALLBACK = "random"
@@ -792,7 +790,8 @@ def main():
 
     os.environ["RAYON_NUM_THREADS"] = str(args.num_rayon_threads)
     if args.num_envs is None:
-        args.num_envs = 384 if args.num_players == 4 else 768
+        # args.num_envs = 384 if args.num_players == 4 else 768
+        args.num_envs = 768
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = args.opponent_device
@@ -837,16 +836,11 @@ def main():
         if not os.path.isfile(latest_model_path):
             raise FileNotFoundError(f"resume checkpoint missing: {latest_model_path}")
 
+    # Defer warm-start to inside the gen loop so we can build `ppo_kwargs`
+    # against the current env first, then build a fresh PPO and copy only the
+    # policy weights from the saved ckpt. This way `num_envs` can differ from
+    # the saved checkpoint without hitting `set_env`'s strict assertion.
     model = None
-    if latest_model_path is not None:
-        print(f"  [load model] Initializing from {latest_model_path}")
-        model = PPO.load(
-            latest_model_path,
-            env=None,
-            device=device,
-            custom_objects={"learning_rate": args.learning_rate},
-        )
-        maybe_compile_policy(model, args.compile_policy)
 
     env = None
     opponent_fn = None
@@ -920,7 +914,24 @@ def main():
             )
             if sched["target_kl"] is not None:
                 ppo_kwargs["target_kl"] = sched["target_kl"]
-            model = PPO(**ppo_kwargs)
+            if latest_model_path is not None:
+                # Warm-start: build fresh PPO with current env, then transfer
+                # only the policy weights from the saved checkpoint. This lets
+                # us load a ckpt that was trained with a different num_envs.
+                print(f"  [load model] Initializing from {latest_model_path}")
+                fresh_model = PPO(**ppo_kwargs)
+                old_model = PPO.load(
+                    latest_model_path,
+                    env=None,
+                    device=device,
+                    custom_objects={"learning_rate": args.learning_rate},
+                )
+                fresh_model.policy.load_state_dict(old_model.policy.state_dict())
+                del old_model
+                gc.collect()
+                model = fresh_model
+            else:
+                model = PPO(**ppo_kwargs)
             maybe_compile_policy(model, args.compile_policy)
         else:
             model.set_env(env)

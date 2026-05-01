@@ -1,4 +1,4 @@
-"""Wrapper that runs train_self_play_aut.py with W&B auto-sync of TensorBoard logs.
+"""Wrapper that runs train_self_play_a100.py with W&B auto-sync of TensorBoard logs.
 
 Does not modify the training script — just calls `wandb.init(sync_tensorboard=True)`
 before executing it via runpy.
@@ -13,7 +13,7 @@ from pathlib import Path
 import wandb
 
 REPO_ROOT = Path("/home/st6324034/orbit/claws-orbit")
-TRAIN_SCRIPT = REPO_ROOT / "python_version" / "train_self_play_aut.py"
+TRAIN_SCRIPT = REPO_ROOT / "python_version" / "train_self_play_a100.py"
 
 
 def main() -> None:
