@@ -1,0 +1,184 @@
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /home/st6324034/.netrc.
+wandb: Currently logged in as: orbit2026kaggle (orbit2026kaggle-japan-today) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.26.1
+wandb: Run data is saved locally in /home/st6324034/orbit/claws-orbit/wandb/run-20260501_133452-1iid1uw0
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run run_v2
+wandb: ⭐️ View project at https://wandb.ai/orbit2026kaggle-japan-today/orbit-wars-rl
+wandb: 🚀 View run at https://wandb.ai/orbit2026kaggle-japan-today/orbit-wars-rl/runs/1iid1uw0
+====================================================================
+  PyTorch device : CUDA
+  GPU            : NVIDIA A100 80GB PCIe MIG 7g.79gb
+  Envs           : 4096  (default num_players=2, overriden per phase)
+  Rollout device : CPU (Rayon inside Rust + opponent on CPU)
+  n_steps        : 500  (rollout = 2,048,000 transitions)
+  batch_size     : 8192
+  total_timesteps: 2,000,000
+  checkpoints/gen: 10
+  total gens     : 59  (start=0)
+====================================================================
+  Generation schedule:
+    gen   0  |  Phase 1a — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.01  kl=0.02  <--
+    gen   1  |  Phase 1a — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.01  kl=0.02
+    gen   2  |  Phase 1b — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, one_ship_neutral, random, multi_source_focus_starter, delayed_starter_20pct_step300, anti_neutral_rusher]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.009  kl=0.02
+    gen   3  |  Phase 1b — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, one_ship_neutral, random, multi_source_focus_starter, delayed_starter_20pct_step300, anti_neutral_rusher]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.009  kl=0.02
+    gen   4  |  Phase 1b — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, one_ship_neutral, random, multi_source_focus_starter, delayed_starter_20pct_step300, anti_neutral_rusher]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.009  kl=0.02
+    gen   5  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen   6  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen   7  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen   8  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen   9  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen  10  |  Phase 1c — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.008  kl=0.018
+    gen  11  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  12  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  13  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  14  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  15  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  16  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  17  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  18  |  Phase 1d — Noop               opp='pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener, delayed_starter_20pct_step300, anti_neutral_rusher, edge_raider, rand_starter, rand_starter_better, starter, starter_20, center_controller, high_prod_starter, trap_weak_source, pressure_balancer]'  mode=mixed_phase_pool  seat=random_0_1  p=4  ent=0.007  kl=0.01
+    gen  19  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  20  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  21  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  22  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  23  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  24  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  25  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  26  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  27  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  28  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  29  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  30  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  31  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  32  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  33  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  34  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  35  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  36  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  37  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  38  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  39  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  40  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  41  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  42  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  43  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  44  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  45  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  46  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  47  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  48  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  49  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  50  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  51  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  52  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  53  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  54  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  55  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  56  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  57  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+    gen  58  |  Phase 3 — Division 2          opp='self_pool[k=8]'        mode=self_pool         seat=fixed_0     p=2  ent=0.007  kl=0.01
+====================================================================
+
+====================================================================
+  GEN   0  |  Phase 1a — Noop
+  Opponent    : 'pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener]'
+  Opp Mode    : mixed_phase_pool
+  Learner Seat: random_0_1
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  [cuda mem] gen 0 before pool build: allocated=0.00 GiB  reserved=0.00 GiB
+  [phase-opponent-pool] materializing 13 unique members for generation 0
+    candidate: noop  sources=phase[0]
+    candidate: noop_terrible  sources=phase[1]
+    candidate: farthest_target  sources=phase[2]
+    candidate: anti_starter_defender  sources=phase[3]
+    candidate: one_more_planet_shuttle  sources=phase[4]
+    candidate: weakest_source  sources=phase[5]
+    candidate: edge_obsessed  sources=phase[6]
+    candidate: safe_reserve_starter  sources=phase[7]
+    candidate: center_obsessed  sources=phase[8]
+    candidate: greedy_neutral_starter  sources=phase[9]
+    candidate: strongest_enemy_suicide  sources=phase[10]
+    candidate: one_ship_enemy  sources=phase[11]
+    candidate: opener  sources=phase[12]
+  [self-pool] RL checkpoint opponents on cuda: 0
+  [phase-opponent-pool] members:
+    - noop                                          weight=0.077  from=phase[0]
+    - noop_terrible                                 weight=0.077  from=phase[1]
+    - farthest_target                               weight=0.077  from=phase[2]
+    - anti_starter_defender                         weight=0.077  from=phase[3]
+    - one_more_planet_shuttle                       weight=0.077  from=phase[4]
+    - weakest_source                                weight=0.077  from=phase[5]
+    - edge_obsessed                                 weight=0.077  from=phase[6]
+    - safe_reserve_starter                          weight=0.077  from=phase[7]
+    - center_obsessed                               weight=0.077  from=phase[8]
+    - greedy_neutral_starter                        weight=0.077  from=phase[9]
+    - strongest_enemy_suicide                       weight=0.077  from=phase[10]
+    - one_ship_enemy                                weight=0.077  from=phase[11]
+    - opener                                        weight=0.077  from=phase[12]
+  [cuda mem] gen 0 after pool build: allocated=0.00 GiB  reserved=0.00 GiB
+Using cuda device
+  Training for 2,000,000 steps  (TB tag: gen0_Phase_1a_-_Noop)
+Logging to /home/st6324034/orbit/claws-orbit/experiments/run_v2_2026-05-01/tb_logs/run_v2/gen0_Phase_1a_-_Noop_1
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 488      |
+|    ep_rew_mean     | -0.493   |
+|    success_rate    | 0.22     |
+| time/              |          |
+|    fps             | 1504     |
+|    iterations      | 1        |
+|    time_elapsed    | 1361     |
+|    total_timesteps | 2048000  |
+---------------------------------
+Early stopping at step 0 due to reaching max kl: 0.17
+ 100% ━━━━━━━━━━━━━━━━━━━ 2,048,000/2,000,000 [ 0:22:11 < 0:00:00 , 1,649 it/s ]
+  [cuda mem] gen 0 after learn: allocated=3.62 GiB  reserved=6.91 GiB
+  Saved gen 0 -> /home/st6324034/orbit/claws-orbit/experiments/run_v2_2026-05-01/checkpoints/run_v20.zip
+  [cuda mem] gen 0 after cleanup: allocated=3.62 GiB  reserved=4.57 GiB
+
+====================================================================
+  GEN   1  |  Phase 1a — Noop
+  Opponent    : 'pool[noop, noop_terrible, farthest_target, anti_starter_defender, one_more_planet_shuttle, weakest_source, edge_obsessed, safe_reserve_starter, center_obsessed, greedy_neutral_starter, strongest_enemy_suicide, one_ship_enemy, opener]'
+  Opp Mode    : mixed_phase_pool
+  Learner Seat: random_0_1
+  Num Players : 4
+  ent_coef    : 0.01
+  target_kl   : 0.02
+====================================================================
+  [cuda mem] gen 1 before pool build: allocated=3.62 GiB  reserved=4.57 GiB
+  [phase-opponent-pool] materializing 13 unique members for generation 1
+    candidate: noop  sources=phase[0]
+    candidate: noop_terrible  sources=phase[1]
+    candidate: farthest_target  sources=phase[2]
+    candidate: anti_starter_defender  sources=phase[3]
+    candidate: one_more_planet_shuttle  sources=phase[4]
+    candidate: weakest_source  sources=phase[5]
+    candidate: edge_obsessed  sources=phase[6]
+    candidate: safe_reserve_starter  sources=phase[7]
+    candidate: center_obsessed  sources=phase[8]
+    candidate: greedy_neutral_starter  sources=phase[9]
+    candidate: strongest_enemy_suicide  sources=phase[10]
+    candidate: one_ship_enemy  sources=phase[11]
+    candidate: opener  sources=phase[12]
+  [self-pool] RL checkpoint opponents on cuda: 0
+  [phase-opponent-pool] members:
+    - noop                                          weight=0.077  from=phase[0]
+    - noop_terrible                                 weight=0.077  from=phase[1]
+    - farthest_target                               weight=0.077  from=phase[2]
+    - anti_starter_defender                         weight=0.077  from=phase[3]
+    - one_more_planet_shuttle                       weight=0.077  from=phase[4]
+    - weakest_source                                weight=0.077  from=phase[5]
+    - edge_obsessed                                 weight=0.077  from=phase[6]
+    - safe_reserve_starter                          weight=0.077  from=phase[7]
+    - center_obsessed                               weight=0.077  from=phase[8]
+    - greedy_neutral_starter                        weight=0.077  from=phase[9]
+    - strongest_enemy_suicide                       weight=0.077  from=phase[10]
+    - one_ship_enemy                                weight=0.077  from=phase[11]
+    - opener                                        weight=0.077  from=phase[12]
+  [cuda mem] gen 1 after pool build: allocated=3.62 GiB  reserved=4.57 GiB
+  Training for 2,000,000 steps  (TB tag: gen1_Phase_1a_-_Noop)
+wandb: WARNING When using several event log directories, please call `wandb.tensorboard.patch(root_logdir="...")` before `wandb.init`
+Logging to /home/st6324034/orbit/claws-orbit/experiments/run_v2_2026-05-01/tb_logs/run_v2/gen1_Phase_1a_-_Noop_1

@@ -31,3 +31,14 @@ test_agents_v1\tournament_cache.json
 experiments/*/checkpoints/
 *.utf16.bak
 .python-version
+
+# wandb local run state
+wandb/
+
+# top-level workspace (per-run dirs go under experiments/)
+/checkpoints/
+/tb_logs/
+
+# transient logs
+training_smoke.log
+experiments/*/training.pid
