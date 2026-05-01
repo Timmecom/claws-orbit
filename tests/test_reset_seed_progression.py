@@ -21,9 +21,9 @@ def test_reset_seed_sequence_uses_lcg_after_first_episode() -> None:
         env.reset_learner(0)
         observed.append(int(env.debug_episode_seed(0)))
 
-    expected = [seed]
+    expected = [seed, seed]
     cur = seed
-    for _ in range(4):
+    for _ in range(3):
         cur = _lcg_step(cur)
         expected.append(cur)
 

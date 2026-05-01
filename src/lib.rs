@@ -7,7 +7,8 @@ use env::{
     SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray3, PyReadonlyArray4,
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3,
+    PyReadonlyArray4,
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -54,6 +55,121 @@ pub struct VectorizedOrbitWars {
     num_agents: usize,
     auto_reset: bool,
     next_seed: u64,
+    initial_episode_pending: bool,
+}
+
+impl VectorizedOrbitWars {
+    fn clear_initial_episode_pending(&mut self) {
+        self.initial_episode_pending = false;
+    }
+
+    fn maybe_reset_all(&mut self, py: Python<'_>) {
+        if self.initial_episode_pending {
+            self.initial_episode_pending = false;
+            return;
+        }
+        py.allow_threads(|| {
+            self.envs.par_iter_mut().for_each(|env| env.reset());
+        });
+    }
+
+    fn fill_current_all_obs(&self, py: Python<'_>, obs: &mut [f32]) {
+        let num_agents = self.num_agents;
+        py.allow_threads(|| {
+            self.envs
+                .par_iter()
+                .zip(obs.par_chunks_mut(num_agents * OBS_DIM))
+                .for_each(|(env, out)| {
+                    let caches = env.compute_step_caches();
+                    for p in 0..num_agents {
+                        let base = p * OBS_DIM;
+                        env.write_normalized_observation_with_caches(
+                            p as i32,
+                            &mut out[base..base + OBS_DIM],
+                            &caches,
+                        );
+                    }
+                });
+        });
+    }
+
+    fn fill_current_reset_view_fixed(
+        &self,
+        py: Python<'_>,
+        learner_idx: usize,
+        obs: &mut [f32],
+        opp_obs: &mut [f32],
+    ) {
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        py.allow_threads(|| {
+            self.envs
+                .par_iter()
+                .zip(obs.par_chunks_mut(OBS_DIM))
+                .zip(opp_obs.par_chunks_mut(num_opps * OBS_DIM))
+                .for_each(|((env, obs_out), opp_out)| {
+                    let caches = env.compute_step_caches();
+                    env.write_normalized_observation_with_caches(
+                        learner_idx as i32,
+                        obs_out,
+                        &caches,
+                    );
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let base = opi * OBS_DIM;
+                        env.write_normalized_observation_with_caches(
+                            p as i32,
+                            &mut opp_out[base..base + OBS_DIM],
+                            &caches,
+                        );
+                        opi += 1;
+                    }
+                });
+        });
+    }
+
+    fn fill_current_reset_view_seated(
+        &self,
+        py: Python<'_>,
+        learner_slice: &[i64],
+        obs: &mut [f32],
+        opp_obs: &mut [f32],
+    ) {
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        py.allow_threads(|| {
+            self.envs
+                .par_iter()
+                .enumerate()
+                .zip(obs.par_chunks_mut(OBS_DIM))
+                .zip(opp_obs.par_chunks_mut(num_opps * OBS_DIM))
+                .for_each(|(((env_idx, env), obs_out), opp_out)| {
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let caches = env.compute_step_caches();
+                    env.write_normalized_observation_with_caches(
+                        learner_idx as i32,
+                        obs_out,
+                        &caches,
+                    );
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let base = opi * OBS_DIM;
+                        env.write_normalized_observation_with_caches(
+                            p as i32,
+                            &mut opp_out[base..base + OBS_DIM],
+                            &caches,
+                        );
+                        opi += 1;
+                    }
+                });
+        });
+    }
 }
 
 #[pymethods]
@@ -87,6 +203,7 @@ impl VectorizedOrbitWars {
             num_agents,
             auto_reset,
             next_seed: seed.wrapping_add(num_envs as u64),
+            initial_episode_pending: true,
         })
     }
 
@@ -149,26 +266,9 @@ impl VectorizedOrbitWars {
     pub fn reset<'py>(&mut self, py: Python<'py>) -> PyResult<&'py PyArray3<f32>> {
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
-        py.allow_threads(|| {
-            self.envs.par_iter_mut().for_each(|env| env.reset());
-        });
+        self.maybe_reset_all(py);
         let mut obs = vec![0.0f32; num_envs * num_agents * OBS_DIM];
-        py.allow_threads(|| {
-            self.envs
-                .par_iter()
-                .zip(obs.par_chunks_mut(num_agents * OBS_DIM))
-                .for_each(|(env, out)| {
-                    let caches = env.compute_step_caches();
-                    for p in 0..num_agents {
-                        let base = p * OBS_DIM;
-                        env.write_normalized_observation_with_caches(
-                            p as i32,
-                            &mut out[base..base + OBS_DIM],
-                            &caches,
-                        );
-                    }
-                });
-        });
+        self.fill_current_all_obs(py, &mut obs);
         Ok(obs
             .into_pyarray(py)
             .reshape([num_envs, num_agents, OBS_DIM])
@@ -184,6 +284,7 @@ impl VectorizedOrbitWars {
         py: Python<'py>,
         actions: PyReadonlyArray3<f64>,
     ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
         // Accept (num_envs, num_agents, MAX_ACTIONS*3) as a flat inner dim.
         let shape = actions.shape();
         if shape.len() != 3 {
@@ -330,7 +431,13 @@ impl VectorizedOrbitWars {
                 }
             }
         });
-        self.reset(py)
+        self.clear_initial_episode_pending();
+        let mut obs = vec![0.0f32; self.num_envs * self.num_agents * OBS_DIM];
+        self.fill_current_all_obs(py, &mut obs);
+        Ok(obs
+            .into_pyarray(py)
+            .reshape([self.num_envs, self.num_agents, OBS_DIM])
+            .unwrap())
     }
 
     // ----- Debug / test helpers -----
@@ -353,6 +460,29 @@ impl VectorizedOrbitWars {
                     p.init_x.into_py(py),
                     p.init_y.into_py(py),
                     p.is_comet.into_py(py),
+                ],
+            );
+            list.append(tup)?;
+        }
+        Ok(list.into())
+    }
+
+    /// Returns the frozen Kaggle-style initial planet snapshot:
+    /// (id, owner, x, y, radius, ships, production).
+    pub fn debug_get_initial_planets(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        let list = PyList::empty(py);
+        for p in &env.initial_planets {
+            let tup = PyTuple::new(
+                py,
+                &[
+                    p.0.into_py(py),
+                    p.1.into_py(py),
+                    p.2.into_py(py),
+                    p.3.into_py(py),
+                    p.4.into_py(py),
+                    p.5.into_py(py),
+                    p.6.into_py(py),
                 ],
             );
             list.append(tup)?;
@@ -442,6 +572,55 @@ impl VectorizedOrbitWars {
         Ok(obs.into_pyarray(py).to_owned())
     }
 
+    /// Compile one dense NN action row `(MAX_PLANETS, 3)` to Kaggle-format moves.
+    pub fn debug_compile_nn_action_row(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+        nn_row: PyReadonlyArray2<f32>,
+    ) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let shape = nn_row.shape();
+        if shape.len() != 2 || shape[0] != MAX_PLANETS || shape[1] != 3 {
+            return Err(PyValueError::new_err(format!(
+                "nn_row must be ({}, 3) float32, got {:?}",
+                MAX_PLANETS, shape
+            )));
+        }
+        let nn_row = match nn_row.as_slice() {
+            Ok(s) => s,
+            Err(_) => {
+                return Err(PyValueError::new_err(
+                    "nn_row must be a C-contiguous float32 array",
+                ));
+            }
+        };
+
+        let caches = env.compute_step_caches();
+        let mut out_buf = [0.0f64; ACTION_DIM];
+        env.compile_nn_action_row_with_caches(player_id as i32, nn_row, &mut out_buf, &caches);
+
+        let moves = PyList::empty(py);
+        for chunk in out_buf.chunks_exact(3) {
+            if chunk[0] < 0.0 || chunk[2] <= 0.0 {
+                continue;
+            }
+            moves.append(PyTuple::new(
+                py,
+                &[
+                    (chunk[0] as usize).into_py(py),
+                    chunk[1].into_py(py),
+                    (chunk[2] as i64).into_py(py),
+                ],
+            ))?;
+        }
+        Ok(moves.into())
+    }
+
     /// Replace the full state of a single env. Each planet tuple:
     /// (id, owner, x, y, radius, ships, production, init_x, init_y, is_comet).
     /// Each fleet tuple: (id, owner, x, y, angle, from_planet_id, ships).
@@ -496,6 +675,11 @@ impl VectorizedOrbitWars {
                 path_index: idx,
             })
             .collect();
+        env.initial_planets = env
+            .planets
+            .iter()
+            .map(|p| (p.id, p.owner, p.x, p.y, p.radius, p.ships, p.production))
+            .collect();
         env.angular_velocity = angular_velocity;
         env.step_count = step_count;
         env.next_fleet_id = next_fleet_id;
@@ -509,6 +693,7 @@ impl VectorizedOrbitWars {
         for r in env.rewards.iter_mut() {
             *r = 0.0;
         }
+        self.clear_initial_episode_pending();
         Ok(())
     }
 
@@ -540,40 +725,11 @@ impl VectorizedOrbitWars {
         let num_agents = self.num_agents;
         let num_opps = num_agents - 1;
 
-        py.allow_threads(|| {
-            self.envs.par_iter_mut().for_each(|env| env.reset());
-        });
+        self.maybe_reset_all(py);
 
         let mut obs = vec![0.0f32; num_envs * OBS_DIM];
         let mut opp_obs = vec![0.0f32; num_envs * num_opps * OBS_DIM];
-
-        py.allow_threads(|| {
-            self.envs
-                .par_iter()
-                .zip(obs.par_chunks_mut(OBS_DIM))
-                .zip(opp_obs.par_chunks_mut(num_opps * OBS_DIM))
-                .for_each(|((env, obs_out), opp_out)| {
-                    let caches = env.compute_step_caches();
-                    env.write_normalized_observation_with_caches(
-                        learner_idx as i32,
-                        obs_out,
-                        &caches,
-                    );
-                    let mut opi = 0usize;
-                    for p in 0..num_agents {
-                        if p == learner_idx {
-                            continue;
-                        }
-                        let base = opi * OBS_DIM;
-                        env.write_normalized_observation_with_caches(
-                            p as i32,
-                            &mut opp_out[base..base + OBS_DIM],
-                            &caches,
-                        );
-                        opi += 1;
-                    }
-                });
-        });
+        self.fill_current_reset_view_fixed(py, learner_idx, &mut obs, &mut opp_obs);
 
         let obs_arr = obs.into_pyarray(py).reshape([num_envs, OBS_DIM]).unwrap();
         let opp_arr = opp_obs
@@ -621,42 +777,11 @@ impl VectorizedOrbitWars {
         let num_agents = self.num_agents;
         let num_opps = num_agents - 1;
 
-        py.allow_threads(|| {
-            self.envs.par_iter_mut().for_each(|env| env.reset());
-        });
+        self.maybe_reset_all(py);
 
         let mut obs = vec![0.0f32; num_envs * OBS_DIM];
         let mut opp_obs = vec![0.0f32; num_envs * num_opps * OBS_DIM];
-
-        py.allow_threads(|| {
-            self.envs
-                .par_iter()
-                .enumerate()
-                .zip(obs.par_chunks_mut(OBS_DIM))
-                .zip(opp_obs.par_chunks_mut(num_opps * OBS_DIM))
-                .for_each(|(((env_idx, env), obs_out), opp_out)| {
-                    let learner_idx = learner_slice[env_idx] as usize;
-                    let caches = env.compute_step_caches();
-                    env.write_normalized_observation_with_caches(
-                        learner_idx as i32,
-                        obs_out,
-                        &caches,
-                    );
-                    let mut opi = 0usize;
-                    for p in 0..num_agents {
-                        if p == learner_idx {
-                            continue;
-                        }
-                        let base = opi * OBS_DIM;
-                        env.write_normalized_observation_with_caches(
-                            p as i32,
-                            &mut opp_out[base..base + OBS_DIM],
-                            &caches,
-                        );
-                        opi += 1;
-                    }
-                });
-        });
+        self.fill_current_reset_view_seated(py, learner_slice, &mut obs, &mut opp_obs);
 
         let obs_arr = obs.into_pyarray(py).reshape([num_envs, OBS_DIM]).unwrap();
         let opp_arr = opp_obs
@@ -686,6 +811,7 @@ impl VectorizedOrbitWars {
         nn_actions: PyReadonlyArray4<f32>,
         learner_idx: usize,
     ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
@@ -946,6 +1072,7 @@ impl VectorizedOrbitWars {
         learner_idx: usize,
         include_opp_obs: bool,
     ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
@@ -1230,6 +1357,7 @@ impl VectorizedOrbitWars {
         reset_learner_indices: PyReadonlyArray1<i64>,
         include_opp_obs: bool,
     ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
         let learner_slice = match learner_indices.as_slice() {
             Ok(s) => s,
             Err(_) => {

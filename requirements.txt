@@ -98,7 +98,7 @@ jupyter_client==8.8.0
 jupyter_core==5.9.1
 jupyterlab_widgets==3.0.16
 kaggle==2.0.1
-kaggle-environments @ git+https://github.com/Kaggle/kaggle-environments.git@cbc2e7ee4ccd7a34f72aa2a02c9f78f437e0b255
+kaggle-environments @ git+https://github.com/Kaggle/kaggle-environments.git@5426a88d71929214fd0e615b344a220ccf210c44
 kagglesdk==0.1.18
 kiwisolver==1.4.9
 lazy_loader==0.4

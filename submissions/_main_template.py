@@ -120,6 +120,7 @@ _torch = None
 _load_attempted = False
 _runtime_error_logged = False
 _obs_buf = np.zeros(OBS_DIM, dtype=np.float32)
+_episode_num_agents = None
 
 
 def _load_model():
@@ -218,18 +219,38 @@ def _point_segment_dist_sq(px, py, ax, ay, bx, by):
 
 
 def _infer_num_agents(obs):
-    """Infer player count from initial_planets owners. Defaults to 4."""
+    """Infer player count from live state and cache it for the episode."""
+    global _episode_num_agents
     if isinstance(obs, dict):
-        ip = obs.get("initial_planets", []) or []
+        planets = obs.get("planets", []) or []
+        fleets = obs.get("fleets", []) or []
+        player = int(obs.get("player", 0) or 0)
+        step = int(obs.get("step", obs.get("step_count", 0)) or 0)
     else:
-        ip = getattr(obs, "initial_planets", []) or []
+        planets = getattr(obs, "planets", []) or []
+        fleets = getattr(obs, "fleets", []) or []
+        player = int(getattr(obs, "player", 0) or 0)
+        step = int(getattr(obs, "step", getattr(obs, "step_count", 0)) or 0)
+    if step == 0:
+        _episode_num_agents = None
+    if _episode_num_agents in (2, 4):
+        return int(_episode_num_agents)
+
     seen = set()
-    for p in ip:
-        if p[1] >= 0:
+    for p in planets:
+        if int(p[1]) >= 0:
             seen.add(int(p[1]))
-    if not seen:
-        return 4
-    return max(seen) + 1
+    for f in fleets:
+        if int(f[1]) >= 0:
+            seen.add(int(f[1]))
+    if player >= 2:
+        _episode_num_agents = 4
+    elif seen:
+        inferred = max(seen) + 1
+        _episode_num_agents = 4 if inferred >= 3 else 2
+    else:
+        _episode_num_agents = 2
+    return int(_episode_num_agents)
 
 
 def _seat_relative_owners(num_agents, player_id):

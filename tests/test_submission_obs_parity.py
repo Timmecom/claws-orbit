@@ -84,7 +84,7 @@ def _package_obs(env: orbit_wars_rs.VectorizedOrbitWars, seat: int) -> tuple[np.
     module, tmpdir = _load_rendered_main()
     try:
         obs = _build_kaggle_obs(env, 0, seat)
-        num_agents = max((int(p[1]) for p in obs["initial_planets"] if int(p[1]) >= 0), default=-1) + 1
+        num_agents = module._infer_num_agents(obs)
         flat, mine, enemy = module._build_obs(obs, seat, num_agents)
         return np.asarray(flat, dtype=np.float32).copy(), list(mine), list(enemy)
     finally:

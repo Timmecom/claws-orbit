@@ -3,15 +3,38 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 
-def infer_num_agents_from_initial_planets(initial_planets: Sequence[Sequence[float]]) -> int:
+def infer_num_agents_from_live_state(
+    planets: Sequence[Sequence[float]],
+    fleets: Sequence[Sequence[float]] = (),
+    player_id: int | None = None,
+    prior_num_agents: int | None = None,
+) -> int:
     seen: set[int] = set()
-    for planet in initial_planets:
+    for planet in planets:
         owner = int(planet[1])
         if owner >= 0:
             seen.add(owner)
-    if not seen:
+    for fleet in fleets:
+        owner = int(fleet[1])
+        if owner >= 0:
+            seen.add(owner)
+
+    if seen:
+        inferred = max(seen) + 1
+        if inferred >= 3:
+            return 4
+        if inferred == 2:
+            return 2
+
+    if player_id is not None and int(player_id) >= 2:
         return 4
-    return max(seen) + 1
+    if prior_num_agents in (2, 4):
+        return int(prior_num_agents)
+    return 2
+
+
+def infer_num_agents_from_initial_planets(initial_planets: Sequence[Sequence[float]]) -> int:
+    return infer_num_agents_from_live_state(initial_planets, (), None, 2)
 
 
 def seat_relative_owners(num_agents: int, player_id: int) -> tuple[int, int, int]:
