@@ -46,6 +46,18 @@ python test_agents_v2\run_match.py a.tar.gz b.tar.gz --players 4 --fill self --n
 - Updates `test_agents_v2\replay_data.js`
 - Opens the standalone `test_agents_v2\viewer.html` copy of the v1 viewer UI; keep manual viewer changes in sync with `test_agents_v1\viewer.html`
 
+`human_play.py`
+
+- Runs a 2-player local human-in-the-loop match against a chosen bot
+- Starts a web UI bound to `127.0.0.1` for selecting planet launches one turn at a time
+- Saves a normal replay JSON at game end, so the match can be reviewed in the standard viewer
+
+Example:
+
+```powershell
+.venv\Scripts\python -m test_agents_v2.human_play --opponent starter --seat A --policy-mode deterministic --seed 0
+```
+
 `smoke_test.py`
 
 - Runs one match and prints a compact summary

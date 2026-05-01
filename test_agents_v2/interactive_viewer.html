@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbit Wars Human Player</title>
+  <style>
+    :root {
+      --bg: #08120f;
+      --panel: #10231d;
+      --panel-2: #17342b;
+      --panel-3: #11261f;
+      --ink: #e8fff5;
+      --muted: #9ab8ab;
+      --accent: #43e4b0;
+      --transfer: #55d6ff;
+      --enemy: #ff6b65;
+      --neutral: #c3b78f;
+      --line: rgba(232, 255, 245, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "Segoe UI", "Aptos", sans-serif;
+      background:
+        radial-gradient(circle at 30% 15%, rgba(67, 228, 176, 0.20), transparent 28rem),
+        radial-gradient(circle at 82% 68%, rgba(255, 107, 101, 0.13), transparent 24rem),
+        linear-gradient(135deg, #06100d 0%, #0d1c18 55%, #08120f 100%);
+    }
+    main {
+      display: grid;
+      grid-template-columns: 280px minmax(320px, 1fr) 360px;
+      gap: 20px;
+      padding: 20px;
+      max-width: 1480px;
+      margin: 0 auto;
+    }
+    .panel, .board-card {
+      border: 1px solid var(--line);
+      background: rgba(16, 35, 29, 0.82);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+      border-radius: 20px;
+      overflow: hidden;
+      backdrop-filter: blur(14px);
+    }
+    .panel-head, .board-head, .right-panel > header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .left-panel, .right-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .left-panel {
+      max-height: calc(100vh - 40px);
+      overflow: auto;
+    }
+    .right-panel {
+      padding-bottom: 16px;
+    }
+    section {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    section:last-child { border-bottom: 0; }
+    h1, h2, h3 { margin: 0; letter-spacing: 0; }
+    h1 { font-size: clamp(22px, 3vw, 34px); }
+    h2 { font-size: 18px; }
+    h3 { font-size: 15px; }
+    .status, .small {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 9px;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin: 8px 0;
+    }
+    .wrap {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+    }
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    button {
+      border: 0;
+      border-radius: 999px;
+      color: #03130e;
+      background: var(--accent);
+      padding: 10px 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button.secondary {
+      color: var(--ink);
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+    }
+    button.transfer {
+      background: var(--transfer);
+      color: #031019;
+    }
+    button.danger { background: var(--enemy); }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .segmented button {
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 12px;
+      border: 1px solid transparent;
+    }
+    .segmented button.active {
+      background: rgba(67, 228, 176, 0.18);
+      color: var(--ink);
+      border-color: rgba(67, 228, 176, 0.35);
+    }
+    .segmented button.transfer.active {
+      background: rgba(85, 214, 255, 0.18);
+      border-color: rgba(85, 214, 255, 0.35);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      cursor: crosshair;
+      background: radial-gradient(circle at center, rgba(255, 190, 80, 0.08), transparent 14rem), #07100e;
+    }
+    .bucket-item, .score, .player-card {
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      margin-top: 8px;
+    }
+    .score {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px;
+    }
+    .player-card { padding: 12px; }
+    .player-summary {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+      cursor: pointer;
+    }
+    .player-summary strong {
+      display: block;
+      font-size: 14px;
+    }
+    .player-detail {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+    .detail-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      cursor: pointer;
+    }
+    .detail-row:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 11px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .tag.attack { border-color: rgba(67, 228, 176, 0.35); color: var(--accent); }
+    .tag.transfer { border-color: rgba(85, 214, 255, 0.35); color: var(--transfer); }
+    .banner {
+      display: none;
+      margin: 14px 18px 0;
+      padding: 12px;
+      border-radius: 16px;
+      background: rgba(67, 228, 176, 0.15);
+      border: 1px solid rgba(67, 228, 176, 0.35);
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 10;
+      padding: 20px;
+    }
+    .overlay[hidden] { display: none; }
+    .overlay-card {
+      width: min(420px, 100%);
+      border-radius: 20px;
+      border: 1px solid var(--line);
+      background: rgba(16, 35, 29, 0.95);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+      padding: 22px;
+    }
+    a { color: var(--accent); }
+    @media (max-width: 1200px) {
+      main { grid-template-columns: 1fr; }
+      .left-panel { max-height: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <aside class="panel left-panel">
+    <div class="panel-head">
+      <div>
+        <h2>Player Stats</h2>
+        <div class="status">Planets, fleets, and clickable detail.</div>
+      </div>
+      <span class="pill" id="statsStep">Step 0</span>
+    </div>
+    <section>
+      <div id="playerStats"></div>
+    </section>
+  </aside>
+
+  <div class="board-card">
+    <div class="board-head">
+      <div>
+        <h1>Orbit Wars: Human Seat</h1>
+        <div class="status" id="hint">Loading match...</div>
+      </div>
+      <div class="stack" style="align-items:flex-end;">
+        <span class="pill" id="step">Step 0</span>
+        <div class="segmented">
+          <button class="secondary" id="toggleEnemyIntel">Show enemy intel</button>
+          <button class="secondary" id="toggleFleetSizes">Show fleet sizes</button>
+        </div>
+      </div>
+    </div>
+    <canvas id="board" width="900" height="900"></canvas>
+  </div>
+
+  <aside class="panel right-panel">
+    <header>
+      <h2 id="role">You</h2>
+      <span class="pill" id="state">init</span>
+    </header>
+    <div class="banner" id="done"></div>
+    <section>
+      <h3>Launch Builder</h3>
+      <div class="row wrap">
+        <div class="segmented">
+          <button id="modeAttack" class="active">Attack</button>
+          <button id="modeTransfer" class="transfer">Transfer</button>
+        </div>
+      </div>
+      <div class="row"><span class="small">Source</span><strong id="sourceLabel">none</strong></div>
+      <div class="row"><span class="small">Target</span><strong id="targetLabel">none</strong></div>
+      <div class="row"><span class="small">Ships</span><strong id="shipLabel">1</strong></div>
+      <input id="ships" type="range" min="1" max="1" value="1" disabled>
+      <div class="row"><span class="small" id="eta">Pick a source planet.</span></div>
+      <div class="row">
+        <button id="add" disabled>Add to Bucket</button>
+        <button class="secondary" id="clearSelection">Clear</button>
+      </div>
+    </section>
+    <section>
+      <h3>Turn Bucket</h3>
+      <div id="bucket"></div>
+      <div class="row">
+        <button id="send" disabled>Send Action (0)</button>
+        <button class="secondary" id="clearBucket">Clear Bucket</button>
+      </div>
+      <button class="danger" id="noop" disabled>Do Nothing</button>
+    </section>
+    <section>
+      <h3>Scoreboard</h3>
+      <div id="scores"></div>
+    </section>
+    <section>
+      <h3>Last Fleet Sightings</h3>
+      <div class="small" id="recap">No fleets observed yet.</div>
+    </section>
+  </aside>
+</main>
+
+<div class="overlay" id="endOverlay" hidden>
+  <div class="overlay-card">
+    <h2>Game over</h2>
+    <p id="endSummary" class="small" style="margin: 12px 0 18px;"></p>
+    <div class="row">
+      <button id="watchReplay">Watch Replay</button>
+      <button class="secondary" id="closeOverlay">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const BOARD_SIZE = 100;
+const STORAGE_PREFIX = "orbit-human-viewer:";
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+let state = null;
+let selectedSource = null;
+let selectedTarget = null;
+let preview = null;
+let bucket = [];
+let lastFleetIds = new Set();
+let lastFleetRecap = "No fleets observed yet.";
+let lastFleetRecapStep = null;
+let isSubmitting = false;
+let previewTimer = null;
+let previewRequestId = 0;
+let actionMode = "attack";
+let showEnemyIntel = false;
+let showFleetSizes = loadBool("showFleetSizes", true);
+let expandedPlayers = new Set(loadJSON("expandedPlayers", [0]));
+let inboundPredictions = [];
+let inboundCacheStep = null;
+let inboundRequestInFlight = false;
+let endOverlayShown = false;
+
+const $ = id => document.getElementById(id);
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(STORAGE_PREFIX + key);
+    return raw == null ? fallback : JSON.parse(raw);
+  } catch (err) {
+    return fallback;
+  }
+}
+function saveJSON(key, value) {
+  try {
+    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+  } catch (err) {}
+}
+function loadBool(key, fallback) {
+  const value = loadJSON(key, fallback);
+  return typeof value === "boolean" ? value : fallback;
+}
+function saveBool(key, value) {
+  saveJSON(key, !!value);
+}
+function scale() { return canvas.width / BOARD_SIZE; }
+function toCanvas(p) { const s = scale(); return [p[0] * s, p[1] * s]; }
+function toGame(evt) {
+  const rect = canvas.getBoundingClientRect();
+  return [(evt.clientX - rect.left) / rect.width * BOARD_SIZE, (evt.clientY - rect.top) / rect.height * BOARD_SIZE];
+}
+function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+function planetAt(x, y) {
+  if (!state?.frame) return null;
+  const planets = [...state.frame.planets].sort((a, b) => b.radius - a.radius);
+  return planets.find(p => dist([x, y], [p.x, p.y]) <= p.radius + 1.4) || null;
+}
+function ownerColor(owner) {
+  if (owner === state?.your_seat) return "#43e4b0";
+  if (owner < 0) return "#c3b78f";
+  return "#ff6b65";
+}
+function previewColor(mode) {
+  return mode === "transfer" ? "#55d6ff" : "#43e4b0";
+}
+function isOrbiting(planet) {
+  return Math.hypot(planet.x - 50, planet.y - 50) + planet.radius < 50;
+}
+function remainingShips(planet) {
+  if (!planet) return 0;
+  const pledged = bucket
+    .filter(item => item.source_id === planet.id)
+    .reduce((sum, item) => sum + item.ships, 0);
+  return Math.max(0, Math.floor(planet.ships) - pledged);
+}
+function syncSelectedPlanets() {
+  if (!state?.frame) return;
+  const byId = new Map((state.frame.planets || []).map(planet => [planet.id, planet]));
+  if (selectedSource) selectedSource = byId.get(selectedSource.id) || null;
+  if (selectedTarget) selectedTarget = byId.get(selectedTarget.id) || null;
+}
+function refreshShipSlider() {
+  const slider = $("ships");
+  if (!selectedSource) {
+    slider.disabled = true;
+    slider.max = 1;
+    slider.value = 1;
+    $("shipLabel").textContent = slider.value;
+    return 0;
+  }
+  const remaining = remainingShips(selectedSource);
+  slider.max = Math.max(1, remaining);
+  slider.value = String(Math.min(Math.max(1, Number(slider.value) || 1), Math.max(1, remaining)));
+  slider.disabled = remaining <= 0 || !state || state.status !== "awaiting" || isSubmitting;
+  $("shipLabel").textContent = slider.value;
+  return remaining;
+}
+function setHintForMode() {
+  if (!selectedSource) {
+    $("eta").textContent = "Pick a source planet.";
+    return;
+  }
+  const remaining = remainingShips(selectedSource);
+  if (remaining <= 0) {
+    $("eta").textContent = "All ships from this planet are already committed.";
+    return;
+  }
+  $("eta").textContent = actionMode === "transfer"
+    ? "Transfer mode is enabled — pick an owned target."
+    : "Now click a neutral or opponent planet.";
+}
+function setSource(planet) {
+  previewRequestId += 1;
+  clearTimeout(previewTimer);
+  selectedSource = planet;
+  selectedTarget = null;
+  preview = null;
+  refreshShipSlider();
+  setHintForMode();
+  updateSelectionLabels();
+}
+function clearSelection(resetMode = false) {
+  previewRequestId += 1;
+  clearTimeout(previewTimer);
+  selectedSource = null;
+  selectedTarget = null;
+  preview = null;
+  $("ships").disabled = true;
+  $("ships").max = 1;
+  $("ships").value = 1;
+  $("shipLabel").textContent = $("ships").value;
+  if (resetMode) setActionMode("attack");
+  else $("eta").textContent = "Pick a source planet.";
+  updateSelectionLabels();
+}
+function setActionMode(mode) {
+  actionMode = mode;
+  $("modeAttack").classList.toggle("active", mode === "attack");
+  $("modeTransfer").classList.toggle("active", mode === "transfer");
+  if (selectedSource && selectedTarget) {
+    if (mode === "transfer" && selectedTarget.owner !== state?.your_seat) {
+      selectedTarget = null;
+      preview = null;
+    }
+    if (mode === "attack" && selectedTarget.owner === state?.your_seat) {
+      selectedTarget = null;
+      preview = null;
+    }
+  }
+  setHintForMode();
+  updateSelectionLabels();
+}
+function formatBlocked(previewBody) {
+  if (!previewBody) return "No prediction.";
+  if (previewBody.blocked_by === "sun") return "Blocked by sun (launch wasted)";
+  if (previewBody.blocked_by === "self") return "Select a different target planet.";
+  if (previewBody.blocked_by == null) return "No impact predicted.";
+  return `Blocked by ${previewBody.blocked_by}`;
+}
+function updateSelectionLabels() {
+  const remaining = refreshShipSlider();
+  $("sourceLabel").textContent = selectedSource ? `P${selectedSource.id} (${remaining}/${Math.floor(selectedSource.ships)} ready)` : "none";
+  $("targetLabel").textContent = selectedTarget ? `P${selectedTarget.id}` : "none";
+  $("add").disabled = !preview || !state || state.status !== "awaiting" || isSubmitting || remaining <= 0;
+}
+function drawPath(path, color, dash) {
+  if (!path || path.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash(dash);
+  ctx.beginPath();
+  path.forEach((pt, i) => {
+    const [x, y] = toCanvas(pt);
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  ctx.restore();
+}
+function drawCrosshair(point, color, blocked) {
+  const [ix, iy] = toCanvas(point);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  if (blocked) {
+    ctx.moveTo(ix - 6, iy - 6);
+    ctx.lineTo(ix + 6, iy + 6);
+    ctx.moveTo(ix + 6, iy - 6);
+    ctx.lineTo(ix - 6, iy + 6);
+  } else {
+    ctx.arc(ix, iy, 6, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+function drawTextLabel(text, point, color, offsetY = -8) {
+  const [x, y] = toCanvas(point);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = '12px "JetBrains Mono", monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(text, x, y + offsetY);
+  ctx.restore();
+}
+function drawEnemyIntel() {
+  if (!showEnemyIntel || !inboundPredictions.length) return;
+  for (const prediction of inboundPredictions) {
+    const color = "rgba(255,107,101,0.55)";
+    drawPath(prediction.path, color, [6, 5]);
+    drawCrosshair(prediction.impact, color, !prediction.will_hit);
+    const mid = prediction.path[Math.floor(prediction.path.length / 2)] || prediction.impact;
+    drawTextLabel(`ETA ${prediction.eta_steps} · ${Math.round(prediction.ships)}`, mid, "#ffb6b2");
+  }
+}
+function draw() {
+  const s = scale();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.strokeStyle = "rgba(232,255,245,.06)";
+  for (let i = 0; i <= 100; i += 10) {
+    ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(canvas.width, i * s); ctx.stroke();
+  }
+  const [sunX, sunY] = toCanvas([50, 50]);
+  const g = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 14 * s);
+  g.addColorStop(0, "#ffe49b");
+  g.addColorStop(0.6, "#ff9d38");
+  g.addColorStop(1, "rgba(255,157,56,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(sunX, sunY, 14 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ffbd57";
+  ctx.beginPath(); ctx.arc(sunX, sunY, 10 * s, 0, Math.PI * 2); ctx.fill();
+
+  if (preview) drawPath(preview.path, previewColor(actionMode), [7, 6]);
+  for (const item of bucket) drawPath(item.path, previewColor(item.mode), []);
+  drawEnemyIntel();
+
+  for (const fleet of state?.frame?.fleets || []) {
+    const [x, y] = toCanvas([fleet.x, fleet.y]);
+    ctx.fillStyle = ownerColor(fleet.owner);
+    ctx.beginPath(); ctx.arc(x, y, 2.2 * s, 0, Math.PI * 2); ctx.fill();
+    if (showFleetSizes) {
+      ctx.fillStyle = "#e8fff5";
+      ctx.font = `${Math.max(10, 1.4 * s)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(Math.floor(fleet.ships), x, y - 2.6 * s);
+    }
+  }
+  for (const p of state?.frame?.planets || []) {
+    const [x, y] = toCanvas([p.x, p.y]);
+    ctx.fillStyle = ownerColor(p.owner);
+    ctx.globalAlpha = 0.86;
+    ctx.beginPath(); ctx.arc(x, y, p.radius * s, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "rgba(255,255,255,.55)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#06100d";
+    ctx.font = `${Math.max(10, p.radius * s * 0.8)}px Segoe UI`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(Math.floor(p.ships), x, y);
+    if (selectedSource?.id === p.id) {
+      ctx.strokeStyle = actionMode === "transfer" ? "#55d6ff" : "#e8fff5";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, (p.radius + 1.8 + Math.sin(Date.now() / 180)) * s, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  if (preview) {
+    drawCrosshair(preview.impact, previewColor(actionMode), !preview.will_hit);
+  }
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+function buildPlayerSummaries() {
+  if (!state?.frame) return [];
+  const byPlayer = new Map();
+  for (const score of state.frame.scores || []) {
+    byPlayer.set(score.player, {
+      player: score.player,
+      role: score.role,
+      label: score.label,
+      planets: [],
+      fleets: [],
+      ships: 0,
+      production: 0,
+      alive: score.alive,
+    });
+  }
+  for (const planet of state.frame.planets || []) {
+    if (planet.owner < 0) continue;
+    if (!byPlayer.has(planet.owner)) {
+      byPlayer.set(planet.owner, {
+        player: planet.owner, role: String(planet.owner), label: `Player ${planet.owner}`,
+        planets: [], fleets: [], ships: 0, production: 0, alive: true,
+      });
+    }
+    const entry = byPlayer.get(planet.owner);
+    entry.planets.push(planet);
+    entry.ships += Number(planet.ships);
+    entry.production += Number(planet.production);
+  }
+  for (const fleet of state.frame.fleets || []) {
+    if (fleet.owner < 0) continue;
+    if (!byPlayer.has(fleet.owner)) {
+      byPlayer.set(fleet.owner, {
+        player: fleet.owner, role: String(fleet.owner), label: `Player ${fleet.owner}`,
+        planets: [], fleets: [], ships: 0, production: 0, alive: true,
+      });
+    }
+    const entry = byPlayer.get(fleet.owner);
+    entry.fleets.push(fleet);
+    entry.ships += Number(fleet.ships);
+  }
+  return [...byPlayer.values()].sort((a, b) => a.player - b.player);
+}
+function simulatePlanetClick(planetId) {
+  if (!state?.frame) return;
+  const planet = (state.frame.planets || []).find(item => item.id === planetId);
+  if (!planet) return;
+  handlePlanetSelection(planet);
+}
+function renderPlayerStats() {
+  const players = buildPlayerSummaries();
+  $("playerStats").innerHTML = players.map(entry => {
+    const expanded = expandedPlayers.has(entry.player);
+    const sortedPlanets = [...entry.planets].sort((a, b) => b.ships - a.ships);
+    const sortedFleets = [...entry.fleets].sort((a, b) => a.from_planet_id - b.from_planet_id || b.ships - a.ships);
+    return `
+      <div class="player-card">
+        <div class="player-summary" onclick="togglePlayerDetail(${entry.player})">
+          <div>
+            <strong>${entry.role} - ${entry.label}</strong>
+            <div class="small">${entry.planets.length} planets · ${Math.round(entry.ships)} ships · prod ${Math.round(entry.production)}</div>
+          </div>
+          <span class="pill">${expanded ? "▾" : "▸"}</span>
+        </div>
+        ${expanded ? `
+          <div class="player-detail">
+            <div class="small">Planets</div>
+            <div class="detail-group">
+              ${sortedPlanets.length ? sortedPlanets.map(planet => `
+                <div class="detail-row" onclick="simulatePlanetClick(${planet.id})">
+                  <span>P${planet.id} · ${Math.floor(planet.ships)} ships · prod ${Math.floor(planet.production)}</span>
+                  <span class="small">${isOrbiting(planet) ? "orbiting" : "static"}</span>
+                </div>
+              `).join("") : `<div class="small">No planets.</div>`}
+            </div>
+            <div class="small" style="margin-top:10px;">Fleets</div>
+            <div class="detail-group">
+              ${sortedFleets.length ? sortedFleets.map(fleet => `
+                <div class="detail-row">
+                  <span>Fleet ${fleet.id} · ${Math.floor(fleet.ships)} ships from P${fleet.from_planet_id}</span>
+                  <span class="small">ETA unknown</span>
+                </div>
+              `).join("") : `<div class="small">No fleets in flight.</div>`}
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+}
+window.togglePlayerDetail = playerId => {
+  if (expandedPlayers.has(playerId)) expandedPlayers.delete(playerId);
+  else expandedPlayers.add(playerId);
+  saveJSON("expandedPlayers", [...expandedPlayers]);
+  renderPlayerStats();
+};
+window.simulatePlanetClick = simulatePlanetClick;
+async function requestPreview() {
+  if (!selectedSource || !selectedTarget) return;
+  const remaining = refreshShipSlider();
+  if (remaining <= 0) {
+    preview = null;
+    $("eta").textContent = "All ships from this planet are already committed.";
+    updateSelectionLabels();
+    return;
+  }
+  const ships = Number($("ships").value);
+  $("shipLabel").textContent = ships;
+  preview = null;
+  updateSelectionLabels();
+  const requestId = ++previewRequestId;
+  try {
+    const res = await fetch("/predict", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({source_id: selectedSource.id, target_id: selectedTarget.id, ships}),
+    });
+    const body = await res.json();
+    if (requestId !== previewRequestId) return;
+    if (!res.ok || body.error) {
+      $("eta").textContent = body.error || `Predict failed: ${res.status}`;
+    } else {
+      preview = body;
+      $("eta").textContent = preview.will_hit
+        ? `ETA: ${preview.eta_steps} steps`
+        : formatBlocked(preview);
+    }
+  } catch (err) {
+    if (requestId !== previewRequestId) return;
+    $("eta").textContent = `Predict failed: ${err}`;
+  }
+  updateSelectionLabels();
+}
+function debouncedPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    requestPreview();
+  }, 80);
+}
+async function fetchInboundPredictions() {
+  if (!showEnemyIntel || !state?.frame || inboundRequestInFlight || inboundCacheStep === state.step) return;
+  inboundRequestInFlight = true;
+  try {
+    const res = await fetch("/predict_inbound", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({}),
+    });
+    const body = await res.json();
+    if (res.ok && !body.error) {
+      inboundPredictions = body.predictions || [];
+      inboundCacheStep = body.step;
+    }
+  } catch (err) {
+  } finally {
+    inboundRequestInFlight = false;
+  }
+}
+function handlePlanetSelection(planet) {
+  if (!state || state.status !== "awaiting") return;
+  if (!selectedSource) {
+    if (planet.owner !== state.your_seat) {
+      $("eta").textContent = "Pick one of your own planets first.";
+      return;
+    }
+    setSource(planet);
+    return;
+  }
+  if (planet.id === selectedSource.id) {
+    $("eta").textContent = "Pick a different target planet.";
+    return;
+  }
+  if (actionMode === "transfer") {
+    if (planet.owner !== state.your_seat) {
+      $("eta").textContent = "Transfer mode is enabled — pick an owned target, or switch to Attack.";
+      return;
+    }
+    selectedTarget = planet;
+    requestPreview();
+    updateSelectionLabels();
+    return;
+  }
+  if (planet.owner === state.your_seat) {
+    setSource(planet);
+    return;
+  }
+  selectedTarget = planet;
+  requestPreview();
+  updateSelectionLabels();
+}
+canvas.addEventListener("click", evt => {
+  if (!state || state.status !== "awaiting") return;
+  const [x, y] = toGame(evt);
+  const planet = planetAt(x, y);
+  if (!planet) return;
+  handlePlanetSelection(planet);
+});
+async function poll() {
+  try {
+    const res = await fetch("/state.json", {cache: "no-store"});
+    state = await res.json();
+    if (inboundCacheStep !== state.step) inboundPredictions = [];
+    renderSidebar();
+    fetchInboundPredictions();
+  } catch (err) {
+    $("hint").textContent = `State fetch failed: ${err}`;
+  }
+  setTimeout(poll, 200);
+}
+function maybeShowEndOverlay() {
+  if (state?.status === "done" && !endOverlayShown) {
+    $("endSummary").textContent = `Winner: ${(state.winner_labels || state.winner_roles || ["unknown"]).join(", ")} · step ${state.step}`;
+    $("endOverlay").hidden = false;
+    endOverlayShown = true;
+  }
+}
+function renderSidebar() {
+  if (!state) return;
+  syncSelectedPlanets();
+  $("step").textContent = `Step ${state.step}`;
+  $("statsStep").textContent = `Step ${state.step}`;
+  $("state").textContent = state.status;
+  $("role").textContent = `${state.your_label} (${state.your_role})`;
+  $("toggleEnemyIntel").classList.toggle("active", showEnemyIntel);
+  $("toggleFleetSizes").classList.toggle("active", showFleetSizes);
+  $("toggleEnemyIntel").textContent = showEnemyIntel ? "Hide enemy intel" : "Show enemy intel";
+  $("toggleFleetSizes").textContent = showFleetSizes ? "Hide fleet sizes" : "Show fleet sizes";
+  const awaiting = state.status === "awaiting";
+  $("send").disabled = !awaiting || bucket.length === 0 || isSubmitting;
+  $("noop").disabled = !awaiting || isSubmitting;
+  $("send").textContent = `Send Action (${bucket.length})`;
+  $("hint").textContent = awaiting ? "Pick a source planet and build a move." : state.status === "done" ? "Game complete." : "Waiting for the next turn...";
+  $("scores").innerHTML = (state.frame?.scores || []).map(s => `<div class="score"><strong>${s.label} (${s.role})</strong><span>${s.alive ? "alive" : "out"}</span><span class="small">${s.planets} planets</span><span class="small">${Math.round(s.ships)} ships</span></div>`).join("");
+  $("bucket").innerHTML = bucket.length ? bucket.map((b, i) => `
+    <div class="bucket-item">
+      <div class="row" style="margin:0;">
+        <strong>#${i + 1}: P${b.source_id} to P${b.target_id}</strong>
+        <span class="tag ${b.mode}">${b.mode}</span>
+      </div>
+      <div class="small">${b.ships} ships · ${b.eta_steps > 0 ? `ETA ${b.eta_steps}` : formatBlocked(b)}</div>
+      <button class="secondary" onclick="removeBucket(${i})" style="margin-top:8px;">Remove</button>
+    </div>
+  `).join("") : `<div class="small">No launches queued.</div>`;
+  if (state.status === "done") {
+    $("done").style.display = "block";
+    $("done").innerHTML = `Winner: <strong>${(state.winner_labels || state.winner_roles || ["unknown"]).join(", ")}</strong>${state.replay_path ? ` - <a href="/replay" target="_blank">Replay JSON</a>` : ""}`;
+  } else {
+    $("done").style.display = "none";
+    $("done").innerHTML = "";
+  }
+  const fleets = state.frame?.fleets || [];
+  const newFleets = fleets.filter(f => !lastFleetIds.has(f.id));
+  if (newFleets.length) {
+    lastFleetRecap = newFleets.map(f => `Fleet ${f.id}: player ${f.owner}, ${Math.floor(f.ships)} ships from P${f.from_planet_id}`).join(" | ");
+    lastFleetRecapStep = state.step;
+  }
+  $("recap").textContent = lastFleetRecapStep == null ? lastFleetRecap : `${lastFleetRecap} (seen at step ${lastFleetRecapStep})`;
+  lastFleetIds = new Set(fleets.map(f => f.id));
+  renderPlayerStats();
+  updateSelectionLabels();
+  maybeShowEndOverlay();
+}
+window.removeBucket = index => {
+  bucket.splice(index, 1);
+  renderSidebar();
+};
+$("toggleEnemyIntel").onclick = () => {
+  showEnemyIntel = !showEnemyIntel;
+  if (!showEnemyIntel) {
+    inboundPredictions = [];
+    inboundCacheStep = null;
+  }
+  renderSidebar();
+  fetchInboundPredictions();
+};
+$("toggleFleetSizes").onclick = () => {
+  showFleetSizes = !showFleetSizes;
+  saveBool("showFleetSizes", showFleetSizes);
+  renderSidebar();
+};
+$("modeAttack").onclick = () => setActionMode("attack");
+$("modeTransfer").onclick = () => setActionMode("transfer");
+$("ships").addEventListener("input", () => {
+  $("shipLabel").textContent = $("ships").value;
+  if (selectedTarget) debouncedPreview();
+});
+$("clearSelection").onclick = () => clearSelection(true);
+$("clearBucket").onclick = () => {
+  bucket = [];
+  renderSidebar();
+};
+$("add").onclick = () => {
+  if (!preview) return;
+  bucket.push({
+    source_id: selectedSource.id,
+    target_id: selectedTarget.id,
+    angle: preview.angle,
+    ships: Number($("ships").value),
+    eta_steps: preview.eta_steps,
+    path: preview.path,
+    blocked_by: preview.blocked_by,
+    will_hit: preview.will_hit,
+    mode: actionMode,
+  });
+  clearSelection(true);
+  renderSidebar();
+};
+$("send").onclick = async () => {
+  if (isSubmitting || bucket.length === 0) return;
+  isSubmitting = true;
+  renderSidebar();
+  try {
+    const res = await fetch("/action", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({moves: bucket.map(b => [b.source_id, b.angle, b.ships])}),
+    });
+    const body = await res.json();
+    if (!res.ok || body.error) {
+      $("hint").textContent = `Action rejected: ${body.error || res.status}`;
+      return;
+    }
+    bucket = [];
+    clearSelection(true);
+  } catch (err) {
+    $("hint").textContent = `Action rejected: ${err}`;
+  } finally {
+    isSubmitting = false;
+    renderSidebar();
+  }
+};
+$("noop").onclick = async () => {
+  if (isSubmitting) return;
+  isSubmitting = true;
+  renderSidebar();
+  try {
+    const res = await fetch("/noop", {method: "POST"});
+    const body = await res.json();
+    if (!res.ok || body.error) {
+      $("hint").textContent = `Action rejected: ${body.error || res.status}`;
+      return;
+    }
+    bucket = [];
+    clearSelection(true);
+  } catch (err) {
+    $("hint").textContent = `Action rejected: ${err}`;
+  } finally {
+    isSubmitting = false;
+    renderSidebar();
+  }
+};
+$("watchReplay").onclick = () => {
+  window.open("/replay-view", "_blank");
+  $("endOverlay").hidden = true;
+};
+$("closeOverlay").onclick = () => {
+  $("endOverlay").hidden = true;
+};
+poll();
+draw();
+</script>
+</body>
+</html>

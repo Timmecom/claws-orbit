@@ -14342,6 +14342,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__18.zip",
+        "sha256": "824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__18.zip"
+      },
+      "right_label": "smoke5__18",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__18.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.394,
+        "avg_planets_b": 16.568,
+        "avg_ships_a": 241.504,
+        "avg_ships_b": 1992.594,
+        "avg_steps": 158.928,
+        "games": 500,
+        "survival_a": 0.06,
+        "survival_b": 0.94,
+        "ties": 0,
+        "wins_a": 30,
+        "wins_b": 470
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
       "left_fingerprint": {
@@ -14379,6 +14417,44 @@
         "wins_b": 491
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__19.zip",
+        "sha256": "b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__19.zip"
+      },
+      "right_label": "smoke5__19",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__19.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.438,
+        "avg_planets_b": 16.44,
+        "avg_ships_a": 236.108,
+        "avg_ships_b": 1967.528,
+        "avg_steps": 162.43,
+        "games": 500,
+        "survival_a": 0.06,
+        "survival_b": 0.94,
+        "ties": 0,
+        "wins_a": 30,
+        "wins_b": 470
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
@@ -15140,6 +15216,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__31.zip",
+        "sha256": "661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__31.zip"
+      },
+      "right_label": "smoke5__31",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__31.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.81,
+        "avg_planets_b": 17.658,
+        "avg_ships_a": 124.668,
+        "avg_ships_b": 1933.816,
+        "avg_steps": 165.534,
+        "games": 500,
+        "survival_a": 0.036,
+        "survival_b": 0.964,
+        "ties": 0,
+        "wins_a": 18,
+        "wins_b": 482
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15177,6 +15291,44 @@
         "wins_b": 498
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__32.zip",
+        "sha256": "ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__32.zip"
+      },
+      "right_label": "smoke5__32",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__32.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.266,
+        "avg_planets_b": 17.052,
+        "avg_ships_a": 163.77,
+        "avg_ships_b": 1976.118,
+        "avg_steps": 172.962,
+        "games": 500,
+        "survival_a": 0.054,
+        "survival_b": 0.946,
+        "ties": 0,
+        "wins_a": 27,
+        "wins_b": 473
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -15216,6 +15368,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__33.zip",
+        "sha256": "ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__33.zip"
+      },
+      "right_label": "smoke5__33",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__33.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.932,
+        "avg_planets_b": 17.902,
+        "avg_ships_a": 139.186,
+        "avg_ships_b": 2116.986,
+        "avg_steps": 174.042,
+        "games": 500,
+        "survival_a": 0.04,
+        "survival_b": 0.96,
+        "ties": 0,
+        "wins_a": 20,
+        "wins_b": 480
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15253,6 +15443,44 @@
         "wins_b": 496
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__34.zip",
+        "sha256": "7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__34.zip"
+      },
+      "right_label": "smoke5__34",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__34.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.044,
+        "avg_planets_b": 16.836,
+        "avg_ships_a": 161.876,
+        "avg_ships_b": 2158.598,
+        "avg_steps": 179.064,
+        "games": 500,
+        "survival_a": 0.04,
+        "survival_b": 0.96,
+        "ties": 0,
+        "wins_a": 20,
+        "wins_b": 480
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -15292,6 +15520,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__35.zip",
+        "sha256": "90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__35.zip"
+      },
+      "right_label": "smoke5__35",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__35.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.092,
+        "avg_planets_b": 18.984,
+        "avg_ships_a": 170.608,
+        "avg_ships_b": 2466.994,
+        "avg_steps": 182.664,
+        "games": 500,
+        "survival_a": 0.044,
+        "survival_b": 0.958,
+        "ties": 0,
+        "wins_a": 21,
+        "wins_b": 479
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15329,6 +15595,44 @@
         "wins_b": 492
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__36.zip",
+        "sha256": "972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__36.zip"
+      },
+      "right_label": "smoke5__36",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__36.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.762,
+        "avg_planets_b": 17.69,
+        "avg_ships_a": 99.742,
+        "avg_ships_b": 2135.752,
+        "avg_steps": 169.124,
+        "games": 500,
+        "survival_a": 0.032,
+        "survival_b": 0.968,
+        "ties": 0,
+        "wins_a": 16,
+        "wins_b": 484
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -15368,6 +15672,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__37.zip",
+        "sha256": "0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__37.zip"
+      },
+      "right_label": "smoke5__37",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__37.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.954,
+        "avg_planets_b": 19.482,
+        "avg_ships_a": 139.016,
+        "avg_ships_b": 2486.94,
+        "avg_steps": 182.446,
+        "games": 500,
+        "survival_a": 0.034,
+        "survival_b": 0.966,
+        "ties": 0,
+        "wins_a": 17,
+        "wins_b": 483
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15406,6 +15748,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__38.zip",
+        "sha256": "f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__38.zip"
+      },
+      "right_label": "smoke5__38",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__38.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.866,
+        "avg_planets_b": 17.492,
+        "avg_ships_a": 128.214,
+        "avg_ships_b": 2131.286,
+        "avg_steps": 174.818,
+        "games": 500,
+        "survival_a": 0.038,
+        "survival_b": 0.962,
+        "ties": 0,
+        "wins_a": 19,
+        "wins_b": 481
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15443,6 +15823,44 @@
         "wins_b": 494
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__39.zip",
+        "sha256": "0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__39.zip"
+      },
+      "right_label": "smoke5__39",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__39.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.476,
+        "avg_planets_b": 18.194,
+        "avg_ships_a": 73.506,
+        "avg_ships_b": 2457.966,
+        "avg_steps": 186.954,
+        "games": 500,
+        "survival_a": 0.018,
+        "survival_b": 0.982,
+        "ties": 0,
+        "wins_a": 9,
+        "wins_b": 491
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -15520,6 +15938,44 @@
       },
       "updated_at": "2026-04-29T20:03:10.644553+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__40.zip",
+        "sha256": "3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__40.zip"
+      },
+      "right_label": "smoke5__40",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__40.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.83,
+        "avg_planets_b": 17.812,
+        "avg_ships_a": 134.228,
+        "avg_ships_b": 2269.27,
+        "avg_steps": 181.736,
+        "games": 500,
+        "survival_a": 0.038,
+        "survival_b": 0.964,
+        "ties": 0,
+        "wins_a": 19,
+        "wins_b": 481
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15558,6 +16014,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__41.zip",
+        "sha256": "470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__41.zip"
+      },
+      "right_label": "smoke5__41",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__41.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.714,
+        "avg_planets_b": 19.016,
+        "avg_ships_a": 120.23,
+        "avg_ships_b": 2637.562,
+        "avg_steps": 181.802,
+        "games": 500,
+        "survival_a": 0.032,
+        "survival_b": 0.968,
+        "ties": 0,
+        "wins_a": 16,
+        "wins_b": 484
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -15595,6 +16089,44 @@
         "wins_b": 495
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "high_prod_starter"
+      },
+      "left_label": "high_prod_starter",
+      "left_spec": "high_prod_starter",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__42.zip",
+        "sha256": "d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__42.zip"
+      },
+      "right_label": "smoke5__42",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__42.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.818,
+        "avg_planets_b": 18.416,
+        "avg_ships_a": 135.39,
+        "avg_ships_b": 2759.21,
+        "avg_steps": 179.7,
+        "games": 500,
+        "survival_a": 0.032,
+        "survival_b": 0.968,
+        "ties": 0,
+        "wins_a": 16,
+        "wins_b": 484
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"high_prod_starter\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -21054,6 +21586,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__18.zip",
+        "sha256": "824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__18.zip"
+      },
+      "right_label": "smoke5__18",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__18.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.684,
+        "avg_planets_b": 21.812,
+        "avg_ships_a": 100.01,
+        "avg_ships_b": 2880.184,
+        "avg_steps": 170.624,
+        "games": 500,
+        "survival_a": 0.036,
+        "survival_b": 0.964,
+        "ties": 0,
+        "wins_a": 18,
+        "wins_b": 482
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
       "left_fingerprint": {
@@ -21091,6 +21661,44 @@
         "wins_b": 494
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__19.zip",
+        "sha256": "b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__19.zip"
+      },
+      "right_label": "smoke5__19",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__19.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.018,
+        "avg_planets_b": 21.686,
+        "avg_ships_a": 195.934,
+        "avg_ships_b": 2998.35,
+        "avg_steps": 174.594,
+        "games": 500,
+        "survival_a": 0.044,
+        "survival_b": 0.958,
+        "ties": 0,
+        "wins_a": 22,
+        "wins_b": 478
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
@@ -21852,6 +22460,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__31.zip",
+        "sha256": "661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__31.zip"
+      },
+      "right_label": "smoke5__31",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__31.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.864,
+        "avg_planets_b": 24.074,
+        "avg_ships_a": 128.984,
+        "avg_ships_b": 2983.014,
+        "avg_steps": 197.96,
+        "games": 500,
+        "survival_a": 0.036,
+        "survival_b": 0.964,
+        "ties": 0,
+        "wins_a": 18,
+        "wins_b": 482
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -21889,6 +22535,44 @@
         "wins_b": 500
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__32.zip",
+        "sha256": "ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__32.zip"
+      },
+      "right_label": "smoke5__32",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__32.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.042,
+        "avg_planets_b": 23.84,
+        "avg_ships_a": 160.724,
+        "avg_ships_b": 3232.974,
+        "avg_steps": 206.256,
+        "games": 500,
+        "survival_a": 0.042,
+        "survival_b": 0.958,
+        "ties": 0,
+        "wins_a": 21,
+        "wins_b": 479
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -21928,6 +22612,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__33.zip",
+        "sha256": "ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__33.zip"
+      },
+      "right_label": "smoke5__33",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__33.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.986,
+        "avg_planets_b": 24.132,
+        "avg_ships_a": 149.116,
+        "avg_ships_b": 3433.266,
+        "avg_steps": 208.148,
+        "games": 500,
+        "survival_a": 0.044,
+        "survival_b": 0.962,
+        "ties": 0,
+        "wins_a": 20,
+        "wins_b": 480
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -21965,6 +22687,44 @@
         "wins_b": 498
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__34.zip",
+        "sha256": "7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__34.zip"
+      },
+      "right_label": "smoke5__34",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__34.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.196,
+        "avg_planets_b": 22.78,
+        "avg_ships_a": 174.166,
+        "avg_ships_b": 3329.086,
+        "avg_steps": 215.55,
+        "games": 500,
+        "survival_a": 0.044,
+        "survival_b": 0.956,
+        "ties": 0,
+        "wins_a": 22,
+        "wins_b": 478
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -22004,6 +22764,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__35.zip",
+        "sha256": "90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__35.zip"
+      },
+      "right_label": "smoke5__35",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__35.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.38,
+        "avg_planets_b": 24.93,
+        "avg_ships_a": 84.72,
+        "avg_ships_b": 3622.356,
+        "avg_steps": 213.202,
+        "games": 500,
+        "survival_a": 0.016,
+        "survival_b": 0.984,
+        "ties": 0,
+        "wins_a": 8,
+        "wins_b": 492
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -22041,6 +22839,44 @@
         "wins_b": 496
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__36.zip",
+        "sha256": "972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__36.zip"
+      },
+      "right_label": "smoke5__36",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__36.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.19,
+        "avg_planets_b": 24.418,
+        "avg_ships_a": 39.15,
+        "avg_ships_b": 3342.836,
+        "avg_steps": 198.76,
+        "games": 500,
+        "survival_a": 0.008,
+        "survival_b": 0.992,
+        "ties": 0,
+        "wins_a": 4,
+        "wins_b": 496
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -22080,6 +22916,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__37.zip",
+        "sha256": "0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__37.zip"
+      },
+      "right_label": "smoke5__37",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__37.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.5,
+        "avg_planets_b": 25.286,
+        "avg_ships_a": 110.952,
+        "avg_ships_b": 3734.624,
+        "avg_steps": 218.1,
+        "games": 500,
+        "survival_a": 0.022,
+        "survival_b": 0.978,
+        "ties": 0,
+        "wins_a": 11,
+        "wins_b": 489
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -22118,6 +22992,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__38.zip",
+        "sha256": "f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__38.zip"
+      },
+      "right_label": "smoke5__38",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__38.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.408,
+        "avg_planets_b": 24.656,
+        "avg_ships_a": 71.524,
+        "avg_ships_b": 3504.002,
+        "avg_steps": 212.03,
+        "games": 500,
+        "survival_a": 0.02,
+        "survival_b": 0.98,
+        "ties": 0,
+        "wins_a": 10,
+        "wins_b": 490
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -22155,6 +23067,44 @@
         "wins_b": 495
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__39.zip",
+        "sha256": "0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__39.zip"
+      },
+      "right_label": "smoke5__39",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__39.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.168,
+        "avg_planets_b": 24.914,
+        "avg_ships_a": 25.758,
+        "avg_ships_b": 4069.296,
+        "avg_steps": 226.602,
+        "games": 500,
+        "survival_a": 0.008,
+        "survival_b": 0.992,
+        "ties": 0,
+        "wins_a": 4,
+        "wins_b": 496
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -22232,6 +23182,44 @@
       },
       "updated_at": "2026-04-29T20:03:10.644553+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__40.zip",
+        "sha256": "3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__40.zip"
+      },
+      "right_label": "smoke5__40",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__40.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.194,
+        "avg_planets_b": 25.314,
+        "avg_ships_a": 40.296,
+        "avg_ships_b": 3968.686,
+        "avg_steps": 220.438,
+        "games": 500,
+        "survival_a": 0.008,
+        "survival_b": 0.992,
+        "ties": 0,
+        "wins_a": 4,
+        "wins_b": 496
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -22270,6 +23258,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__41.zip",
+        "sha256": "470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__41.zip"
+      },
+      "right_label": "smoke5__41",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__41.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.596,
+        "avg_planets_b": 24.9,
+        "avg_ships_a": 121.13,
+        "avg_ships_b": 4236.992,
+        "avg_steps": 220.302,
+        "games": 500,
+        "survival_a": 0.03,
+        "survival_b": 0.974,
+        "ties": 0,
+        "wins_a": 13,
+        "wins_b": 487
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -22307,6 +23333,44 @@
         "wins_b": 496
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "pressure_balancer"
+      },
+      "left_label": "pressure_balancer",
+      "left_spec": "pressure_balancer",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__42.zip",
+        "sha256": "d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__42.zip"
+      },
+      "right_label": "smoke5__42",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__42.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.118,
+        "avg_planets_b": 25.024,
+        "avg_ships_a": 23.112,
+        "avg_ships_b": 4227.946,
+        "avg_steps": 211.982,
+        "games": 500,
+        "survival_a": 0.008,
+        "survival_b": 0.994,
+        "ties": 0,
+        "wins_a": 3,
+        "wins_b": 497
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"pressure_balancer\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -28466,6 +29530,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__18.zip",
+        "sha256": "824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__18.zip"
+      },
+      "right_label": "smoke5__18",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__18.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.668,
+        "avg_planets_b": 18.546,
+        "avg_ships_a": 292.74,
+        "avg_ships_b": 2282.708,
+        "avg_steps": 158.374,
+        "games": 500,
+        "survival_a": 0.056,
+        "survival_b": 0.944,
+        "ties": 0,
+        "wins_a": 28,
+        "wins_b": 472
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
       "left_fingerprint": {
@@ -28503,6 +29605,44 @@
         "wins_b": 496
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__19.zip",
+        "sha256": "b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__19.zip"
+      },
+      "right_label": "smoke5__19",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__19.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.094,
+        "avg_planets_b": 18.83,
+        "avg_ships_a": 392.94,
+        "avg_ships_b": 2512.986,
+        "avg_steps": 168.958,
+        "games": 500,
+        "survival_a": 0.068,
+        "survival_b": 0.932,
+        "ties": 0,
+        "wins_a": 34,
+        "wins_b": 466
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T04:46:35.493469+00:00",
@@ -29264,6 +30404,44 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__31.zip",
+        "sha256": "661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__31.zip"
+      },
+      "right_label": "smoke5__31",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__31.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.282,
+        "avg_planets_b": 20.496,
+        "avg_ships_a": 483.384,
+        "avg_ships_b": 2459.57,
+        "avg_steps": 190.5,
+        "games": 500,
+        "survival_a": 0.074,
+        "survival_b": 0.926,
+        "ties": 0,
+        "wins_a": 37,
+        "wins_b": 463
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29301,6 +30479,44 @@
         "wins_b": 500
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__32.zip",
+        "sha256": "ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__32.zip"
+      },
+      "right_label": "smoke5__32",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__32.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.982,
+        "avg_planets_b": 19.492,
+        "avg_ships_a": 618.886,
+        "avg_ships_b": 2605.922,
+        "avg_steps": 199.77,
+        "games": 500,
+        "survival_a": 0.094,
+        "survival_b": 0.906,
+        "ties": 0,
+        "wins_a": 47,
+        "wins_b": 453
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -29340,6 +30556,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__33.zip",
+        "sha256": "ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__33.zip"
+      },
+      "right_label": "smoke5__33",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__33.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.436,
+        "avg_planets_b": 20.642,
+        "avg_ships_a": 532.47,
+        "avg_ships_b": 2663.676,
+        "avg_steps": 195.726,
+        "games": 500,
+        "survival_a": 0.08,
+        "survival_b": 0.922,
+        "ties": 0,
+        "wins_a": 39,
+        "wins_b": 461
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29377,6 +30631,44 @@
         "wins_b": 500
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__34.zip",
+        "sha256": "7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__34.zip"
+      },
+      "right_label": "smoke5__34",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__34.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.908,
+        "avg_planets_b": 19.498,
+        "avg_ships_a": 640.814,
+        "avg_ships_b": 2747.922,
+        "avg_steps": 205.678,
+        "games": 500,
+        "survival_a": 0.092,
+        "survival_b": 0.908,
+        "ties": 0,
+        "wins_a": 46,
+        "wins_b": 454
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -29416,6 +30708,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__35.zip",
+        "sha256": "90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__35.zip"
+      },
+      "right_label": "smoke5__35",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__35.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.532,
+        "avg_planets_b": 21.524,
+        "avg_ships_a": 604.148,
+        "avg_ships_b": 3028.112,
+        "avg_steps": 204.722,
+        "games": 500,
+        "survival_a": 0.084,
+        "survival_b": 0.916,
+        "ties": 0,
+        "wins_a": 42,
+        "wins_b": 458
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29453,6 +30783,44 @@
         "wins_b": 499
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__36.zip",
+        "sha256": "972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__36.zip"
+      },
+      "right_label": "smoke5__36",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__36.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.712,
+        "avg_planets_b": 19.514,
+        "avg_ships_a": 611.738,
+        "avg_ships_b": 2654.428,
+        "avg_steps": 193.426,
+        "games": 500,
+        "survival_a": 0.09,
+        "survival_b": 0.912,
+        "ties": 0,
+        "wins_a": 45,
+        "wins_b": 455
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -29492,6 +30860,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__37.zip",
+        "sha256": "0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__37.zip"
+      },
+      "right_label": "smoke5__37",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__37.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.788,
+        "avg_planets_b": 22.254,
+        "avg_ships_a": 388.82,
+        "avg_ships_b": 2983.048,
+        "avg_steps": 202.826,
+        "games": 500,
+        "survival_a": 0.056,
+        "survival_b": 0.944,
+        "ties": 0,
+        "wins_a": 28,
+        "wins_b": 472
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29530,6 +30936,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__38.zip",
+        "sha256": "f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__38.zip"
+      },
+      "right_label": "smoke5__38",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__38.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.922,
+        "avg_planets_b": 20.642,
+        "avg_ships_a": 469.378,
+        "avg_ships_b": 2817.714,
+        "avg_steps": 199.586,
+        "games": 500,
+        "survival_a": 0.06,
+        "survival_b": 0.94,
+        "ties": 0,
+        "wins_a": 30,
+        "wins_b": 470
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29567,6 +31011,44 @@
         "wins_b": 498
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__39.zip",
+        "sha256": "0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__39.zip"
+      },
+      "right_label": "smoke5__39",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__39.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.322,
+        "avg_planets_b": 21.292,
+        "avg_ships_a": 346.666,
+        "avg_ships_b": 3432.224,
+        "avg_steps": 214.684,
+        "games": 500,
+        "survival_a": 0.052,
+        "survival_b": 0.956,
+        "ties": 0,
+        "wins_a": 25,
+        "wins_b": 475
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -29644,6 +31126,44 @@
       },
       "updated_at": "2026-04-29T20:03:10.644553+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__40.zip",
+        "sha256": "3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__40.zip"
+      },
+      "right_label": "smoke5__40",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__40.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.472,
+        "avg_planets_b": 20.45,
+        "avg_ships_a": 573.098,
+        "avg_ships_b": 2898.614,
+        "avg_steps": 205.46,
+        "games": 500,
+        "survival_a": 0.082,
+        "survival_b": 0.92,
+        "ties": 0,
+        "wins_a": 41,
+        "wins_b": 459
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29682,6 +31202,44 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__41.zip",
+        "sha256": "470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__41.zip"
+      },
+      "right_label": "smoke5__41",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__41.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.98,
+        "avg_planets_b": 21.662,
+        "avg_ships_a": 484.036,
+        "avg_ships_b": 3210.452,
+        "avg_steps": 200.782,
+        "games": 500,
+        "survival_a": 0.066,
+        "survival_b": 0.934,
+        "ties": 0,
+        "wins_a": 33,
+        "wins_b": 467
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -29719,6 +31277,44 @@
         "wins_b": 499
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "trap_weak_source"
+      },
+      "left_label": "trap_weak_source",
+      "left_spec": "trap_weak_source",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__42.zip",
+        "sha256": "d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__42.zip"
+      },
+      "right_label": "smoke5__42",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__42.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 1.712,
+        "avg_planets_b": 20.85,
+        "avg_ships_a": 438.708,
+        "avg_ships_b": 3362.786,
+        "avg_steps": 202.016,
+        "games": 500,
+        "survival_a": 0.058,
+        "survival_b": 0.942,
+        "ties": 0,
+        "wins_a": 29,
+        "wins_b": 471
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"trap_weak_source\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -57948,6 +59544,46 @@
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__18.zip",
+        "sha256": "824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__18.zip"
+      },
+      "left_label": "smoke5__18",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__18.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "right_label": "smoke5__26",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.586,
+        "avg_planets_b": 12.678,
+        "avg_ships_a": 1163.37,
+        "avg_ships_b": 1857.412,
+        "avg_steps": 180.438,
+        "games": 500,
+        "survival_a": 0.368,
+        "survival_b": 0.632,
+        "ties": 0,
+        "wins_a": 184,
+        "wins_b": 316
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__18.zip\",\"sha256\":\"824d17f39b8cff42d282772ccb3c633559e9641459d039f23e34ae8c20e44df1\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__18.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T20:15:21.715936+00:00",
       "left_fingerprint": {
@@ -59387,6 +61023,46 @@
         "wins_b": 244
       },
       "updated_at": "2026-04-30T20:15:21.715936+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__19.zip",
+        "sha256": "b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__19.zip"
+      },
+      "left_label": "smoke5__19",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__19.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "right_label": "smoke5__26",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.788,
+        "avg_planets_b": 12.704,
+        "avg_ships_a": 1248.504,
+        "avg_ships_b": 1895.394,
+        "avg_steps": 188.36,
+        "games": 500,
+        "survival_a": 0.388,
+        "survival_b": 0.612,
+        "ties": 0,
+        "wins_a": 194,
+        "wins_b": 306
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__19.zip\",\"sha256\":\"b7b754dea24f82c7db66789f9c6d07a13ad3f873ed0907bc50134f1980e69dae\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__19.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-30T20:15:21.715936+00:00",
@@ -64228,6 +65904,46 @@
       },
       "updated_at": "2026-04-30T19:49:18.355325+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__31.zip",
+        "sha256": "661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__31.zip"
+      },
+      "right_label": "smoke5__31",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__31.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 9.372,
+        "avg_planets_b": 11.882,
+        "avg_ships_a": 1198.828,
+        "avg_ships_b": 1670.34,
+        "avg_steps": 192.078,
+        "games": 500,
+        "survival_a": 0.456,
+        "survival_b": 0.544,
+        "ties": 0,
+        "wins_a": 228,
+        "wins_b": 272
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__31.zip\",\"sha256\":\"661f809ff46dd852a2880e41882db56553ef43265b293c54f1a1fcc50f8fb728\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__31.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64267,6 +65983,46 @@
         "wins_b": 131
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__32.zip",
+        "sha256": "ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__32.zip"
+      },
+      "right_label": "smoke5__32",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__32.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 8.624,
+        "avg_planets_b": 12.346,
+        "avg_ships_a": 1252.652,
+        "avg_ships_b": 1872.404,
+        "avg_steps": 198.314,
+        "games": 500,
+        "survival_a": 0.416,
+        "survival_b": 0.584,
+        "ties": 0,
+        "wins_a": 208,
+        "wins_b": 292
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__32.zip\",\"sha256\":\"ba98af640e7bc2ad10af48cde99f03bb26849cfb705057320dbf8306f7bbfd9a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__32.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -64308,6 +66064,46 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__33.zip",
+        "sha256": "ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__33.zip"
+      },
+      "right_label": "smoke5__33",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__33.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 8.132,
+        "avg_planets_b": 13.454,
+        "avg_ships_a": 1189.882,
+        "avg_ships_b": 1857.554,
+        "avg_steps": 192.6,
+        "games": 500,
+        "survival_a": 0.378,
+        "survival_b": 0.624,
+        "ties": 0,
+        "wins_a": 189,
+        "wins_b": 311
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__33.zip\",\"sha256\":\"ff6ae68fdcfac3578210f26aedf204128b2e8e16e481f39880b31f76891bd3dc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__33.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64347,6 +66143,46 @@
         "wins_b": 138
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__34.zip",
+        "sha256": "7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__34.zip"
+      },
+      "right_label": "smoke5__34",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__34.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.706,
+        "avg_planets_b": 13.424,
+        "avg_ships_a": 1126.66,
+        "avg_ships_b": 2021.796,
+        "avg_steps": 199.268,
+        "games": 500,
+        "survival_a": 0.374,
+        "survival_b": 0.626,
+        "ties": 0,
+        "wins_a": 187,
+        "wins_b": 313
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__34.zip\",\"sha256\":\"7c0fe8078cdcba2db7d77f2cd08e6d2b66e5d7906d7bc0ab30373df9c465a391\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__34.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -64388,6 +66224,46 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__35.zip",
+        "sha256": "90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__35.zip"
+      },
+      "right_label": "smoke5__35",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__35.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 8.868,
+        "avg_planets_b": 13.162,
+        "avg_ships_a": 1421.626,
+        "avg_ships_b": 1945.258,
+        "avg_steps": 204.932,
+        "games": 500,
+        "survival_a": 0.422,
+        "survival_b": 0.578,
+        "ties": 0,
+        "wins_a": 211,
+        "wins_b": 289
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__35.zip\",\"sha256\":\"90f64728304d5f8434cf561c8029c2ca85f4d808b324289f2c010742c198792d\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__35.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64427,6 +66303,46 @@
         "wins_b": 131
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__36.zip",
+        "sha256": "972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__36.zip"
+      },
+      "right_label": "smoke5__36",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__36.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.424,
+        "avg_planets_b": 13.998,
+        "avg_ships_a": 1155.86,
+        "avg_ships_b": 2146.062,
+        "avg_steps": 200.844,
+        "games": 500,
+        "survival_a": 0.348,
+        "survival_b": 0.652,
+        "ties": 0,
+        "wins_a": 174,
+        "wins_b": 326
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__36.zip\",\"sha256\":\"972bba5dcb14c4af1f5aeb57ec9725adc112cff149a0971afa9cae7f1aa08c2b\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__36.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -64468,6 +66384,46 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__37.zip",
+        "sha256": "0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__37.zip"
+      },
+      "right_label": "smoke5__37",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__37.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.102,
+        "avg_planets_b": 15.79,
+        "avg_ships_a": 1119.158,
+        "avg_ships_b": 2243.996,
+        "avg_steps": 204.344,
+        "games": 500,
+        "survival_a": 0.328,
+        "survival_b": 0.672,
+        "ties": 0,
+        "wins_a": 164,
+        "wins_b": 336
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__37.zip\",\"sha256\":\"0e88c1d17baf8c5cb0f18f467e6683ca3615aa77c017b8f9f393d915b20860d4\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__37.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64507,6 +66463,46 @@
         "wins_b": 99
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__38.zip",
+        "sha256": "f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__38.zip"
+      },
+      "right_label": "smoke5__38",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__38.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 6.476,
+        "avg_planets_b": 14.654,
+        "avg_ships_a": 974.962,
+        "avg_ships_b": 2102.61,
+        "avg_steps": 197.988,
+        "games": 500,
+        "survival_a": 0.304,
+        "survival_b": 0.696,
+        "ties": 0,
+        "wins_a": 152,
+        "wins_b": 348
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__38.zip\",\"sha256\":\"f45c7b93443aa95267a0d4337d4cc54498f1061ce12b19b3942dfb7d02cee4a7\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__38.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -64548,6 +66544,46 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__39.zip",
+        "sha256": "0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__39.zip"
+      },
+      "right_label": "smoke5__39",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__39.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 6.384,
+        "avg_planets_b": 15.232,
+        "avg_ships_a": 1049.936,
+        "avg_ships_b": 2397.686,
+        "avg_steps": 213.518,
+        "games": 500,
+        "survival_a": 0.278,
+        "survival_b": 0.722,
+        "ties": 0,
+        "wins_a": 139,
+        "wins_b": 361
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__39.zip\",\"sha256\":\"0fc8baac0a3b8924f1149c02a4bc7513421702b20c796b5b3e893fee71c87b5a\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__39.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64587,6 +66623,46 @@
         "wins_b": 117
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__40.zip",
+        "sha256": "3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__40.zip"
+      },
+      "right_label": "smoke5__40",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__40.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 6.642,
+        "avg_planets_b": 14.838,
+        "avg_ships_a": 1064.35,
+        "avg_ships_b": 2319.318,
+        "avg_steps": 209.938,
+        "games": 500,
+        "survival_a": 0.302,
+        "survival_b": 0.698,
+        "ties": 0,
+        "wins_a": 151,
+        "wins_b": 349
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__40.zip\",\"sha256\":\"3cd191130dd707dffcb13fdf781a049441ab161a66c84b44a1bba148ddd38e32\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__40.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
@@ -64628,6 +66704,46 @@
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
     },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__41.zip",
+        "sha256": "470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__41.zip"
+      },
+      "right_label": "smoke5__41",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__41.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.666,
+        "avg_planets_b": 14.402,
+        "avg_ships_a": 1227.582,
+        "avg_ships_b": 2346.77,
+        "avg_steps": 206.026,
+        "games": 500,
+        "survival_a": 0.362,
+        "survival_b": 0.638,
+        "ties": 0,
+        "wins_a": 181,
+        "wins_b": 319
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
+    },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__41.zip\",\"sha256\":\"470917395b77644e451465d65d60a4ab6a14737f5a32fbfffa556ffdac46eaaf\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__41.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",
       "left_fingerprint": {
@@ -64667,6 +66783,46 @@
         "wins_b": 106
       },
       "updated_at": "2026-05-01T13:00:00.147086+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":\"self\",\"n\":500,\"players\":4,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-01T19:25:34.363102+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__26.zip",
+        "sha256": "71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__26.zip"
+      },
+      "left_label": "smoke5__26",
+      "left_spec": "rl/checkpoints/training_stage_1/smoke5__26.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__42.zip",
+        "sha256": "d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc",
+        "spec": "rl/checkpoints/training_stage_1/smoke5__42.zip"
+      },
+      "right_label": "smoke5__42",
+      "right_spec": "rl/checkpoints/training_stage_1/smoke5__42.zip",
+      "settings": {
+        "fill": "self",
+        "n": 500,
+        "players": 4,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.128,
+        "avg_planets_b": 13.96,
+        "avg_ships_a": 1164.658,
+        "avg_ships_b": 2350.632,
+        "avg_steps": 209.096,
+        "games": 500,
+        "survival_a": 0.332,
+        "survival_b": 0.668,
+        "ties": 0,
+        "wins_a": 166,
+        "wins_b": 334
+      },
+      "updated_at": "2026-05-01T19:25:34.363102+00:00"
     },
     "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__26.zip\",\"sha256\":\"71ed94a241e0cadc1601697b48746ad617e5a79938e4d3020cf88634330563f8\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__26.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__42.zip\",\"sha256\":\"d5935416ecfe7da5ea19da980adca5dad4fbf4538e487fe3c2fbecf2a68a3ddc\",\"spec\":\"rl/checkpoints/training_stage_1/smoke5__42.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-05-01T13:00:00.147086+00:00",

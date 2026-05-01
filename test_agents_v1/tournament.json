@@ -23,8 +23,8 @@
     "rl/checkpoints/training_stage_1/smoke5__42.zip"
   ],
   "n": 500,
-  "players": "2",
-  "fill": null,
+  "players": "4",
+  "fill": "self",
   "seed": 0,
   "device": "cuda",
   "parallel_envs": 500,
