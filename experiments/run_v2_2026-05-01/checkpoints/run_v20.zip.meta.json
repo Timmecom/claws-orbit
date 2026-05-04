@@ -1,0 +1,14 @@
+{
+  "run_name": "run_v2",
+  "generation": 0,
+  "phase_index": 0,
+  "phase_name": "Phase 1 \u2014 Division 1 - 2p",
+  "opponent_tag": "self_pool[k=8]",
+  "opponent_mode": "self_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": 2,
+  "total_timesteps": 5000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_a100.py"
+}
