@@ -32,6 +32,14 @@ from orbit_env import (
 
 DEFAULT_REPLAY_DIR = Path(__file__).resolve().parent / "replays"
 ROLE_LABELS = ("A", "B", "C", "D")
+FOUR_PLAYER_SEAT_CYCLES = (
+    (0, 1, 2, 3),  # ABCD
+    (1, 2, 3, 0),  # BCDA
+    (2, 3, 0, 1),  # CDAB
+    (3, 0, 1, 2),  # DABC
+    (0, 1, 3, 2),  # ABDC
+    (0, 3, 1, 2),  # ADBC
+)
 LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
 
@@ -299,6 +307,10 @@ def get_competitor(
 def rotate_list(items: list[Any], shift: int) -> list[Any]:
     shift %= len(items)
     return items[shift:] + items[:shift]
+
+
+def reorder_by_cycle(items: list[Any], cycle: tuple[int, ...]) -> list[Any]:
+    return [items[index] for index in cycle]
 
 
 def wilson_lower_bound(wins: int, n: int, z: float = 1.96) -> float:
@@ -700,7 +712,8 @@ def build_roster(agent_specs: list[str], players: int, fill: str | None, game_in
     if fill is None:
         if len(agent_specs) != 4:
             raise ValueError("4-player free-for-all mode requires exactly 4 competitor specs.")
-        return rotate_list(list(agent_specs), game_index), rotate_list(list(ROLE_LABELS), game_index)
+        cycle = FOUR_PLAYER_SEAT_CYCLES[game_index % len(FOUR_PLAYER_SEAT_CYCLES)]
+        return reorder_by_cycle(list(agent_specs), cycle), reorder_by_cycle(list(ROLE_LABELS), cycle)
 
     if len(agent_specs) != 2:
         raise ValueError("4-player fill modes require exactly 2 primary competitor specs.")
@@ -785,6 +798,7 @@ def _run_game_chunk(
     seed: int = 0,
     replay_dir: Path | None = None,
     replay_names: list[str | None] | None = None,
+    competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
 ) -> list[dict[str, Any]]:
     if not game_specs:
         return []
@@ -797,7 +811,8 @@ def _run_game_chunk(
         seed=int(seed),
         auto_reset=False,
     )
-    competitor_cache: dict[tuple[str, bool, str], Competitor] = {}
+    if competitor_cache is None:
+        competitor_cache = {}
     result = env.reset_learner(0)
     full_obs = assemble_full_obs(result, num_players)
 
@@ -910,6 +925,7 @@ def run_series(
     replay_dir: Path | None = None,
     replay_every: int = 0,
     parallel_envs: int = 64,
+    competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
@@ -934,11 +950,88 @@ def run_series(
             seed=seed_base + start,
             replay_dir=replay_dir,
             replay_names=[item[3] for item in chunk],
+            competitor_cache=competitor_cache,
         )
         for (game_index, _, _, _), result in zip(chunk, chunk_results, strict=False):
             results[game_index] = result
 
     return [result for result in results if result is not None]
+
+
+def run_matchup_schedule(
+    matchups: list[dict[str, Any]],
+    games_per_matchup: int,
+    players: int,
+    fill: str | None = None,
+    deterministic: bool = True,
+    device: str = "cpu",
+    replay_dir: Path | None = None,
+    parallel_envs: int = 64,
+    seed_base: int = 0,
+    competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
+) -> list[dict[str, Any]]:
+    """Run multiple independent matchups while preserving per-matchup grouping.
+
+    Each item in ``matchups`` must provide:
+      - ``agent_specs``: list[str]
+    Optional fields:
+      - ``matchup_id``: Any
+      - ``replay_every``: int
+      - ``seed_base``: int, recorded metadata only
+
+    Returns one result per matchup with the raw game results grouped under
+    ``results`` plus convenient summary metadata.
+    """
+    if games_per_matchup <= 0 or not matchups:
+        return []
+
+    expanded: list[tuple[int, int, int, list[str], list[str], str | None]] = []
+    for matchup_index, matchup in enumerate(matchups):
+        specs = list(matchup["agent_specs"])
+        replay_every = int(matchup.get("replay_every", 0))
+        for game_index in range(games_per_matchup):
+            roster_specs, role_map = build_roster(specs, players, fill, game_index)
+            replay_name = None
+            if replay_every > 0 and game_index % replay_every == 0:
+                replay_name = f"matchup_{matchup_index:03d}_game_{game_index:03d}_{'_'.join(role_map)}"
+            global_game_index = len(expanded)
+            expanded.append((matchup_index, game_index, global_game_index, roster_specs, role_map, replay_name))
+
+    results_by_matchup: list[list[dict[str, Any]]] = [[] for _ in matchups]
+    batch_size = max(1, parallel_envs)
+    for start in range(0, len(expanded), batch_size):
+        chunk = expanded[start : start + batch_size]
+        chunk_results = _run_game_chunk(
+            game_specs=[item[3] for item in chunk],
+            role_maps=[item[4] for item in chunk],
+            deterministic=deterministic,
+            device=device,
+            seed=seed_base + start,
+            replay_dir=replay_dir,
+            replay_names=[item[5] for item in chunk],
+            competitor_cache=competitor_cache,
+        )
+        for (matchup_index, game_index, _, _, _, _), result in zip(chunk, chunk_results, strict=False):
+            enriched = dict(result)
+            enriched["game_index"] = game_index
+            enriched["matchup_index"] = matchup_index
+            results_by_matchup[matchup_index].append(enriched)
+
+    grouped: list[dict[str, Any]] = []
+    for matchup_index, matchup in enumerate(matchups):
+        matchup_results = sorted(results_by_matchup[matchup_index], key=lambda item: int(item["game_index"]))
+        first_seed = int(matchup_results[0]["seed"]) if matchup_results else int(seed_base)
+        grouped.append(
+            {
+                "matchup_id": matchup.get("matchup_id", matchup_index),
+                "matchup_index": matchup_index,
+                "agent_specs": list(matchup["agent_specs"]),
+                "seed_base": first_seed,
+                "game_seeds": [int(item["seed"]) for item in matchup_results],
+                "results": matchup_results,
+            }
+        )
+    return grouped
 
 
 def summarize_head_to_head(results: list[dict[str, Any]]) -> tuple[int, int, int]:

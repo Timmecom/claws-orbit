@@ -1,0 +1,29 @@
+{
+  "agents": [
+    "starter",
+    "random",
+    "rule-agents/lb-001.py",
+    "rule-agents/lb-002.py"
+  ],
+  "mode": "adaptive_random",
+  "n": 64,
+  "players": "2",
+  "fill": null,
+  "seed": 0,
+  "env_seed": 11,
+  "device": "cpu",
+  "parallel_envs": 64,
+  "policy_mode": "deterministic",
+  "stale_time": null,
+  "rounds": 10,
+  "pairing_threshold": 16,
+  "games_per_matchup": 64,
+  "draw_margin": 6,
+  "batch_matchups": 8,
+  "convergence_min_matchups": 2,
+  "convergence_rd_threshold": 55.0,
+  "convergence_rating_delta": 4.0,
+  "convergence_wilson_width": 0.35,
+  "tournament_cache_path": "test_agents_v1/adaptive_tournament_cache.json",
+  "results_dir": "test_agents_v1/tournament_results"
+}

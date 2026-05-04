@@ -1,0 +1,17 @@
+Stateful tournament config: env_seed=7 games_per_matchup=36 duel_draw_margin=12 batch_matchups=1 pairing_threshold=32 rounds=60
+log_file=test_agents_v1\tournament_results\d773308a9a6fb9f7\console.log
+Starting new tournament state.
+
+================================================================================================
+ROUND 1 PREVIEW
+================================================================================================
+run_v212 vs run_v224 vs smoke5__40 vs smoke5__30
+smoke7__16 vs run_v222 vs run_v218 vs run_v24
+run_v228 vs run_v220 vs smoke7__10 vs smoke7__5
+smoke7__18 vs smoke7__11 vs trap_weak_source vs smoke7__12
+smoke7__7 vs smoke7__14 vs smoke7__4 vs smoke7__3
+smoke7__1 vs smoke6__2 vs run_v229 vs smoke5__39
+run_v226 vs smoke7__9 vs smoke7__6 vs smoke7__21
+smoke7__15 vs run_v225 vs smoke7__19 vs run_v227
+run_v219 vs smoke7__13 vs smoke7__2 vs smoke7__20
+smoke7__0 vs smoke7__17 vs run_v221 vs smoke7__8

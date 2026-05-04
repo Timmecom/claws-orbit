@@ -1,0 +1,953 @@
+Stateful tournament config: env_seed=7 games_per_matchup=36 duel_draw_margin=12 batch_matchups=1 pairing_threshold=32 rounds=20
+log_file=test_agents_v1\tournament_results\99c306164bd7a181\console.log
+Loaded existing tournament state: completed_rounds=10 completed_matchups=100
+Migrating legacy tournament state id 6f61a05649cc1df4 -> 99c306164bd7a181
+
+================================================================================================
+ROUND 11 PREVIEW
+================================================================================================
+smoke7__13 vs smoke7__8 vs run_v222 vs smoke7__6
+smoke7__11 vs smoke7__15 vs run_v218 vs run_v24
+smoke7__21 vs smoke7__5 vs run_v226 vs run_v224
+smoke7__9 vs smoke7__17 vs smoke7__10 vs trap_weak_source
+smoke7__19 vs smoke7__7 vs smoke5__39 vs smoke5__30
+run_v221 vs smoke7__4 vs run_v228 vs run_v219
+run_v220 vs smoke7__16 vs smoke7__20 vs smoke7__18
+smoke7__12 vs smoke7__0 vs smoke7__14 vs smoke5__40
+smoke7__2 vs run_v225 vs run_v227 vs run_v229
+smoke7__3 vs smoke7__1 vs smoke6__2 vs run_v212
+
+ROUND 11 [ranked_rounds]
+elapsed_seconds=232.45
+smoke7__13 vs smoke7__8 vs run_v222 vs smoke7__6             -> winner=smoke7__8 wins=11 pts=4
+smoke7__11 vs smoke7__15 vs run_v218 vs run_v24              -> winner=smoke7__15 wins=11 pts=4
+smoke7__21 vs smoke7__5 vs run_v226 vs run_v224              -> winner=smoke7__21 wins=11 pts=4
+smoke7__9 vs smoke7__17 vs smoke7__10 vs trap_weak_source    -> winner=smoke7__17 wins=20 pts=4
+smoke7__19 vs smoke7__7 vs smoke5__39 vs smoke5__30          -> winner=smoke7__19 wins=19 pts=4
+run_v221 vs smoke7__4 vs run_v228 vs run_v219                -> winner=run_v228 wins=15 pts=4
+run_v220 vs smoke7__16 vs smoke7__20 vs smoke7__18           -> winner=smoke7__20 wins=14 pts=4
+smoke7__12 vs smoke7__0 vs smoke7__14 vs smoke5__40          -> shared=smoke7__0,smoke7__12,smoke7__14 wins=10 pts=1 each
+smoke7__2 vs run_v225 vs run_v227 vs run_v229                -> shared=run_v225,run_v227 wins=10 pts=1 each
+smoke7__3 vs smoke7__1 vs smoke6__2 vs run_v212              -> winner=smoke7__3 wins=15 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 11
+================================================================================================
+rk  agent             pts   last                                    
+--  ----------------  ----  ----------------------------------------
+1   smoke7__13        29.0  L smoke7__8,run_v222,smoke7__6          
+2   smoke7__21        22.0  W smoke7__5,run_v226,run_v224           
+3   smoke7__19        21.0  W smoke7__7,smoke5__39,smoke5__30       
+4   smoke7__8         21.0  W smoke7__13,run_v222,smoke7__6         
+5   smoke7__11        20.0  L smoke7__15,run_v218,run_v24           
+6   smoke7__15        20.0  W smoke7__11,run_v218,run_v24           
+7   smoke7__17        18.0  W smoke7__9,smoke7__10,trap_weak_source 
+8   smoke7__9         17.0  L smoke7__17,smoke7__10,trap_weak_source
+9   smoke7__20        16.0  W run_v220,smoke7__16,smoke7__18        
+10  run_v228          14.0  W run_v221,smoke7__4,run_v219           
+11  run_v221          13.0  L smoke7__4,run_v228,run_v219           
+12  run_v220          13.0  L smoke7__16,smoke7__20,smoke7__18      
+13  smoke7__16        13.0  L run_v220,smoke7__20,smoke7__18        
+14  smoke7__4         12.0  L run_v221,run_v228,run_v219            
+15  smoke7__10        12.0  L smoke7__9,smoke7__17,trap_weak_source 
+16  smoke7__5         11.0  L smoke7__21,run_v226,run_v224          
+17  smoke7__12        11.0  W smoke7__0,smoke7__14,smoke5__40       
+18  smoke7__0         10.0  W smoke7__12,smoke7__14,smoke5__40      
+19  smoke7__3         10.0  W smoke7__1,smoke6__2,run_v212          
+20  smoke7__7         9.0   L smoke7__19,smoke5__39,smoke5__30      
+21  smoke7__14        9.0   W smoke7__12,smoke7__0,smoke5__40       
+22  smoke7__2         9.0   L run_v225,run_v227,run_v229            
+23  run_v225          9.0   W smoke7__2,run_v227,run_v229           
+24  run_v226          8.0   L smoke7__21,smoke7__5,run_v224         
+25  run_v219          8.0   L run_v221,smoke7__4,run_v228           
+26  run_v224          8.0   L smoke7__21,smoke7__5,run_v226         
+27  smoke7__18        6.0   L run_v220,smoke7__16,smoke7__20        
+28  run_v218          6.0   L smoke7__11,smoke7__15,run_v24         
+29  smoke7__1         5.0   L smoke7__3,smoke6__2,run_v212          
+30  run_v227          5.0   W smoke7__2,run_v225,run_v229           
+31  smoke6__2         5.0   L smoke7__3,smoke7__1,run_v212          
+32  run_v222          4.0   L smoke7__13,smoke7__8,smoke7__6        
+33  smoke7__6         4.0   L smoke7__13,smoke7__8,run_v222         
+34  smoke5__39        4.0   L smoke7__19,smoke7__7,smoke5__30       
+35  run_v229          2.0   L smoke7__2,run_v225,run_v227           
+36  run_v212          0.0   L smoke7__3,smoke7__1,smoke6__2         
+37  run_v24           0.0   L smoke7__11,smoke7__15,run_v218        
+38  smoke5__40        0.0   L smoke7__12,smoke7__0,smoke7__14       
+39  smoke5__30        0.0   L smoke7__19,smoke7__7,smoke5__39       
+40  trap_weak_source  0.0   L smoke7__9,smoke7__17,smoke7__10       
+
+================================================================================================
+NEXT ROUND PREVIEW (12)
+================================================================================================
+smoke7__13 vs smoke7__9 vs smoke7__5 vs smoke7__14
+smoke7__21 vs smoke7__8 vs smoke7__3 vs run_v225
+smoke7__19 vs smoke7__17 vs run_v229 vs smoke5__40
+smoke7__11 vs smoke7__4 vs smoke7__1 vs trap_weak_source
+smoke7__15 vs run_v228 vs run_v220 vs run_v212
+smoke7__20 vs smoke7__12 vs smoke7__7 vs run_v224
+run_v221 vs smoke7__10 vs run_v226 vs run_v218
+smoke7__16 vs smoke7__0 vs run_v227 vs smoke5__39
+smoke7__2 vs run_v219 vs smoke7__6 vs run_v24
+smoke7__18 vs smoke6__2 vs run_v222 vs smoke5__30
+
+================================================================================================
+ROUND 12 PREVIEW
+================================================================================================
+smoke7__13 vs smoke7__9 vs smoke7__5 vs smoke7__14
+smoke7__21 vs smoke7__8 vs smoke7__3 vs run_v225
+smoke7__19 vs smoke7__17 vs run_v229 vs smoke5__40
+smoke7__11 vs smoke7__4 vs smoke7__1 vs trap_weak_source
+smoke7__15 vs run_v228 vs run_v220 vs run_v212
+smoke7__20 vs smoke7__12 vs smoke7__7 vs run_v224
+run_v221 vs smoke7__10 vs run_v226 vs run_v218
+smoke7__16 vs smoke7__0 vs run_v227 vs smoke5__39
+smoke7__2 vs run_v219 vs smoke7__6 vs run_v24
+smoke7__18 vs smoke6__2 vs run_v222 vs smoke5__30
+
+ROUND 12 [ranked_rounds]
+elapsed_seconds=238.32
+smoke7__13 vs smoke7__9 vs smoke7__5 vs smoke7__14           -> winner=smoke7__9 wins=13 pts=4
+smoke7__21 vs smoke7__8 vs smoke7__3 vs run_v225             -> winner=smoke7__8 wins=12 pts=4
+smoke7__19 vs smoke7__17 vs run_v229 vs smoke5__40           -> winner=smoke7__19 wins=13 pts=4
+smoke7__11 vs smoke7__4 vs smoke7__1 vs trap_weak_source     -> shared=smoke7__11,smoke7__4 wins=13 pts=1 each
+smoke7__15 vs run_v228 vs run_v220 vs run_v212               -> shared=run_v220,smoke7__15 wins=12 pts=1 each
+smoke7__20 vs smoke7__12 vs smoke7__7 vs run_v224            -> winner=smoke7__20 wins=13 pts=4
+run_v221 vs smoke7__10 vs run_v226 vs run_v218               -> winner=run_v226 wins=12 pts=4
+smoke7__16 vs smoke7__0 vs run_v227 vs smoke5__39            -> winner=smoke7__16 wins=11 pts=4
+smoke7__2 vs run_v219 vs smoke7__6 vs run_v24                -> winner=smoke7__6 wins=13 pts=4
+smoke7__18 vs smoke6__2 vs run_v222 vs smoke5__30            -> winner=smoke7__18 wins=18 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 12
+================================================================================================
+rk  agent             pts   last                                   
+--  ----------------  ----  ---------------------------------------
+1   smoke7__13        29.0  L smoke7__9,smoke7__5,smoke7__14       
+2   smoke7__19        25.0  W smoke7__17,run_v229,smoke5__40       
+3   smoke7__8         25.0  W smoke7__21,smoke7__3,run_v225        
+4   smoke7__21        22.0  L smoke7__8,smoke7__3,run_v225         
+5   smoke7__11        21.0  W smoke7__4,smoke7__1,trap_weak_source 
+6   smoke7__15        21.0  W run_v228,run_v220,run_v212           
+7   smoke7__9         21.0  W smoke7__13,smoke7__5,smoke7__14      
+8   smoke7__20        20.0  W smoke7__12,smoke7__7,run_v224        
+9   smoke7__17        18.0  L smoke7__19,run_v229,smoke5__40       
+10  smoke7__16        17.0  W smoke7__0,run_v227,smoke5__39        
+11  run_v228          14.0  L smoke7__15,run_v220,run_v212         
+12  run_v220          14.0  W smoke7__15,run_v228,run_v212         
+13  smoke7__4         13.0  W smoke7__11,smoke7__1,trap_weak_source
+14  run_v221          13.0  L smoke7__10,run_v226,run_v218         
+15  run_v226          12.0  W run_v221,smoke7__10,run_v218         
+16  smoke7__10        12.0  L run_v221,run_v226,run_v218           
+17  smoke7__5         11.0  L smoke7__13,smoke7__9,smoke7__14      
+18  smoke7__12        11.0  L smoke7__20,smoke7__7,run_v224        
+19  smoke7__0         10.0  L smoke7__16,run_v227,smoke5__39       
+20  smoke7__18        10.0  W smoke6__2,run_v222,smoke5__30        
+21  smoke7__3         10.0  L smoke7__21,smoke7__8,run_v225        
+22  smoke7__7         9.0   L smoke7__20,smoke7__12,run_v224       
+23  smoke7__14        9.0   L smoke7__13,smoke7__9,smoke7__5       
+24  smoke7__2         9.0   L run_v219,smoke7__6,run_v24           
+25  run_v225          9.0   L smoke7__21,smoke7__8,smoke7__3       
+26  smoke7__6         8.0   W smoke7__2,run_v219,run_v24           
+27  run_v219          8.0   L smoke7__2,smoke7__6,run_v24          
+28  run_v224          8.0   L smoke7__20,smoke7__12,smoke7__7      
+29  run_v218          6.0   L run_v221,smoke7__10,run_v226         
+30  smoke7__1         5.0   L smoke7__11,smoke7__4,trap_weak_source
+31  run_v227          5.0   L smoke7__16,smoke7__0,smoke5__39      
+32  smoke6__2         5.0   L smoke7__18,run_v222,smoke5__30       
+33  run_v222          4.0   L smoke7__18,smoke6__2,smoke5__30      
+34  smoke5__39        4.0   L smoke7__16,smoke7__0,run_v227        
+35  run_v229          2.0   L smoke7__19,smoke7__17,smoke5__40     
+36  run_v212          0.0   L smoke7__15,run_v228,run_v220         
+37  run_v24           0.0   L smoke7__2,run_v219,smoke7__6         
+38  smoke5__40        0.0   L smoke7__19,smoke7__17,run_v229       
+39  smoke5__30        0.0   L smoke7__18,smoke6__2,run_v222        
+40  trap_weak_source  0.0   L smoke7__11,smoke7__4,smoke7__1       
+
+================================================================================================
+NEXT ROUND PREVIEW (13)
+================================================================================================
+smoke7__13 vs smoke7__10 vs smoke7__18 vs smoke7__3
+smoke7__19 vs run_v220 vs smoke7__2 vs trap_weak_source
+smoke7__8 vs smoke7__16 vs smoke7__7 vs run_v212
+smoke7__21 vs smoke7__4 vs run_v224 vs run_v229
+smoke7__11 vs smoke7__15 vs smoke7__20 vs smoke5__30
+smoke7__9 vs smoke7__17 vs run_v218 vs smoke7__1
+run_v228 vs smoke7__0 vs run_v225 vs run_v24
+run_v221 vs smoke7__5 vs run_v227 vs smoke5__40
+run_v226 vs smoke7__12 vs smoke7__6 vs smoke6__2
+smoke7__14 vs run_v219 vs run_v222 vs smoke5__39
+
+================================================================================================
+ROUND 13 PREVIEW
+================================================================================================
+smoke7__13 vs smoke7__10 vs smoke7__18 vs smoke7__3
+smoke7__19 vs run_v220 vs smoke7__2 vs trap_weak_source
+smoke7__8 vs smoke7__16 vs smoke7__7 vs run_v212
+smoke7__21 vs smoke7__4 vs run_v224 vs run_v229
+smoke7__11 vs smoke7__15 vs smoke7__20 vs smoke5__30
+smoke7__9 vs smoke7__17 vs run_v218 vs smoke7__1
+run_v228 vs smoke7__0 vs run_v225 vs run_v24
+run_v221 vs smoke7__5 vs run_v227 vs smoke5__40
+run_v226 vs smoke7__12 vs smoke7__6 vs smoke6__2
+smoke7__14 vs run_v219 vs run_v222 vs smoke5__39
+
+ROUND 13 [ranked_rounds]
+elapsed_seconds=232.95
+smoke7__13 vs smoke7__10 vs smoke7__18 vs smoke7__3          -> shared=smoke7__10,smoke7__3 wins=12 pts=1 each
+smoke7__19 vs run_v220 vs smoke7__2 vs trap_weak_source      -> winner=smoke7__19 wins=14 pts=4
+smoke7__8 vs smoke7__16 vs smoke7__7 vs run_v212             -> shared=smoke7__7,smoke7__8 wins=11 pts=1 each
+smoke7__21 vs smoke7__4 vs run_v224 vs run_v229              -> winner=smoke7__21 wins=13 pts=4
+smoke7__11 vs smoke7__15 vs smoke7__20 vs smoke5__30         -> winner=smoke7__15 wins=14 pts=4
+smoke7__9 vs smoke7__17 vs run_v218 vs smoke7__1             -> winner=smoke7__17 wins=12 pts=4
+run_v228 vs smoke7__0 vs run_v225 vs run_v24                 -> shared=run_v225,run_v228 wins=14 pts=1 each
+run_v221 vs smoke7__5 vs run_v227 vs smoke5__40              -> winner=run_v227 wins=17 pts=4
+run_v226 vs smoke7__12 vs smoke7__6 vs smoke6__2             -> winner=run_v226 wins=12 pts=4
+smoke7__14 vs run_v219 vs run_v222 vs smoke5__39             -> winner=smoke7__14 wins=11 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 13
+================================================================================================
+rk  agent             pts   last                                   
+--  ----------------  ----  ---------------------------------------
+1   smoke7__13        29.0  L smoke7__10,smoke7__18,smoke7__3      
+2   smoke7__19        29.0  W run_v220,smoke7__2,trap_weak_source  
+3   smoke7__21        26.0  W smoke7__4,run_v224,run_v229          
+4   smoke7__8         26.0  W smoke7__16,smoke7__7,run_v212        
+5   smoke7__15        25.0  W smoke7__11,smoke7__20,smoke5__30     
+6   smoke7__17        22.0  W smoke7__9,run_v218,smoke7__1         
+7   smoke7__11        21.0  L smoke7__15,smoke7__20,smoke5__30     
+8   smoke7__9         21.0  L smoke7__17,run_v218,smoke7__1        
+9   smoke7__20        20.0  L smoke7__11,smoke7__15,smoke5__30     
+10  smoke7__16        17.0  L smoke7__8,smoke7__7,run_v212         
+11  run_v226          16.0  W smoke7__12,smoke7__6,smoke6__2       
+12  run_v228          15.0  W smoke7__0,run_v225,run_v24           
+13  run_v220          14.0  L smoke7__19,smoke7__2,trap_weak_source
+14  smoke7__4         13.0  L smoke7__21,run_v224,run_v229         
+15  run_v221          13.0  L smoke7__5,run_v227,smoke5__40        
+16  smoke7__14        13.0  W run_v219,run_v222,smoke5__39         
+17  smoke7__10        13.0  W smoke7__13,smoke7__18,smoke7__3      
+18  smoke7__5         11.0  L run_v221,run_v227,smoke5__40         
+19  smoke7__3         11.0  W smoke7__13,smoke7__10,smoke7__18     
+20  smoke7__12        11.0  L run_v226,smoke7__6,smoke6__2         
+21  smoke7__7         10.0  W smoke7__8,smoke7__16,run_v212        
+22  smoke7__0         10.0  L run_v228,run_v225,run_v24            
+23  smoke7__18        10.0  L smoke7__13,smoke7__10,smoke7__3      
+24  run_v225          10.0  W run_v228,smoke7__0,run_v24           
+25  run_v227          9.0   W run_v221,smoke7__5,smoke5__40        
+26  smoke7__2         9.0   L smoke7__19,run_v220,trap_weak_source 
+27  smoke7__6         8.0   L run_v226,smoke7__12,smoke6__2        
+28  run_v219          8.0   L smoke7__14,run_v222,smoke5__39       
+29  run_v224          8.0   L smoke7__21,smoke7__4,run_v229        
+30  run_v218          6.0   L smoke7__9,smoke7__17,smoke7__1       
+31  smoke7__1         5.0   L smoke7__9,smoke7__17,run_v218        
+32  smoke6__2         5.0   L run_v226,smoke7__12,smoke7__6        
+33  run_v222          4.0   L smoke7__14,run_v219,smoke5__39       
+34  smoke5__39        4.0   L smoke7__14,run_v219,run_v222         
+35  run_v229          2.0   L smoke7__21,smoke7__4,run_v224        
+36  run_v24           0.0   L run_v228,smoke7__0,run_v225          
+37  run_v212          0.0   L smoke7__8,smoke7__16,smoke7__7       
+38  smoke5__40        0.0   L run_v221,smoke7__5,run_v227          
+39  smoke5__30        0.0   L smoke7__11,smoke7__15,smoke7__20     
+40  trap_weak_source  0.0   L smoke7__19,run_v220,smoke7__2        
+
+================================================================================================
+NEXT ROUND PREVIEW (14)
+================================================================================================
+smoke7__13 vs smoke7__7 vs smoke6__2 vs run_v229
+smoke7__19 vs smoke7__11 vs smoke7__9 vs smoke7__16
+smoke7__21 vs smoke7__2 vs run_v218 vs smoke5__30
+smoke7__8 vs smoke7__12 vs run_v222 vs trap_weak_source
+smoke7__15 vs smoke7__0 vs smoke7__18 vs smoke7__1
+smoke7__17 vs smoke7__20 vs run_v225 vs run_v219
+run_v226 vs run_v220 vs smoke7__14 vs smoke7__3
+run_v228 vs smoke7__10 vs smoke7__5 vs run_v227
+smoke7__4 vs run_v221 vs run_v224 vs smoke5__39
+smoke7__6 vs run_v24 vs run_v212 vs smoke5__40
+
+================================================================================================
+ROUND 14 PREVIEW
+================================================================================================
+smoke7__13 vs smoke7__7 vs smoke6__2 vs run_v229
+smoke7__19 vs smoke7__11 vs smoke7__9 vs smoke7__16
+smoke7__21 vs smoke7__2 vs run_v218 vs smoke5__30
+smoke7__8 vs smoke7__12 vs run_v222 vs trap_weak_source
+smoke7__15 vs smoke7__0 vs smoke7__18 vs smoke7__1
+smoke7__17 vs smoke7__20 vs run_v225 vs run_v219
+run_v226 vs run_v220 vs smoke7__14 vs smoke7__3
+run_v228 vs smoke7__10 vs smoke7__5 vs run_v227
+smoke7__4 vs run_v221 vs run_v224 vs smoke5__39
+smoke7__6 vs run_v24 vs run_v212 vs smoke5__40
+
+ROUND 14 [ranked_rounds]
+elapsed_seconds=226.08
+smoke7__13 vs smoke7__7 vs smoke6__2 vs run_v229             -> shared=run_v229,smoke7__7 wins=13 pts=1 each
+smoke7__19 vs smoke7__11 vs smoke7__9 vs smoke7__16          -> winner=smoke7__19 wins=11 pts=4
+smoke7__21 vs smoke7__2 vs run_v218 vs smoke5__30            -> winner=smoke7__21 wins=14 pts=4
+smoke7__8 vs smoke7__12 vs run_v222 vs trap_weak_source      -> shared=run_v222,smoke7__12 wins=14 pts=1 each
+smoke7__15 vs smoke7__0 vs smoke7__18 vs smoke7__1           -> shared=smoke7__15,smoke7__18 wins=11 pts=1 each
+smoke7__17 vs smoke7__20 vs run_v225 vs run_v219             -> winner=run_v219 wins=16 pts=4
+run_v226 vs run_v220 vs smoke7__14 vs smoke7__3              -> winner=smoke7__14 wins=13 pts=4
+run_v228 vs smoke7__10 vs smoke7__5 vs run_v227              -> winner=run_v227 wins=13 pts=4
+smoke7__4 vs run_v221 vs run_v224 vs smoke5__39              -> winner=smoke7__4 wins=14 pts=4
+smoke7__6 vs run_v24 vs run_v212 vs smoke5__40               -> winner=smoke5__40 wins=12 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 14
+================================================================================================
+rk  agent             pts   last                                   
+--  ----------------  ----  ---------------------------------------
+1   smoke7__19        33.0  W smoke7__11,smoke7__9,smoke7__16      
+2   smoke7__21        30.0  W smoke7__2,run_v218,smoke5__30        
+3   smoke7__13        29.0  L smoke7__7,smoke6__2,run_v229         
+4   smoke7__15        26.0  W smoke7__0,smoke7__18,smoke7__1       
+5   smoke7__8         26.0  L smoke7__12,run_v222,trap_weak_source 
+6   smoke7__17        22.0  L smoke7__20,run_v225,run_v219         
+7   smoke7__11        21.0  L smoke7__19,smoke7__9,smoke7__16      
+8   smoke7__9         21.0  L smoke7__19,smoke7__11,smoke7__16     
+9   smoke7__20        20.0  L smoke7__17,run_v225,run_v219         
+10  smoke7__4         17.0  W run_v221,run_v224,smoke5__39         
+11  smoke7__14        17.0  W run_v226,run_v220,smoke7__3          
+12  smoke7__16        17.0  L smoke7__19,smoke7__11,smoke7__9      
+13  run_v226          16.0  L run_v220,smoke7__14,smoke7__3        
+14  run_v228          15.0  L smoke7__10,smoke7__5,run_v227        
+15  run_v220          14.0  L run_v226,smoke7__14,smoke7__3        
+16  run_v221          13.0  L smoke7__4,run_v224,smoke5__39        
+17  run_v227          13.0  W run_v228,smoke7__10,smoke7__5        
+18  smoke7__10        13.0  L run_v228,smoke7__5,run_v227          
+19  smoke7__12        12.0  W smoke7__8,run_v222,trap_weak_source  
+20  run_v219          12.0  W smoke7__17,smoke7__20,run_v225       
+21  smoke7__7         11.0  W smoke7__13,smoke6__2,run_v229        
+22  smoke7__5         11.0  L run_v228,smoke7__10,run_v227         
+23  smoke7__18        11.0  W smoke7__15,smoke7__0,smoke7__1       
+24  smoke7__3         11.0  L run_v226,run_v220,smoke7__14         
+25  smoke7__0         10.0  L smoke7__15,smoke7__18,smoke7__1      
+26  run_v225          10.0  L smoke7__17,smoke7__20,run_v219       
+27  smoke7__2         9.0   L smoke7__21,run_v218,smoke5__30       
+28  smoke7__6         8.0   L run_v24,run_v212,smoke5__40          
+29  run_v224          8.0   L smoke7__4,run_v221,smoke5__39        
+30  run_v218          6.0   L smoke7__21,smoke7__2,smoke5__30      
+31  smoke7__1         5.0   L smoke7__15,smoke7__0,smoke7__18      
+32  run_v222          5.0   W smoke7__8,smoke7__12,trap_weak_source
+33  smoke6__2         5.0   L smoke7__13,smoke7__7,run_v229        
+34  smoke5__39        4.0   L smoke7__4,run_v221,run_v224          
+35  smoke5__40        4.0   W smoke7__6,run_v24,run_v212           
+36  run_v229          3.0   W smoke7__13,smoke7__7,smoke6__2       
+37  run_v212          0.0   L smoke7__6,run_v24,smoke5__40         
+38  run_v24           0.0   L smoke7__6,run_v212,smoke5__40        
+39  smoke5__30        0.0   L smoke7__21,smoke7__2,run_v218        
+40  trap_weak_source  0.0   L smoke7__8,smoke7__12,run_v222        
+
+================================================================================================
+NEXT ROUND PREVIEW (15)
+================================================================================================
+smoke7__19 vs run_v227 vs smoke7__18 vs run_v212
+smoke7__21 vs run_v219 vs smoke7__7 vs smoke5__40
+smoke7__13 vs run_v220 vs smoke7__12 vs run_v24
+smoke7__15 vs smoke7__20 vs smoke7__16 vs trap_weak_source
+smoke7__8 vs smoke7__9 vs smoke7__6 vs smoke5__30
+smoke7__17 vs smoke7__3 vs smoke7__0 vs run_v224
+smoke7__11 vs smoke7__14 vs smoke7__2 vs run_v218
+smoke7__4 vs run_v226 vs smoke7__10 vs run_v229
+run_v228 vs run_v225 vs smoke7__1 vs run_v222
+run_v221 vs smoke7__5 vs smoke6__2 vs smoke5__39
+
+================================================================================================
+ROUND 15 PREVIEW
+================================================================================================
+smoke7__19 vs run_v227 vs smoke7__18 vs run_v212
+smoke7__21 vs run_v219 vs smoke7__7 vs smoke5__40
+smoke7__13 vs run_v220 vs smoke7__12 vs run_v24
+smoke7__15 vs smoke7__20 vs smoke7__16 vs trap_weak_source
+smoke7__8 vs smoke7__9 vs smoke7__6 vs smoke5__30
+smoke7__17 vs smoke7__3 vs smoke7__0 vs run_v224
+smoke7__11 vs smoke7__14 vs smoke7__2 vs run_v218
+smoke7__4 vs run_v226 vs smoke7__10 vs run_v229
+run_v228 vs run_v225 vs smoke7__1 vs run_v222
+run_v221 vs smoke7__5 vs smoke6__2 vs smoke5__39
+
+ROUND 15 [ranked_rounds]
+elapsed_seconds=237.51
+smoke7__19 vs run_v227 vs smoke7__18 vs run_v212             -> winner=smoke7__19 wins=16 pts=4
+smoke7__21 vs run_v219 vs smoke7__7 vs smoke5__40            -> winner=run_v219 wins=15 pts=4
+smoke7__13 vs run_v220 vs smoke7__12 vs run_v24              -> winner=smoke7__12 wins=12 pts=4
+smoke7__15 vs smoke7__20 vs smoke7__16 vs trap_weak_source   -> winner=smoke7__15 wins=15 pts=4
+smoke7__8 vs smoke7__9 vs smoke7__6 vs smoke5__30            -> shared=smoke7__8,smoke7__9 wins=12 pts=1 each
+smoke7__17 vs smoke7__3 vs smoke7__0 vs run_v224             -> shared=smoke7__0,smoke7__17 wins=11 pts=1 each
+smoke7__11 vs smoke7__14 vs smoke7__2 vs run_v218            -> winner=smoke7__11 wins=14 pts=4
+smoke7__4 vs run_v226 vs smoke7__10 vs run_v229              -> winner=smoke7__4 wins=13 pts=4
+run_v228 vs run_v225 vs smoke7__1 vs run_v222                -> winner=run_v222 wins=11 pts=4
+run_v221 vs smoke7__5 vs smoke6__2 vs smoke5__39             -> winner=smoke7__5 wins=14 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 15
+================================================================================================
+rk  agent             pts   last                                    
+--  ----------------  ----  ----------------------------------------
+1   smoke7__19        37.0  W run_v227,smoke7__18,run_v212          
+2   smoke7__21        30.0  L run_v219,smoke7__7,smoke5__40         
+3   smoke7__15        30.0  W smoke7__20,smoke7__16,trap_weak_source
+4   smoke7__13        29.0  L run_v220,smoke7__12,run_v24           
+5   smoke7__8         27.0  W smoke7__9,smoke7__6,smoke5__30        
+6   smoke7__11        25.0  W smoke7__14,smoke7__2,run_v218         
+7   smoke7__17        23.0  W smoke7__3,smoke7__0,run_v224          
+8   smoke7__9         22.0  W smoke7__8,smoke7__6,smoke5__30        
+9   smoke7__4         21.0  W run_v226,smoke7__10,run_v229          
+10  smoke7__20        20.0  L smoke7__15,smoke7__16,trap_weak_source
+11  smoke7__14        17.0  L smoke7__11,smoke7__2,run_v218         
+12  smoke7__16        17.0  L smoke7__15,smoke7__20,trap_weak_source
+13  run_v226          16.0  L smoke7__4,smoke7__10,run_v229         
+14  smoke7__12        16.0  W smoke7__13,run_v220,run_v24           
+15  run_v219          16.0  W smoke7__21,smoke7__7,smoke5__40       
+16  run_v228          15.0  L run_v225,smoke7__1,run_v222           
+17  smoke7__5         15.0  W run_v221,smoke6__2,smoke5__39         
+18  run_v220          14.0  L smoke7__13,smoke7__12,run_v24         
+19  run_v221          13.0  L smoke7__5,smoke6__2,smoke5__39        
+20  run_v227          13.0  L smoke7__19,smoke7__18,run_v212        
+21  smoke7__10        13.0  L smoke7__4,run_v226,run_v229           
+22  smoke7__7         11.0  L smoke7__21,run_v219,smoke5__40        
+23  smoke7__18        11.0  L smoke7__19,run_v227,run_v212          
+24  smoke7__0         11.0  W smoke7__17,smoke7__3,run_v224         
+25  smoke7__3         11.0  L smoke7__17,smoke7__0,run_v224         
+26  run_v225          10.0  L run_v228,smoke7__1,run_v222           
+27  run_v222          9.0   W run_v228,run_v225,smoke7__1           
+28  smoke7__2         9.0   L smoke7__11,smoke7__14,run_v218        
+29  smoke7__6         8.0   L smoke7__8,smoke7__9,smoke5__30        
+30  run_v224          8.0   L smoke7__17,smoke7__3,smoke7__0        
+31  run_v218          6.0   L smoke7__11,smoke7__14,smoke7__2       
+32  smoke7__1         5.0   L run_v228,run_v225,run_v222            
+33  smoke6__2         5.0   L run_v221,smoke7__5,smoke5__39         
+34  smoke5__39        4.0   L run_v221,smoke7__5,smoke6__2          
+35  smoke5__40        4.0   L smoke7__21,run_v219,smoke7__7         
+36  run_v229          3.0   L smoke7__4,run_v226,smoke7__10         
+37  run_v212          0.0   L smoke7__19,run_v227,smoke7__18        
+38  run_v24           0.0   L smoke7__13,run_v220,smoke7__12        
+39  smoke5__30        0.0   L smoke7__8,smoke7__9,smoke7__6         
+40  trap_weak_source  0.0   L smoke7__15,smoke7__20,smoke7__16      
+
+================================================================================================
+NEXT ROUND PREVIEW (16)
+================================================================================================
+smoke7__19 vs smoke7__8 vs smoke7__5 vs run_v24
+smoke7__21 vs smoke7__9 vs smoke7__3 vs smoke5__39
+smoke7__15 vs run_v221 vs smoke7__7 vs run_v222
+smoke7__13 vs run_v228 vs smoke7__0 vs smoke5__30
+smoke7__11 vs smoke7__12 vs run_v224 vs smoke7__1
+smoke7__17 vs run_v227 vs smoke7__6 vs run_v218
+smoke7__4 vs smoke7__20 vs smoke7__14 vs smoke6__2
+smoke7__16 vs run_v226 vs run_v225 vs smoke5__40
+run_v219 vs run_v220 vs smoke7__10 vs smoke7__18
+smoke7__2 vs run_v229 vs run_v212 vs trap_weak_source
+
+================================================================================================
+ROUND 16 PREVIEW
+================================================================================================
+smoke7__19 vs smoke7__8 vs smoke7__5 vs run_v24
+smoke7__21 vs smoke7__9 vs smoke7__3 vs smoke5__39
+smoke7__15 vs run_v221 vs smoke7__7 vs run_v222
+smoke7__13 vs run_v228 vs smoke7__0 vs smoke5__30
+smoke7__11 vs smoke7__12 vs run_v224 vs smoke7__1
+smoke7__17 vs run_v227 vs smoke7__6 vs run_v218
+smoke7__4 vs smoke7__20 vs smoke7__14 vs smoke6__2
+smoke7__16 vs run_v226 vs run_v225 vs smoke5__40
+run_v219 vs run_v220 vs smoke7__10 vs smoke7__18
+smoke7__2 vs run_v229 vs run_v212 vs trap_weak_source
+
+ROUND 16 [ranked_rounds]
+elapsed_seconds=297.59
+smoke7__19 vs smoke7__8 vs smoke7__5 vs run_v24              -> winner=smoke7__5 wins=13 pts=4
+smoke7__21 vs smoke7__9 vs smoke7__3 vs smoke5__39           -> winner=smoke7__21 wins=15 pts=4
+smoke7__15 vs run_v221 vs smoke7__7 vs run_v222              -> shared=run_v221,smoke7__7 wins=11 pts=1 each
+smoke7__13 vs run_v228 vs smoke7__0 vs smoke5__30            -> winner=run_v228 wins=14 pts=4
+smoke7__11 vs smoke7__12 vs run_v224 vs smoke7__1            -> winner=smoke7__1 wins=15 pts=4
+smoke7__17 vs run_v227 vs smoke7__6 vs run_v218              -> winner=smoke7__17 wins=14 pts=4
+smoke7__4 vs smoke7__20 vs smoke7__14 vs smoke6__2           -> winner=smoke7__20 wins=11 pts=4
+smoke7__16 vs run_v226 vs run_v225 vs smoke5__40             -> winner=run_v226 wins=12 pts=4
+run_v219 vs run_v220 vs smoke7__10 vs smoke7__18             -> shared=run_v220,smoke7__10 wins=10 pts=1 each
+smoke7__2 vs run_v229 vs run_v212 vs trap_weak_source        -> winner=run_v212 wins=14 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 16
+================================================================================================
+rk  agent             pts   last                                 
+--  ----------------  ----  -------------------------------------
+1   smoke7__19        37.0  L smoke7__8,smoke7__5,run_v24        
+2   smoke7__21        34.0  W smoke7__9,smoke7__3,smoke5__39     
+3   smoke7__15        30.0  L run_v221,smoke7__7,run_v222        
+4   smoke7__13        29.0  L run_v228,smoke7__0,smoke5__30      
+5   smoke7__17        27.0  W run_v227,smoke7__6,run_v218        
+6   smoke7__8         27.0  L smoke7__19,smoke7__5,run_v24       
+7   smoke7__11        25.0  L smoke7__12,run_v224,smoke7__1      
+8   smoke7__20        24.0  W smoke7__4,smoke7__14,smoke6__2     
+9   smoke7__9         22.0  L smoke7__21,smoke7__3,smoke5__39    
+10  smoke7__4         21.0  L smoke7__20,smoke7__14,smoke6__2    
+11  run_v226          20.0  W smoke7__16,run_v225,smoke5__40     
+12  run_v228          19.0  W smoke7__13,smoke7__0,smoke5__30    
+13  smoke7__5         19.0  W smoke7__19,smoke7__8,run_v24       
+14  smoke7__14        17.0  L smoke7__4,smoke7__20,smoke6__2     
+15  smoke7__16        17.0  L run_v226,run_v225,smoke5__40       
+16  smoke7__12        16.0  L smoke7__11,run_v224,smoke7__1      
+17  run_v219          16.0  L run_v220,smoke7__10,smoke7__18     
+18  run_v220          15.0  W run_v219,smoke7__10,smoke7__18     
+19  run_v221          14.0  W smoke7__15,smoke7__7,run_v222      
+20  smoke7__10        14.0  W run_v219,run_v220,smoke7__18       
+21  run_v227          13.0  L smoke7__17,smoke7__6,run_v218      
+22  smoke7__7         12.0  W smoke7__15,run_v221,run_v222       
+23  smoke7__18        11.0  L run_v219,run_v220,smoke7__10       
+24  smoke7__0         11.0  L smoke7__13,run_v228,smoke5__30     
+25  smoke7__3         11.0  L smoke7__21,smoke7__9,smoke5__39    
+26  run_v225          10.0  L smoke7__16,run_v226,smoke5__40     
+27  run_v222          9.0   L smoke7__15,run_v221,smoke7__7      
+28  smoke7__1         9.0   W smoke7__11,smoke7__12,run_v224     
+29  smoke7__2         9.0   L run_v229,run_v212,trap_weak_source 
+30  smoke7__6         8.0   L smoke7__17,run_v227,run_v218       
+31  run_v224          8.0   L smoke7__11,smoke7__12,smoke7__1    
+32  run_v218          6.0   L smoke7__17,run_v227,smoke7__6      
+33  smoke6__2         5.0   L smoke7__4,smoke7__20,smoke7__14    
+34  run_v212          4.0   W smoke7__2,run_v229,trap_weak_source
+35  smoke5__39        4.0   L smoke7__21,smoke7__9,smoke7__3     
+36  smoke5__40        4.0   L smoke7__16,run_v226,run_v225       
+37  run_v229          3.0   L smoke7__2,run_v212,trap_weak_source
+38  run_v24           0.0   L smoke7__19,smoke7__8,smoke7__5     
+39  smoke5__30        0.0   L smoke7__13,run_v228,smoke7__0      
+40  trap_weak_source  0.0   L smoke7__2,run_v229,run_v212        
+
+================================================================================================
+NEXT ROUND PREVIEW (17)
+================================================================================================
+smoke7__19 vs smoke7__21 vs run_v222 vs run_v212
+smoke7__15 vs smoke7__4 vs run_v225 vs smoke5__30
+smoke7__13 vs smoke7__20 vs smoke5__39 vs trap_weak_source
+smoke7__17 vs smoke7__8 vs smoke7__11 vs smoke5__40
+smoke7__9 vs run_v228 vs run_v219 vs smoke7__3
+run_v226 vs smoke7__12 vs run_v227 vs run_v229
+smoke7__5 vs smoke7__14 vs smoke7__16 vs run_v220
+run_v221 vs smoke7__10 vs smoke7__7 vs smoke7__0
+smoke7__18 vs smoke7__1 vs smoke7__2 vs run_v224
+smoke7__6 vs run_v218 vs smoke6__2 vs run_v24
+
+================================================================================================
+ROUND 17 PREVIEW
+================================================================================================
+smoke7__19 vs smoke7__21 vs run_v222 vs run_v212
+smoke7__15 vs smoke7__4 vs run_v225 vs smoke5__30
+smoke7__13 vs smoke7__20 vs smoke5__39 vs trap_weak_source
+smoke7__17 vs smoke7__8 vs smoke7__11 vs smoke5__40
+smoke7__9 vs run_v228 vs run_v219 vs smoke7__3
+run_v226 vs smoke7__12 vs run_v227 vs run_v229
+smoke7__5 vs smoke7__14 vs smoke7__16 vs run_v220
+run_v221 vs smoke7__10 vs smoke7__7 vs smoke7__0
+smoke7__18 vs smoke7__1 vs smoke7__2 vs run_v224
+smoke7__6 vs run_v218 vs smoke6__2 vs run_v24
+
+ROUND 17 [ranked_rounds]
+elapsed_seconds=302.53
+smoke7__19 vs smoke7__21 vs run_v222 vs run_v212             -> winner=run_v222 wins=13 pts=4
+smoke7__15 vs smoke7__4 vs run_v225 vs smoke5__30            -> winner=smoke7__4 wins=14 pts=4
+smoke7__13 vs smoke7__20 vs smoke5__39 vs trap_weak_source   -> winner=smoke7__13 wins=17 pts=4
+smoke7__17 vs smoke7__8 vs smoke7__11 vs smoke5__40          -> winner=smoke7__11 wins=14 pts=4
+smoke7__9 vs run_v228 vs run_v219 vs smoke7__3               -> winner=smoke7__3 wins=13 pts=4
+run_v226 vs smoke7__12 vs run_v227 vs run_v229               -> winner=run_v227 wins=15 pts=4
+smoke7__5 vs smoke7__14 vs smoke7__16 vs run_v220            -> shared=run_v220,smoke7__14 wins=12 pts=1 each
+run_v221 vs smoke7__10 vs smoke7__7 vs smoke7__0             -> winner=smoke7__10 wins=10 pts=4
+smoke7__18 vs smoke7__1 vs smoke7__2 vs run_v224             -> winner=smoke7__2 wins=11 pts=4
+smoke7__6 vs run_v218 vs smoke6__2 vs run_v24                -> winner=smoke6__2 wins=11 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 17
+================================================================================================
+rk  agent             pts   last                                    
+--  ----------------  ----  ----------------------------------------
+1   smoke7__19        37.0  L smoke7__21,run_v222,run_v212          
+2   smoke7__21        34.0  L smoke7__19,run_v222,run_v212          
+3   smoke7__13        33.0  W smoke7__20,smoke5__39,trap_weak_source
+4   smoke7__15        30.0  L smoke7__4,run_v225,smoke5__30         
+5   smoke7__11        29.0  W smoke7__17,smoke7__8,smoke5__40       
+6   smoke7__17        27.0  L smoke7__8,smoke7__11,smoke5__40       
+7   smoke7__8         27.0  L smoke7__17,smoke7__11,smoke5__40      
+8   smoke7__4         25.0  W smoke7__15,run_v225,smoke5__30        
+9   smoke7__20        24.0  L smoke7__13,smoke5__39,trap_weak_source
+10  smoke7__9         22.0  L run_v228,run_v219,smoke7__3           
+11  run_v226          20.0  L smoke7__12,run_v227,run_v229          
+12  run_v228          19.0  L smoke7__9,run_v219,smoke7__3          
+13  smoke7__5         19.0  L smoke7__14,smoke7__16,run_v220        
+14  smoke7__14        18.0  W smoke7__5,smoke7__16,run_v220         
+15  smoke7__10        18.0  W run_v221,smoke7__7,smoke7__0          
+16  run_v227          17.0  W run_v226,smoke7__12,run_v229          
+17  smoke7__16        17.0  L smoke7__5,smoke7__14,run_v220         
+18  run_v220          16.0  W smoke7__5,smoke7__14,smoke7__16       
+19  smoke7__12        16.0  L run_v226,run_v227,run_v229            
+20  run_v219          16.0  L smoke7__9,run_v228,smoke7__3          
+21  smoke7__3         15.0  W smoke7__9,run_v228,run_v219           
+22  run_v221          14.0  L smoke7__10,smoke7__7,smoke7__0        
+23  run_v222          13.0  W smoke7__19,smoke7__21,run_v212        
+24  smoke7__2         13.0  W smoke7__18,smoke7__1,run_v224         
+25  smoke7__7         12.0  L run_v221,smoke7__10,smoke7__0         
+26  smoke7__0         11.0  L run_v221,smoke7__10,smoke7__7         
+27  smoke7__18        11.0  L smoke7__1,smoke7__2,run_v224          
+28  run_v225          10.0  L smoke7__15,smoke7__4,smoke5__30       
+29  smoke7__1         9.0   L smoke7__18,smoke7__2,run_v224         
+30  smoke6__2         9.0   W smoke7__6,run_v218,run_v24            
+31  smoke7__6         8.0   L run_v218,smoke6__2,run_v24            
+32  run_v224          8.0   L smoke7__18,smoke7__1,smoke7__2        
+33  run_v218          6.0   L smoke7__6,smoke6__2,run_v24           
+34  run_v212          4.0   L smoke7__19,smoke7__21,run_v222        
+35  smoke5__39        4.0   L smoke7__13,smoke7__20,trap_weak_source
+36  smoke5__40        4.0   L smoke7__17,smoke7__8,smoke7__11       
+37  run_v229          3.0   L run_v226,smoke7__12,run_v227          
+38  run_v24           0.0   L smoke7__6,run_v218,smoke6__2          
+39  smoke5__30        0.0   L smoke7__15,smoke7__4,run_v225         
+40  trap_weak_source  0.0   L smoke7__13,smoke7__20,smoke5__39      
+
+================================================================================================
+NEXT ROUND PREVIEW (18)
+================================================================================================
+smoke7__19 vs smoke7__15 vs smoke7__5 vs trap_weak_source
+smoke7__21 vs smoke7__13 vs smoke7__17 vs run_v24
+smoke7__11 vs run_v227 vs smoke7__3 vs run_v222
+smoke7__8 vs smoke7__20 vs run_v226 vs run_v228
+smoke7__4 vs smoke7__9 vs run_v220 vs smoke7__2
+smoke7__14 vs smoke7__12 vs run_v219 vs run_v221
+smoke7__10 vs smoke7__16 vs smoke7__1 vs smoke7__6
+smoke7__7 vs smoke7__18 vs run_v225 vs smoke6__2
+smoke7__0 vs run_v224 vs run_v218 vs smoke5__39
+run_v212 vs smoke5__40 vs run_v229 vs smoke5__30
+
+================================================================================================
+ROUND 18 PREVIEW
+================================================================================================
+smoke7__19 vs smoke7__15 vs smoke7__5 vs trap_weak_source
+smoke7__21 vs smoke7__13 vs smoke7__17 vs run_v24
+smoke7__11 vs run_v227 vs smoke7__3 vs run_v222
+smoke7__8 vs smoke7__20 vs run_v226 vs run_v228
+smoke7__4 vs smoke7__9 vs run_v220 vs smoke7__2
+smoke7__14 vs smoke7__12 vs run_v219 vs run_v221
+smoke7__10 vs smoke7__16 vs smoke7__1 vs smoke7__6
+smoke7__7 vs smoke7__18 vs run_v225 vs smoke6__2
+smoke7__0 vs run_v224 vs run_v218 vs smoke5__39
+run_v212 vs smoke5__40 vs run_v229 vs smoke5__30
+
+ROUND 18 [ranked_rounds]
+elapsed_seconds=247.31
+smoke7__19 vs smoke7__15 vs smoke7__5 vs trap_weak_source    -> winner=smoke7__15 wins=19 pts=4
+smoke7__21 vs smoke7__13 vs smoke7__17 vs run_v24            -> winner=smoke7__17 wins=14 pts=4
+smoke7__11 vs run_v227 vs smoke7__3 vs run_v222              -> shared=run_v222,smoke7__3 wins=10 pts=1 each
+smoke7__8 vs smoke7__20 vs run_v226 vs run_v228              -> winner=smoke7__20 wins=17 pts=4
+smoke7__4 vs smoke7__9 vs run_v220 vs smoke7__2              -> winner=smoke7__4 wins=12 pts=4
+smoke7__14 vs smoke7__12 vs run_v219 vs run_v221             -> winner=smoke7__12 wins=18 pts=4
+smoke7__10 vs smoke7__16 vs smoke7__1 vs smoke7__6           -> winner=smoke7__1 wins=12 pts=4
+smoke7__7 vs smoke7__18 vs run_v225 vs smoke6__2             -> winner=run_v225 wins=12 pts=4
+smoke7__0 vs run_v224 vs run_v218 vs smoke5__39              -> winner=run_v224 wins=11 pts=4
+run_v212 vs smoke5__40 vs run_v229 vs smoke5__30             -> winner=run_v229 wins=14 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 18
+================================================================================================
+rk  agent             pts   last                                    
+--  ----------------  ----  ----------------------------------------
+1   smoke7__19        37.0  L smoke7__15,smoke7__5,trap_weak_source 
+2   smoke7__21        34.0  L smoke7__13,smoke7__17,run_v24         
+3   smoke7__15        34.0  W smoke7__19,smoke7__5,trap_weak_source 
+4   smoke7__13        33.0  L smoke7__21,smoke7__17,run_v24         
+5   smoke7__17        31.0  W smoke7__21,smoke7__13,run_v24         
+6   smoke7__4         29.0  W smoke7__9,run_v220,smoke7__2          
+7   smoke7__11        29.0  L run_v227,smoke7__3,run_v222           
+8   smoke7__20        28.0  W smoke7__8,run_v226,run_v228           
+9   smoke7__8         27.0  L smoke7__20,run_v226,run_v228          
+10  smoke7__9         22.0  L smoke7__4,run_v220,smoke7__2          
+11  smoke7__12        20.0  W smoke7__14,run_v219,run_v221          
+12  run_v226          20.0  L smoke7__8,smoke7__20,run_v228         
+13  run_v228          19.0  L smoke7__8,smoke7__20,run_v226         
+14  smoke7__5         19.0  L smoke7__19,smoke7__15,trap_weak_source
+15  smoke7__14        18.0  L smoke7__12,run_v219,run_v221          
+16  smoke7__10        18.0  L smoke7__16,smoke7__1,smoke7__6        
+17  run_v227          17.0  L smoke7__11,smoke7__3,run_v222         
+18  smoke7__16        17.0  L smoke7__10,smoke7__1,smoke7__6        
+19  run_v220          16.0  L smoke7__4,smoke7__9,smoke7__2         
+20  smoke7__3         16.0  W smoke7__11,run_v227,run_v222          
+21  run_v219          16.0  L smoke7__14,smoke7__12,run_v221        
+22  run_v221          14.0  L smoke7__14,smoke7__12,run_v219        
+23  run_v222          14.0  W smoke7__11,run_v227,smoke7__3         
+24  run_v225          14.0  W smoke7__7,smoke7__18,smoke6__2        
+25  smoke7__2         13.0  L smoke7__4,smoke7__9,run_v220          
+26  smoke7__1         13.0  W smoke7__10,smoke7__16,smoke7__6       
+27  smoke7__7         12.0  L smoke7__18,run_v225,smoke6__2         
+28  run_v224          12.0  W smoke7__0,run_v218,smoke5__39         
+29  smoke7__0         11.0  L run_v224,run_v218,smoke5__39          
+30  smoke7__18        11.0  L smoke7__7,run_v225,smoke6__2          
+31  smoke6__2         9.0   L smoke7__7,smoke7__18,run_v225         
+32  smoke7__6         8.0   L smoke7__10,smoke7__16,smoke7__1       
+33  run_v229          7.0   W run_v212,smoke5__40,smoke5__30        
+34  run_v218          6.0   L smoke7__0,run_v224,smoke5__39         
+35  run_v212          4.0   L smoke5__40,run_v229,smoke5__30        
+36  smoke5__39        4.0   L smoke7__0,run_v224,run_v218           
+37  smoke5__40        4.0   L run_v212,run_v229,smoke5__30          
+38  run_v24           0.0   L smoke7__21,smoke7__13,smoke7__17      
+39  smoke5__30        0.0   L run_v212,smoke5__40,run_v229          
+40  trap_weak_source  0.0   L smoke7__19,smoke7__15,smoke7__5       
+
+================================================================================================
+NEXT ROUND PREVIEW (19)
+================================================================================================
+smoke7__19 vs smoke7__17 vs smoke7__4 vs run_v228
+smoke7__21 vs smoke7__11 vs smoke7__12 vs smoke7__5
+smoke7__15 vs smoke7__8 vs smoke7__14 vs smoke7__10
+smoke7__13 vs smoke7__16 vs smoke7__3 vs run_v219
+smoke7__20 vs run_v220 vs run_v222 vs run_v224
+smoke7__9 vs run_v226 vs run_v221 vs smoke7__1
+run_v227 vs run_v225 vs smoke7__6 vs smoke5__39
+smoke7__2 vs smoke7__0 vs smoke6__2 vs smoke5__40
+smoke7__7 vs run_v229 vs run_v218 vs smoke5__30
+smoke7__18 vs run_v212 vs run_v24 vs trap_weak_source
+
+================================================================================================
+ROUND 19 PREVIEW
+================================================================================================
+smoke7__19 vs smoke7__17 vs smoke7__4 vs run_v228
+smoke7__21 vs smoke7__11 vs smoke7__12 vs smoke7__5
+smoke7__15 vs smoke7__8 vs smoke7__14 vs smoke7__10
+smoke7__13 vs smoke7__16 vs smoke7__3 vs run_v219
+smoke7__20 vs run_v220 vs run_v222 vs run_v224
+smoke7__9 vs run_v226 vs run_v221 vs smoke7__1
+run_v227 vs run_v225 vs smoke7__6 vs smoke5__39
+smoke7__2 vs smoke7__0 vs smoke6__2 vs smoke5__40
+smoke7__7 vs run_v229 vs run_v218 vs smoke5__30
+smoke7__18 vs run_v212 vs run_v24 vs trap_weak_source
+
+ROUND 19 [ranked_rounds]
+elapsed_seconds=222.17
+smoke7__19 vs smoke7__17 vs smoke7__4 vs run_v228            -> winner=smoke7__17 wins=11 pts=4
+smoke7__21 vs smoke7__11 vs smoke7__12 vs smoke7__5          -> winner=smoke7__11 wins=12 pts=4
+smoke7__15 vs smoke7__8 vs smoke7__14 vs smoke7__10          -> winner=smoke7__8 wins=11 pts=4
+smoke7__13 vs smoke7__16 vs smoke7__3 vs run_v219            -> shared=smoke7__13,smoke7__16,smoke7__3 wins=10 pts=1 each
+smoke7__20 vs run_v220 vs run_v222 vs run_v224               -> shared=run_v224,smoke7__20 wins=11 pts=1 each
+smoke7__9 vs run_v226 vs run_v221 vs smoke7__1               -> winner=smoke7__9 wins=11 pts=4
+run_v227 vs run_v225 vs smoke7__6 vs smoke5__39              -> winner=smoke7__6 wins=13 pts=4
+smoke7__2 vs smoke7__0 vs smoke6__2 vs smoke5__40            -> winner=smoke6__2 wins=14 pts=4
+smoke7__7 vs run_v229 vs run_v218 vs smoke5__30              -> winner=smoke7__7 wins=14 pts=4
+smoke7__18 vs run_v212 vs run_v24 vs trap_weak_source        -> winner=smoke7__18 wins=17 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 19
+================================================================================================
+rk  agent             pts   last                                  
+--  ----------------  ----  --------------------------------------
+1   smoke7__19        37.0  L smoke7__17,smoke7__4,run_v228       
+2   smoke7__17        35.0  W smoke7__19,smoke7__4,run_v228       
+3   smoke7__21        34.0  L smoke7__11,smoke7__12,smoke7__5     
+4   smoke7__13        34.0  W smoke7__16,smoke7__3,run_v219       
+5   smoke7__15        34.0  L smoke7__8,smoke7__14,smoke7__10     
+6   smoke7__11        33.0  W smoke7__21,smoke7__12,smoke7__5     
+7   smoke7__8         31.0  W smoke7__15,smoke7__14,smoke7__10    
+8   smoke7__4         29.0  L smoke7__19,smoke7__17,run_v228      
+9   smoke7__20        29.0  W run_v220,run_v222,run_v224          
+10  smoke7__9         26.0  W run_v226,run_v221,smoke7__1         
+11  smoke7__12        20.0  L smoke7__21,smoke7__11,smoke7__5     
+12  run_v226          20.0  L smoke7__9,run_v221,smoke7__1        
+13  run_v228          19.0  L smoke7__19,smoke7__17,smoke7__4     
+14  smoke7__5         19.0  L smoke7__21,smoke7__11,smoke7__12    
+15  smoke7__14        18.0  L smoke7__15,smoke7__8,smoke7__10     
+16  smoke7__10        18.0  L smoke7__15,smoke7__8,smoke7__14     
+17  smoke7__16        18.0  W smoke7__13,smoke7__3,run_v219       
+18  run_v227          17.0  L run_v225,smoke7__6,smoke5__39       
+19  smoke7__3         17.0  W smoke7__13,smoke7__16,run_v219      
+20  run_v220          16.0  L smoke7__20,run_v222,run_v224        
+21  smoke7__7         16.0  W run_v229,run_v218,smoke5__30        
+22  run_v219          16.0  L smoke7__13,smoke7__16,smoke7__3     
+23  smoke7__18        15.0  W run_v212,run_v24,trap_weak_source   
+24  run_v221          14.0  L smoke7__9,run_v226,smoke7__1        
+25  run_v222          14.0  L smoke7__20,run_v220,run_v224        
+26  run_v225          14.0  L run_v227,smoke7__6,smoke5__39       
+27  smoke7__2         13.0  L smoke7__0,smoke6__2,smoke5__40      
+28  smoke7__1         13.0  L smoke7__9,run_v226,run_v221         
+29  run_v224          13.0  W smoke7__20,run_v220,run_v222        
+30  smoke6__2         13.0  W smoke7__2,smoke7__0,smoke5__40      
+31  smoke7__6         12.0  W run_v227,run_v225,smoke5__39        
+32  smoke7__0         11.0  L smoke7__2,smoke6__2,smoke5__40      
+33  run_v229          7.0   L smoke7__7,run_v218,smoke5__30       
+34  run_v218          6.0   L smoke7__7,run_v229,smoke5__30       
+35  run_v212          4.0   L smoke7__18,run_v24,trap_weak_source 
+36  smoke5__39        4.0   L run_v227,run_v225,smoke7__6         
+37  smoke5__40        4.0   L smoke7__2,smoke7__0,smoke6__2       
+38  run_v24           0.0   L smoke7__18,run_v212,trap_weak_source
+39  smoke5__30        0.0   L smoke7__7,run_v229,run_v218         
+40  trap_weak_source  0.0   L smoke7__18,run_v212,run_v24         
+
+================================================================================================
+NEXT ROUND PREVIEW (20)
+================================================================================================
+smoke7__19 vs smoke7__13 vs smoke7__14 vs run_v225
+smoke7__17 vs smoke7__15 vs smoke7__12 vs smoke7__16
+smoke7__21 vs smoke7__20 vs run_v227 vs smoke7__18
+smoke7__11 vs smoke7__4 vs smoke7__7 vs run_v219
+smoke7__8 vs smoke7__3 vs run_v220 vs run_v221
+smoke7__9 vs smoke7__5 vs smoke7__10 vs run_v224
+run_v226 vs run_v222 vs smoke7__6 vs smoke7__0
+run_v228 vs smoke7__2 vs smoke5__39 vs run_v24
+smoke7__1 vs smoke6__2 vs smoke5__40 vs trap_weak_source
+run_v229 vs run_v218 vs run_v212 vs smoke5__30
+
+================================================================================================
+ROUND 20 PREVIEW
+================================================================================================
+smoke7__19 vs smoke7__13 vs smoke7__14 vs run_v225
+smoke7__17 vs smoke7__15 vs smoke7__12 vs smoke7__16
+smoke7__21 vs smoke7__20 vs run_v227 vs smoke7__18
+smoke7__11 vs smoke7__4 vs smoke7__7 vs run_v219
+smoke7__8 vs smoke7__3 vs run_v220 vs run_v221
+smoke7__9 vs smoke7__5 vs smoke7__10 vs run_v224
+run_v226 vs run_v222 vs smoke7__6 vs smoke7__0
+run_v228 vs smoke7__2 vs smoke5__39 vs run_v24
+smoke7__1 vs smoke6__2 vs smoke5__40 vs trap_weak_source
+run_v229 vs run_v218 vs run_v212 vs smoke5__30
+
+ROUND 20 [ranked_rounds]
+elapsed_seconds=216.30
+smoke7__19 vs smoke7__13 vs smoke7__14 vs run_v225           -> winner=smoke7__19 wins=13 pts=4
+smoke7__17 vs smoke7__15 vs smoke7__12 vs smoke7__16         -> winner=smoke7__15 wins=12 pts=4
+smoke7__21 vs smoke7__20 vs run_v227 vs smoke7__18           -> winner=smoke7__21 wins=14 pts=4
+smoke7__11 vs smoke7__4 vs smoke7__7 vs run_v219             -> winner=smoke7__7 wins=11 pts=4
+smoke7__8 vs smoke7__3 vs run_v220 vs run_v221               -> winner=smoke7__8 wins=13 pts=4
+smoke7__9 vs smoke7__5 vs smoke7__10 vs run_v224             -> shared=smoke7__5,smoke7__9 wins=11 pts=1 each
+run_v226 vs run_v222 vs smoke7__6 vs smoke7__0               -> winner=smoke7__6 wins=13 pts=4
+run_v228 vs smoke7__2 vs smoke5__39 vs run_v24               -> shared=run_v228,smoke7__2 wins=11 pts=1 each
+smoke7__1 vs smoke6__2 vs smoke5__40 vs trap_weak_source     -> winner=smoke6__2 wins=18 pts=4
+run_v229 vs run_v218 vs run_v212 vs smoke5__30               -> winner=run_v229 wins=12 pts=4
+
+================================================================================================
+LIVE TABLE AFTER ROUND 20
+================================================================================================
+rk  agent             pts   last                                   
+--  ----------------  ----  ---------------------------------------
+1   smoke7__19        41.0  W smoke7__13,smoke7__14,run_v225       
+2   smoke7__21        38.0  W smoke7__20,run_v227,smoke7__18       
+3   smoke7__15        38.0  W smoke7__17,smoke7__12,smoke7__16     
+4   smoke7__17        35.0  L smoke7__15,smoke7__12,smoke7__16     
+5   smoke7__8         35.0  W smoke7__3,run_v220,run_v221          
+6   smoke7__13        34.0  L smoke7__19,smoke7__14,run_v225       
+7   smoke7__11        33.0  L smoke7__4,smoke7__7,run_v219         
+8   smoke7__4         29.0  L smoke7__11,smoke7__7,run_v219        
+9   smoke7__20        29.0  L smoke7__21,run_v227,smoke7__18       
+10  smoke7__9         27.0  W smoke7__5,smoke7__10,run_v224        
+11  run_v228          20.0  W smoke7__2,smoke5__39,run_v24         
+12  smoke7__5         20.0  W smoke7__9,smoke7__10,run_v224        
+13  smoke7__7         20.0  W smoke7__11,smoke7__4,run_v219        
+14  smoke7__12        20.0  L smoke7__17,smoke7__15,smoke7__16     
+15  run_v226          20.0  L run_v222,smoke7__6,smoke7__0         
+16  smoke7__14        18.0  L smoke7__19,smoke7__13,run_v225       
+17  smoke7__10        18.0  L smoke7__9,smoke7__5,run_v224         
+18  smoke7__16        18.0  L smoke7__17,smoke7__15,smoke7__12     
+19  run_v227          17.0  L smoke7__21,smoke7__20,smoke7__18     
+20  smoke7__3         17.0  L smoke7__8,run_v220,run_v221          
+21  smoke6__2         17.0  W smoke7__1,smoke5__40,trap_weak_source
+22  run_v220          16.0  L smoke7__8,smoke7__3,run_v221         
+23  smoke7__6         16.0  W run_v226,run_v222,smoke7__0          
+24  run_v219          16.0  L smoke7__11,smoke7__4,smoke7__7       
+25  smoke7__18        15.0  L smoke7__21,smoke7__20,run_v227       
+26  run_v221          14.0  L smoke7__8,smoke7__3,run_v220         
+27  smoke7__2         14.0  W run_v228,smoke5__39,run_v24          
+28  run_v222          14.0  L run_v226,smoke7__6,smoke7__0         
+29  run_v225          14.0  L smoke7__19,smoke7__13,smoke7__14     
+30  smoke7__1         13.0  L smoke6__2,smoke5__40,trap_weak_source
+31  run_v224          13.0  L smoke7__9,smoke7__5,smoke7__10       
+32  smoke7__0         11.0  L run_v226,run_v222,smoke7__6          
+33  run_v229          11.0  W run_v218,run_v212,smoke5__30         
+34  run_v218          6.0   L run_v229,run_v212,smoke5__30         
+35  run_v212          4.0   L run_v229,run_v218,smoke5__30         
+36  smoke5__39        4.0   L run_v228,smoke7__2,run_v24           
+37  smoke5__40        4.0   L smoke7__1,smoke6__2,trap_weak_source 
+38  run_v24           0.0   L run_v228,smoke7__2,smoke5__39        
+39  smoke5__30        0.0   L run_v229,run_v218,run_v212           
+40  trap_weak_source  0.0   L smoke7__1,smoke6__2,smoke5__40       
+
+================================================================================================
+TOURNAMENT STANDINGS [ranked_rounds]
+================================================================================================
+ 1  smoke7__19            score= 41.0  elo= 1692.3  glicko= 1758.8  rd=  60.4
+ 2  smoke7__21            score= 38.0  elo= 1744.4  glicko= 1799.9  rd=  68.6
+ 3  smoke7__15            score= 38.0  elo= 1654.7  glicko= 1704.3  rd=  60.8
+ 4  smoke7__17            score= 35.0  elo= 1721.3  glicko= 1794.7  rd=  62.0
+ 5  smoke7__8             score= 35.0  elo= 1619.5  glicko= 1670.4  rd=  58.8
+ 6  smoke7__13            score= 34.0  elo= 1616.5  glicko= 1611.0  rd=  64.4
+ 7  smoke7__11            score= 33.0  elo= 1674.3  glicko= 1716.7  rd=  62.2
+ 8  smoke7__4             score= 29.0  elo= 1654.9  glicko= 1706.4  rd=  59.1
+ 9  smoke7__20            score= 29.0  elo= 1631.0  glicko= 1664.0  rd=  60.0
+10  smoke7__9             score= 27.0  elo= 1619.5  glicko= 1657.9  rd=  58.4
+11  run_v228              score= 20.0  elo= 1595.6  glicko= 1631.7  rd=  58.3
+12  smoke7__5             score= 20.0  elo= 1570.0  glicko= 1592.5  rd=  57.7
+13  smoke7__7             score= 20.0  elo= 1563.8  glicko= 1586.7  rd=  58.0
+14  smoke7__12            score= 20.0  elo= 1561.0  glicko= 1595.7  rd=  56.7
+15  run_v226              score= 20.0  elo= 1546.2  glicko= 1535.8  rd=  56.7
+16  smoke7__14            score= 18.0  elo= 1554.1  glicko= 1574.6  rd=  57.1
+17  smoke7__10            score= 18.0  elo= 1515.2  glicko= 1532.4  rd=  56.7
+18  smoke7__16            score= 18.0  elo= 1474.4  glicko= 1465.5  rd=  58.6
+19  run_v227              score= 17.0  elo= 1554.4  glicko= 1569.3  rd=  57.7
+20  smoke7__3             score= 17.0  elo= 1520.9  glicko= 1537.9  rd=  57.1
+21  smoke6__2             score= 17.0  elo= 1468.9  glicko= 1478.3  rd=  59.3
+22  run_v220              score= 16.0  elo= 1527.6  glicko= 1541.5  rd=  57.0
+23  smoke7__6             score= 16.0  elo= 1498.3  glicko= 1497.4  rd=  57.8
+24  run_v219              score= 16.0  elo= 1435.1  glicko= 1399.7  rd=  58.4
+25  smoke7__18            score= 15.0  elo= 1500.6  glicko= 1480.1  rd=  58.9
+26  run_v221              score= 14.0  elo= 1559.7  glicko= 1570.2  rd=  57.6
+27  smoke7__2             score= 14.0  elo= 1515.4  glicko= 1518.8  rd=  59.2
+28  run_v222              score= 14.0  elo= 1505.1  glicko= 1496.5  rd=  58.0
+29  run_v225              score= 14.0  elo= 1467.8  glicko= 1456.1  rd=  58.6
+30  smoke7__1             score= 13.0  elo= 1484.0  glicko= 1472.9  rd=  57.7
+31  run_v224              score= 13.0  elo= 1453.1  glicko= 1450.2  rd=  61.2
+32  smoke7__0             score= 11.0  elo= 1495.4  glicko= 1491.8  rd=  57.2
+33  run_v229              score= 11.0  elo= 1470.6  glicko= 1459.3  rd=  61.2
+34  run_v218              score=  6.0  elo= 1435.4  glicko= 1416.1  rd=  58.9
+35  run_v212              score=  4.0  elo= 1334.4  glicko= 1273.5  rd=  64.1
+36  smoke5__39            score=  4.0  elo= 1269.2  glicko= 1207.3  rd=  64.1
+37  smoke5__40            score=  4.0  elo= 1252.2  glicko= 1173.9  rd=  68.1
+38  run_v24               score=  0.0  elo= 1234.0  glicko= 1139.3  rd=  68.5
+39  smoke5__30            score=  0.0  elo= 1098.7  glicko=  972.5  rd=  80.3
+40  trap_weak_source      score=  0.0  elo=  909.9  glicko=  724.2  rd=  98.5
+
+================================================================================================
+PAIRWISE RESULTS BY ROUND
+================================================================================================
+rk  agent             r01                                     r02                                     r03                                      r04                                       r05                                     r06                                     r07                                     r08                                     r09                                     r10                                       r11                                       r12                                      r13                                      r14                                      r15                                       r16                                    r17                                       r18                                       r19                                     r20                                    
+--  ----------------  --------------------------------------  --------------------------------------  ---------------------------------------  ----------------------------------------  --------------------------------------  --------------------------------------  --------------------------------------  --------------------------------------  --------------------------------------  ----------------------------------------  ----------------------------------------  ---------------------------------------  ---------------------------------------  ---------------------------------------  ----------------------------------------  -------------------------------------  ----------------------------------------  ----------------------------------------  --------------------------------------  ---------------------------------------
+1   smoke7__19        W smoke7__9,run_v24,smoke7__4           W run_v227,smoke7__12,smoke7__21        L smoke7__8,smoke7__7,smoke7__11         L smoke7__13,run_v219,smoke7__0           W smoke7__15,run_v226,smoke7__14        L run_v220,smoke7__1,run_v221           L run_v228,smoke7__6,run_v224           L smoke7__10,smoke7__20,run_v222        W smoke7__12,run_v225,smoke7__18        W smoke7__3,smoke6__2,run_v218            W smoke7__7,smoke5__39,smoke5__30         W smoke7__17,run_v229,smoke5__40         W run_v220,smoke7__2,trap_weak_source    W smoke7__11,smoke7__9,smoke7__16        W run_v227,smoke7__18,run_v212            L smoke7__8,smoke7__5,run_v24          L smoke7__21,run_v222,run_v212            L smoke7__15,smoke7__5,trap_weak_source   L smoke7__17,smoke7__4,run_v228         W smoke7__13,smoke7__14,run_v225       
+2   smoke7__21        W run_v219,smoke7__11,run_v226          L run_v227,smoke7__12,smoke7__19        W smoke7__15,smoke7__10,smoke7__0        W smoke7__8,run_v220,smoke7__9            L smoke7__13,smoke7__7,smoke7__1        W smoke7__17,run_v228,smoke6__2         W smoke7__4,smoke7__20,run_v218         L run_v221,smoke7__18,smoke7__6         W smoke7__16,smoke7__2,run_v222         L run_v225,smoke7__14,trap_weak_source    W smoke7__5,run_v226,run_v224             L smoke7__8,smoke7__3,run_v225           W smoke7__4,run_v224,run_v229            W smoke7__2,run_v218,smoke5__30          L run_v219,smoke7__7,smoke5__40           W smoke7__9,smoke7__3,smoke5__39       L smoke7__19,run_v222,run_v212            L smoke7__13,smoke7__17,run_v24           L smoke7__11,smoke7__12,smoke7__5       W smoke7__20,run_v227,smoke7__18       
+3   smoke7__15        W run_v229,run_v220,smoke7__5           L smoke5__39,smoke7__13,smoke7__8       L smoke7__21,smoke7__10,smoke7__0        W smoke7__7,run_v227,smoke7__4            L smoke7__19,run_v226,smoke7__14        W smoke7__12,smoke7__9,run_v219         L run_v225,run_v221,smoke6__2           L smoke7__2,smoke7__17,smoke7__3        W smoke7__1,smoke7__6,smoke5__40        L smoke7__9,run_v224,run_v222             W smoke7__11,run_v218,run_v24             W run_v228,run_v220,run_v212             W smoke7__11,smoke7__20,smoke5__30       W smoke7__0,smoke7__18,smoke7__1         W smoke7__20,smoke7__16,trap_weak_source  L run_v221,smoke7__7,run_v222          L smoke7__4,run_v225,smoke5__30           W smoke7__19,smoke7__5,trap_weak_source   L smoke7__8,smoke7__14,smoke7__10       W smoke7__17,smoke7__12,smoke7__16     
+4   smoke7__17        W run_v222,run_v225,smoke7__0           L smoke7__7,smoke7__14,smoke7__20       L smoke7__6,run_v219,run_v212            W smoke7__11,smoke7__5,smoke7__18         L smoke7__8,smoke7__12,smoke7__4        W smoke7__21,run_v228,smoke6__2         L run_v226,smoke5__39,smoke7__16        W smoke7__15,smoke7__2,smoke7__3        L smoke7__13,run_v221,run_v224          W run_v220,run_v227,smoke5__30            W smoke7__9,smoke7__10,trap_weak_source   L smoke7__19,run_v229,smoke5__40         W smoke7__9,run_v218,smoke7__1           L smoke7__20,run_v225,run_v219           W smoke7__3,smoke7__0,run_v224            W run_v227,smoke7__6,run_v218          L smoke7__8,smoke7__11,smoke5__40         W smoke7__21,smoke7__13,run_v24           W smoke7__19,smoke7__4,run_v228         L smoke7__15,smoke7__12,smoke7__16     
+5   smoke7__8         W run_v224,run_v218,smoke7__18          W smoke5__39,smoke7__13,smoke7__15      W smoke7__19,smoke7__7,smoke7__11        L smoke7__21,run_v220,smoke7__9           L smoke7__12,smoke7__17,smoke7__4       L smoke7__0,run_v226,smoke7__20         W smoke7__10,run_v219,run_v227          W smoke7__5,smoke7__1,smoke6__2         L run_v228,smoke7__14,run_v229          L run_v221,smoke7__0,smoke7__2            W smoke7__13,run_v222,smoke7__6           W smoke7__21,smoke7__3,run_v225          W smoke7__16,smoke7__7,run_v212          L smoke7__12,run_v222,trap_weak_source   W smoke7__9,smoke7__6,smoke5__30          L smoke7__19,smoke7__5,run_v24         L smoke7__17,smoke7__11,smoke5__40        L smoke7__20,run_v226,run_v228            W smoke7__15,smoke7__14,smoke7__10      W smoke7__3,run_v220,run_v221          
+6   smoke7__13        W smoke7__16,smoke5__40,smoke6__2       W smoke5__39,smoke7__15,smoke7__8       L run_v227,run_v226,run_v220             W smoke7__19,run_v219,smoke7__0           W smoke7__21,smoke7__7,smoke7__1        L smoke7__4,run_v225,smoke7__10         W smoke7__11,smoke7__2,smoke7__9        W smoke7__12,run_v228,run_v218          W run_v221,smoke7__17,run_v224          W smoke7__20,smoke7__5,run_v212           L smoke7__8,run_v222,smoke7__6            L smoke7__9,smoke7__5,smoke7__14         L smoke7__10,smoke7__18,smoke7__3        L smoke7__7,smoke6__2,run_v229           L run_v220,smoke7__12,run_v24             L run_v228,smoke7__0,smoke5__30        W smoke7__20,smoke5__39,trap_weak_source  L smoke7__21,smoke7__17,run_v24           W smoke7__16,smoke7__3,run_v219         L smoke7__19,smoke7__14,run_v225       
+7   smoke7__11        L run_v219,run_v226,smoke7__21          W run_v222,smoke7__3,run_v221           L smoke7__19,smoke7__8,smoke7__7         L smoke7__5,smoke7__18,smoke7__17         L run_v220,smoke7__6,run_v225           W run_v227,smoke7__14,run_v224          L smoke7__13,smoke7__2,smoke7__9        W smoke7__0,run_v229,run_v212           W smoke7__20,smoke6__2,smoke5__39       W smoke7__10,run_v228,smoke5__40          L smoke7__15,run_v218,run_v24             W smoke7__4,smoke7__1,trap_weak_source   L smoke7__15,smoke7__20,smoke5__30       L smoke7__19,smoke7__9,smoke7__16        W smoke7__14,smoke7__2,run_v218           L smoke7__12,run_v224,smoke7__1        W smoke7__17,smoke7__8,smoke5__40         L run_v227,smoke7__3,run_v222             W smoke7__21,smoke7__12,smoke7__5       L smoke7__4,smoke7__7,run_v219         
+8   smoke7__4         L smoke7__19,smoke7__9,run_v24          L run_v212,run_v226,smoke7__2           W smoke7__18,run_v222,smoke7__14         L smoke7__7,run_v227,smoke7__15           W smoke7__8,smoke7__12,smoke7__17       L smoke7__13,run_v225,smoke7__10        L smoke7__21,smoke7__20,run_v218        W run_v220,smoke5__39,smoke5__40        L smoke7__0,smoke7__5,smoke7__3         L smoke7__12,smoke7__16,smoke7__6         L run_v221,run_v228,run_v219              W smoke7__11,smoke7__1,trap_weak_source  L smoke7__21,run_v224,run_v229           W run_v221,run_v224,smoke5__39           W run_v226,smoke7__10,run_v229            L smoke7__20,smoke7__14,smoke6__2      W smoke7__15,run_v225,smoke5__30          W smoke7__9,run_v220,smoke7__2            L smoke7__19,smoke7__17,run_v228        L smoke7__11,smoke7__7,run_v219        
+9   smoke7__20        L run_v227,smoke7__1,smoke7__2          L smoke7__17,smoke7__7,smoke7__14       L smoke7__9,run_v228,run_v221            L smoke7__3,smoke7__6,run_v229            W smoke7__3,run_v24,smoke5__40          W smoke7__8,smoke7__0,run_v226          L smoke7__21,smoke7__4,run_v218         W smoke7__19,smoke7__10,run_v222        L smoke7__11,smoke6__2,smoke5__39       L smoke7__13,smoke7__5,run_v212           W run_v220,smoke7__16,smoke7__18          W smoke7__12,smoke7__7,run_v224          L smoke7__11,smoke7__15,smoke5__30       L smoke7__17,run_v225,run_v219           L smoke7__15,smoke7__16,trap_weak_source  W smoke7__4,smoke7__14,smoke6__2       L smoke7__13,smoke5__39,trap_weak_source  W smoke7__8,run_v226,run_v228             W run_v220,run_v222,run_v224            L smoke7__21,run_v227,smoke7__18       
+10  smoke7__9         L smoke7__19,run_v24,smoke7__4          W smoke7__18,run_v229,smoke5__40        W run_v228,smoke7__20,run_v221           L smoke7__8,smoke7__21,run_v220           L smoke6__2,run_v227,smoke7__0          L smoke7__15,smoke7__12,run_v219        L smoke7__13,smoke7__11,smoke7__2       W run_v225,smoke7__7,run_v226           W run_v227,run_v212,run_v24             W smoke7__15,run_v224,run_v222            L smoke7__17,smoke7__10,trap_weak_source  W smoke7__13,smoke7__5,smoke7__14        L smoke7__17,run_v218,smoke7__1          L smoke7__19,smoke7__11,smoke7__16       W smoke7__8,smoke7__6,smoke5__30          L smoke7__21,smoke7__3,smoke5__39      L run_v228,run_v219,smoke7__3             L smoke7__4,run_v220,smoke7__2            W run_v226,run_v221,smoke7__1           W smoke7__5,smoke7__10,run_v224        
+11  run_v228          L smoke7__3,trap_weak_source,smoke7__7  W smoke7__16,smoke7__5,run_v225         L smoke7__9,smoke7__20,run_v221          L run_v226,run_v222,smoke7__1             W smoke7__2,smoke5__39,smoke7__18       L smoke7__21,smoke7__17,smoke6__2       W smoke7__19,smoke7__6,run_v224         L smoke7__13,smoke7__12,run_v218        W smoke7__8,smoke7__14,run_v229         L smoke7__11,smoke7__10,smoke5__40        W run_v221,smoke7__4,run_v219             L smoke7__15,run_v220,run_v212           W smoke7__0,run_v225,run_v24             L smoke7__10,smoke7__5,run_v227          L run_v225,smoke7__1,run_v222             W smoke7__13,smoke7__0,smoke5__30      L smoke7__9,run_v219,smoke7__3            L smoke7__8,smoke7__20,run_v226           L smoke7__19,smoke7__17,smoke7__4       W smoke7__2,smoke5__39,run_v24         
+12  smoke7__5         L smoke7__15,run_v229,run_v220          W smoke7__16,run_v225,run_v228          W smoke5__39,smoke7__12,smoke7__3        L smoke7__11,smoke7__18,smoke7__17        W run_v219,run_v222,run_v218            L smoke7__7,smoke7__6,smoke7__2         W run_v222,smoke5__40,smoke5__30        L smoke7__8,smoke7__1,smoke6__2         W smoke7__4,smoke7__0,smoke7__3         L smoke7__13,smoke7__20,run_v212          L smoke7__21,run_v226,run_v224            L smoke7__13,smoke7__9,smoke7__14        L run_v221,run_v227,smoke5__40           L run_v228,smoke7__10,run_v227           W run_v221,smoke6__2,smoke5__39           W smoke7__19,smoke7__8,run_v24         L smoke7__14,smoke7__16,run_v220          L smoke7__19,smoke7__15,trap_weak_source  L smoke7__21,smoke7__11,smoke7__12      W smoke7__9,smoke7__10,run_v224        
+13  smoke7__7         W smoke7__3,run_v228,trap_weak_source   W smoke7__17,smoke7__14,smoke7__20      L smoke7__19,smoke7__8,smoke7__11        L run_v227,smoke7__4,smoke7__15           L smoke7__21,smoke7__13,smoke7__1       L smoke7__6,smoke7__2,smoke7__5         L run_v220,smoke7__0,smoke7__12         L run_v225,smoke7__9,run_v226           L smoke7__10,run_v220,run_v218          W run_v226,smoke7__18,run_v24             L smoke7__19,smoke5__39,smoke5__30        L smoke7__20,smoke7__12,run_v224         W smoke7__8,smoke7__16,run_v212          W smoke7__13,smoke6__2,run_v229          L smoke7__21,run_v219,smoke5__40          W smoke7__15,run_v221,run_v222         L run_v221,smoke7__10,smoke7__0           L smoke7__18,run_v225,smoke6__2           W run_v229,run_v218,smoke5__30          W smoke7__11,smoke7__4,run_v219        
+14  smoke7__12        W run_v212,run_v221,smoke5__30          L run_v227,smoke7__19,smoke7__21        W smoke5__39,smoke7__5,smoke7__3         W smoke7__2,smoke7__10,smoke6__2          L smoke7__8,smoke7__17,smoke7__4        L smoke7__15,smoke7__9,run_v219         W run_v220,smoke7__0,smoke7__7          L smoke7__13,run_v228,run_v218          L smoke7__19,run_v225,smoke7__18        L smoke7__4,smoke7__16,smoke7__6          W smoke7__0,smoke7__14,smoke5__40         L smoke7__20,smoke7__7,run_v224          L run_v226,smoke7__6,smoke6__2           W smoke7__8,run_v222,trap_weak_source    W smoke7__13,run_v220,run_v24             L smoke7__11,run_v224,smoke7__1        L run_v226,run_v227,run_v229              W smoke7__14,run_v219,run_v221            L smoke7__21,smoke7__11,smoke7__5       L smoke7__17,smoke7__15,smoke7__16     
+15  run_v226          L run_v219,smoke7__11,smoke7__21        W run_v212,smoke7__2,smoke7__4          L smoke7__13,run_v227,run_v220           L run_v222,run_v228,smoke7__1             L smoke7__15,smoke7__19,smoke7__14      L smoke7__8,smoke7__0,smoke7__20        L smoke7__17,smoke5__39,smoke7__16      L run_v225,smoke7__7,smoke7__9          W run_v219,smoke5__30,trap_weak_source  L smoke7__18,smoke7__7,run_v24            L smoke7__21,smoke7__5,run_v224           W run_v221,smoke7__10,run_v218           W smoke7__12,smoke7__6,smoke6__2         L run_v220,smoke7__14,smoke7__3          L smoke7__4,smoke7__10,run_v229           W smoke7__16,run_v225,smoke5__40       L smoke7__12,run_v227,run_v229            L smoke7__8,smoke7__20,run_v228           L smoke7__9,run_v221,smoke7__1          L run_v222,smoke7__6,smoke7__0         
+16  smoke7__14        L smoke5__39,smoke7__10,smoke7__6       L smoke7__17,smoke7__7,smoke7__20       L smoke7__18,run_v222,smoke7__4          W run_v221,smoke7__16,run_v24             L smoke7__15,smoke7__19,run_v226        L smoke7__11,run_v227,run_v224          L smoke7__1,smoke7__3,run_v212          L run_v224,run_v24,smoke5__30           L smoke7__8,run_v228,run_v229           W smoke7__21,run_v225,trap_weak_source    W smoke7__12,smoke7__0,smoke5__40         L smoke7__13,smoke7__9,smoke7__5         W run_v219,run_v222,smoke5__39           W run_v226,run_v220,smoke7__3            L smoke7__11,smoke7__2,run_v218           L smoke7__4,smoke7__20,smoke6__2       W smoke7__5,smoke7__16,run_v220           L smoke7__12,run_v219,run_v221            L smoke7__15,smoke7__8,smoke7__10       L smoke7__19,smoke7__13,run_v225       
+17  smoke7__10        L smoke7__14,smoke5__39,smoke7__6       W run_v24,smoke7__1,smoke5__30          L smoke7__21,smoke7__15,smoke7__0        L smoke7__12,smoke7__2,smoke6__2          W run_v224,run_v212,smoke7__16          W smoke7__13,smoke7__4,run_v225         L smoke7__8,run_v219,run_v227           L smoke7__19,smoke7__20,run_v222        L run_v220,smoke7__7,run_v218           L smoke7__11,run_v228,smoke5__40          L smoke7__9,smoke7__17,trap_weak_source   L run_v221,run_v226,run_v218             W smoke7__13,smoke7__18,smoke7__3        L run_v228,smoke7__5,run_v227            L smoke7__4,run_v226,run_v229             W run_v219,run_v220,smoke7__18         W run_v221,smoke7__7,smoke7__0            L smoke7__16,smoke7__1,smoke7__6          L smoke7__15,smoke7__8,smoke7__14       L smoke7__9,smoke7__5,run_v224         
+18  smoke7__16        L smoke5__40,smoke6__2,smoke7__13       L smoke7__5,run_v225,run_v228           L run_v229,smoke7__1,run_v218            L run_v221,smoke7__14,run_v24             L run_v224,smoke7__10,run_v212          W smoke7__3,smoke7__18,smoke5__30       W smoke7__17,run_v226,smoke5__39        W run_v227,run_v219,trap_weak_source    L smoke7__21,smoke7__2,run_v222         W smoke7__4,smoke7__12,smoke7__6          L run_v220,smoke7__20,smoke7__18          W smoke7__0,run_v227,smoke5__39          L smoke7__8,smoke7__7,run_v212           L smoke7__19,smoke7__11,smoke7__9        L smoke7__15,smoke7__20,trap_weak_source  L run_v226,run_v225,smoke5__40         L smoke7__5,smoke7__14,run_v220           L smoke7__10,smoke7__1,smoke7__6          W smoke7__13,smoke7__3,run_v219         L smoke7__17,smoke7__15,smoke7__12     
+19  run_v227          W smoke7__20,smoke7__1,smoke7__2        L smoke7__12,smoke7__19,smoke7__21      L smoke7__13,run_v226,run_v220           L smoke7__7,smoke7__4,smoke7__15          L smoke7__9,smoke6__2,smoke7__0         L smoke7__11,smoke7__14,run_v224        L smoke7__10,smoke7__8,run_v219         L smoke7__16,run_v219,trap_weak_source  L smoke7__9,run_v212,run_v24            L run_v220,smoke7__17,smoke5__30          W smoke7__2,run_v225,run_v229             L smoke7__16,smoke7__0,smoke5__39        W run_v221,smoke7__5,smoke5__40          W run_v228,smoke7__10,smoke7__5          L smoke7__19,smoke7__18,run_v212          L smoke7__17,smoke7__6,run_v218        W run_v226,smoke7__12,run_v229            L smoke7__11,smoke7__3,run_v222           L run_v225,smoke7__6,smoke5__39         L smoke7__21,smoke7__20,smoke7__18     
+20  smoke7__3         W run_v228,trap_weak_source,smoke7__7   L run_v222,run_v221,smoke7__11          W smoke5__39,smoke7__12,smoke7__5        L smoke7__20,smoke7__6,run_v229           L smoke7__20,run_v24,smoke5__40         L smoke7__18,smoke7__16,smoke5__30      W smoke7__1,smoke7__14,run_v212         L smoke7__15,smoke7__2,smoke7__17       L smoke7__4,smoke7__0,smoke7__5         L smoke7__19,smoke6__2,run_v218           W smoke7__1,smoke6__2,run_v212            L smoke7__21,smoke7__8,run_v225          W smoke7__13,smoke7__10,smoke7__18       L run_v226,run_v220,smoke7__14           L smoke7__17,smoke7__0,run_v224           L smoke7__21,smoke7__9,smoke5__39      W smoke7__9,run_v228,run_v219             W smoke7__11,run_v227,run_v222            W smoke7__13,smoke7__16,run_v219        L smoke7__8,run_v220,run_v221          
+21  smoke6__2         L smoke7__16,smoke5__40,smoke7__13      L run_v224,run_v220,run_v219            W run_v24,trap_weak_source,smoke5__30    W smoke7__12,smoke7__2,smoke7__10         L smoke7__9,run_v227,smoke7__0          L smoke7__21,smoke7__17,run_v228        L smoke7__15,run_v225,run_v221          L smoke7__8,smoke7__5,smoke7__1         L smoke7__11,smoke7__20,smoke5__39      L smoke7__19,smoke7__3,run_v218           L smoke7__3,smoke7__1,run_v212            L smoke7__18,run_v222,smoke5__30         L run_v226,smoke7__12,smoke7__6          L smoke7__13,smoke7__7,run_v229          L run_v221,smoke7__5,smoke5__39           L smoke7__4,smoke7__20,smoke7__14      W smoke7__6,run_v218,run_v24              L smoke7__7,smoke7__18,run_v225           W smoke7__2,smoke7__0,smoke5__40        W smoke7__1,smoke5__40,trap_weak_source
+22  run_v220          L smoke7__15,run_v229,smoke7__5         W run_v224,smoke6__2,run_v219           W smoke7__13,run_v227,run_v226           L smoke7__8,smoke7__21,smoke7__9          L smoke7__11,smoke7__6,run_v225         W smoke7__19,smoke7__1,run_v221         L smoke7__0,smoke7__12,smoke7__7        L smoke7__4,smoke5__39,smoke5__40       W smoke7__10,smoke7__7,run_v218         L smoke7__17,run_v227,smoke5__30          L smoke7__16,smoke7__20,smoke7__18        W smoke7__15,run_v228,run_v212           L smoke7__19,smoke7__2,trap_weak_source  L run_v226,smoke7__14,smoke7__3          L smoke7__13,smoke7__12,run_v24           W run_v219,smoke7__10,smoke7__18       W smoke7__5,smoke7__14,smoke7__16         L smoke7__4,smoke7__9,smoke7__2           L smoke7__20,run_v222,run_v224          L smoke7__8,smoke7__3,run_v221         
+23  smoke7__6         L smoke7__14,smoke5__39,smoke7__10      L run_v218,smoke7__0,trap_weak_source   L smoke7__17,run_v219,run_v212           W smoke7__3,smoke7__20,run_v229           L run_v220,smoke7__11,run_v225          L smoke7__7,smoke7__2,smoke7__5         L smoke7__19,run_v228,run_v224          L smoke7__21,run_v221,smoke7__18        L smoke7__15,smoke7__1,smoke5__40       L smoke7__4,smoke7__12,smoke7__16         L smoke7__13,smoke7__8,run_v222           W smoke7__2,run_v219,run_v24             L run_v226,smoke7__12,smoke6__2          L run_v24,run_v212,smoke5__40            L smoke7__8,smoke7__9,smoke5__30          L smoke7__17,run_v227,run_v218         L run_v218,smoke6__2,run_v24              L smoke7__10,smoke7__16,smoke7__1         W run_v227,run_v225,smoke5__39          W run_v226,run_v222,smoke7__0          
+24  run_v219          L smoke7__11,run_v226,smoke7__21        L run_v224,run_v220,smoke6__2           W smoke7__17,smoke7__6,run_v212          L smoke7__19,smoke7__13,smoke7__0         L smoke7__5,run_v222,run_v218           L smoke7__15,smoke7__12,smoke7__9       L smoke7__10,smoke7__8,run_v227         L smoke7__16,run_v227,trap_weak_source  L run_v226,smoke5__30,trap_weak_source  W smoke7__1,smoke5__39,run_v229           L run_v221,smoke7__4,run_v228             L smoke7__2,smoke7__6,run_v24            L smoke7__14,run_v222,smoke5__39         W smoke7__17,smoke7__20,run_v225         W smoke7__21,smoke7__7,smoke5__40         L run_v220,smoke7__10,smoke7__18       L smoke7__9,run_v228,smoke7__3            L smoke7__14,smoke7__12,run_v221          L smoke7__13,smoke7__16,smoke7__3       L smoke7__11,smoke7__4,smoke7__7       
+25  smoke7__18        L run_v224,run_v218,smoke7__8           W smoke7__9,run_v229,smoke5__40         L run_v222,smoke7__14,smoke7__4          L smoke7__11,smoke7__5,smoke7__17         L smoke7__2,smoke5__39,run_v228         W smoke7__3,smoke7__16,smoke5__30       W run_v229,run_v24,trap_weak_source     L smoke7__21,run_v221,smoke7__6         L smoke7__19,smoke7__12,run_v225        L run_v226,smoke7__7,run_v24              L run_v220,smoke7__16,smoke7__20          W smoke6__2,run_v222,smoke5__30          L smoke7__13,smoke7__10,smoke7__3        W smoke7__15,smoke7__0,smoke7__1         L smoke7__19,run_v227,run_v212            L run_v219,run_v220,smoke7__10         L smoke7__1,smoke7__2,run_v224            L smoke7__7,run_v225,smoke6__2            W run_v212,run_v24,trap_weak_source     L smoke7__21,smoke7__20,run_v227       
+26  run_v221          L run_v212,smoke5__30,smoke7__12        L run_v222,smoke7__3,smoke7__11         L smoke7__9,run_v228,smoke7__20          L smoke7__14,smoke7__16,run_v24           W run_v229,smoke5__30,trap_weak_source  W smoke7__19,run_v220,smoke7__1         W smoke7__15,run_v225,smoke6__2         W smoke7__21,smoke7__18,smoke7__6       L smoke7__13,smoke7__17,run_v224        L smoke7__8,smoke7__0,smoke7__2           L smoke7__4,run_v228,run_v219             L smoke7__10,run_v226,run_v218           L smoke7__5,run_v227,smoke5__40          L smoke7__4,run_v224,smoke5__39          L smoke7__5,smoke6__2,smoke5__39          W smoke7__15,smoke7__7,run_v222        L smoke7__10,smoke7__7,smoke7__0          L smoke7__14,smoke7__12,run_v219          L smoke7__9,run_v226,smoke7__1          L smoke7__8,smoke7__3,run_v220         
+27  smoke7__2         L run_v227,smoke7__20,smoke7__1         L run_v212,run_v226,smoke7__4           W smoke5__40,run_v225,run_v224           L smoke7__12,smoke7__10,smoke6__2         L smoke5__39,smoke7__18,run_v228        W smoke7__7,smoke7__6,smoke7__5         L smoke7__13,smoke7__11,smoke7__9       L smoke7__15,smoke7__17,smoke7__3       L smoke7__21,smoke7__16,run_v222        W smoke7__8,run_v221,smoke7__0            L run_v225,run_v227,run_v229              L run_v219,smoke7__6,run_v24             L smoke7__19,run_v220,trap_weak_source   L smoke7__21,run_v218,smoke5__30         L smoke7__11,smoke7__14,run_v218          L run_v229,run_v212,trap_weak_source   W smoke7__18,smoke7__1,run_v224           L smoke7__4,smoke7__9,run_v220            L smoke7__0,smoke6__2,smoke5__40        W run_v228,smoke5__39,run_v24          
+28  run_v222          W smoke7__17,run_v225,smoke7__0         L smoke7__3,run_v221,smoke7__11         L smoke7__18,smoke7__14,smoke7__4        L run_v226,run_v228,smoke7__1             W run_v219,smoke7__5,run_v218           W smoke5__39,run_v229,run_v24           L smoke7__5,smoke5__40,smoke5__30       L smoke7__19,smoke7__10,smoke7__20      W smoke7__21,smoke7__16,smoke7__2       L smoke7__15,smoke7__9,run_v224           L smoke7__13,smoke7__8,smoke7__6          L smoke7__18,smoke6__2,smoke5__30        L smoke7__14,run_v219,smoke5__39         W smoke7__8,smoke7__12,trap_weak_source  W run_v228,run_v225,smoke7__1             L smoke7__15,run_v221,smoke7__7        W smoke7__19,smoke7__21,run_v212          W smoke7__11,run_v227,smoke7__3           L smoke7__20,run_v220,run_v224          L run_v226,smoke7__6,smoke7__0         
+29  run_v225          L smoke7__17,run_v222,smoke7__0         L smoke7__16,smoke7__5,run_v228         L smoke5__40,run_v224,smoke7__2          W smoke5__39,run_v218,run_v212            W run_v220,smoke7__11,smoke7__6         L smoke7__13,smoke7__4,smoke7__10       L smoke7__15,run_v221,smoke6__2         L smoke7__7,smoke7__9,run_v226          L smoke7__19,smoke7__12,smoke7__18      L smoke7__21,smoke7__14,trap_weak_source  W smoke7__2,run_v227,run_v229             L smoke7__21,smoke7__8,smoke7__3         W run_v228,smoke7__0,run_v24             L smoke7__17,smoke7__20,run_v219         L run_v228,smoke7__1,run_v222             L smoke7__16,run_v226,smoke5__40       L smoke7__15,smoke7__4,smoke5__30         W smoke7__7,smoke7__18,smoke6__2          L run_v227,smoke7__6,smoke5__39         L smoke7__19,smoke7__13,smoke7__14     
+30  smoke7__1         L run_v227,smoke7__20,smoke7__2         L run_v24,smoke7__10,smoke5__30         W run_v229,smoke7__16,run_v218           W run_v226,run_v222,run_v228              L smoke7__21,smoke7__13,smoke7__7       L smoke7__19,run_v220,run_v221          L smoke7__14,smoke7__3,run_v212         L smoke7__8,smoke7__5,smoke6__2         L smoke7__15,smoke7__6,smoke5__40       L run_v219,smoke5__39,run_v229            L smoke7__3,smoke6__2,run_v212            L smoke7__11,smoke7__4,trap_weak_source  L smoke7__9,smoke7__17,run_v218          L smoke7__15,smoke7__0,smoke7__18        L run_v228,run_v225,run_v222              W smoke7__11,smoke7__12,run_v224       L smoke7__18,smoke7__2,run_v224           W smoke7__10,smoke7__16,smoke7__6         L smoke7__9,run_v226,run_v221           L smoke6__2,smoke5__40,trap_weak_source
+31  run_v224          L run_v218,smoke7__8,smoke7__18         L run_v220,smoke6__2,run_v219           L smoke5__40,run_v225,smoke7__2          W smoke5__40,smoke5__30,trap_weak_source  L smoke7__10,run_v212,smoke7__16        L smoke7__11,run_v227,smoke7__14        L smoke7__19,run_v228,smoke7__6         W smoke7__14,run_v24,smoke5__30         L smoke7__13,run_v221,smoke7__17        L smoke7__15,smoke7__9,run_v222           L smoke7__21,smoke7__5,run_v226           L smoke7__20,smoke7__12,smoke7__7        L smoke7__21,smoke7__4,run_v229          L smoke7__4,run_v221,smoke5__39          L smoke7__17,smoke7__3,smoke7__0          L smoke7__11,smoke7__12,smoke7__1      L smoke7__18,smoke7__1,smoke7__2          W smoke7__0,run_v218,smoke5__39           W smoke7__20,run_v220,run_v222          L smoke7__9,smoke7__5,smoke7__10       
+32  smoke7__0         L smoke7__17,run_v222,run_v225          W smoke7__6,run_v218,trap_weak_source   L smoke7__21,smoke7__15,smoke7__10       L smoke7__19,smoke7__13,run_v219          W smoke7__9,smoke6__2,run_v227          L smoke7__8,run_v226,smoke7__20         L run_v220,smoke7__12,smoke7__7         L smoke7__11,run_v229,run_v212          L smoke7__4,smoke7__5,smoke7__3         W smoke7__8,run_v221,smoke7__2            W smoke7__12,smoke7__14,smoke5__40        L smoke7__16,run_v227,smoke5__39         L run_v228,run_v225,run_v24              L smoke7__15,smoke7__18,smoke7__1        W smoke7__17,smoke7__3,run_v224           L smoke7__13,run_v228,smoke5__30       L run_v221,smoke7__10,smoke7__7           L run_v224,run_v218,smoke5__39            L smoke7__2,smoke6__2,smoke5__40        L run_v226,run_v222,smoke7__6          
+33  run_v229          L smoke7__15,run_v220,smoke7__5         L smoke7__9,smoke7__18,smoke5__40       L smoke7__16,smoke7__1,run_v218          L smoke7__3,smoke7__20,smoke7__6          L run_v221,smoke5__30,trap_weak_source  W smoke5__39,run_v222,run_v24           L smoke7__18,run_v24,trap_weak_source   L smoke7__11,smoke7__0,run_v212         W smoke7__8,run_v228,smoke7__14         L smoke7__1,run_v219,smoke5__39           L smoke7__2,run_v225,run_v227             L smoke7__19,smoke7__17,smoke5__40       L smoke7__21,smoke7__4,run_v224          W smoke7__13,smoke7__7,smoke6__2         L smoke7__4,run_v226,smoke7__10           L smoke7__2,run_v212,trap_weak_source  L run_v226,smoke7__12,run_v227            W run_v212,smoke5__40,smoke5__30          L smoke7__7,run_v218,smoke5__30         W run_v218,run_v212,smoke5__30         
+34  run_v218          L run_v224,smoke7__8,smoke7__18         L smoke7__6,smoke7__0,trap_weak_source  W run_v229,smoke7__16,smoke7__1          L smoke5__39,run_v225,run_v212            L run_v219,smoke7__5,run_v222           W run_v212,smoke5__40,trap_weak_source  L smoke7__21,smoke7__4,smoke7__20       L smoke7__13,smoke7__12,run_v228        L smoke7__10,run_v220,smoke7__7         W smoke7__19,smoke7__3,smoke6__2          L smoke7__11,smoke7__15,run_v24           L run_v221,smoke7__10,run_v226           L smoke7__9,smoke7__17,smoke7__1         L smoke7__21,smoke7__2,smoke5__30        L smoke7__11,smoke7__14,smoke7__2         L smoke7__17,run_v227,smoke7__6        L smoke7__6,smoke6__2,run_v24             L smoke7__0,run_v224,smoke5__39           L smoke7__7,run_v229,smoke5__30         L run_v229,run_v212,smoke5__30         
+35  run_v212          L run_v221,smoke5__30,smoke7__12        L run_v226,smoke7__2,smoke7__4          L smoke7__17,smoke7__6,run_v219          L smoke5__39,run_v218,run_v225            L run_v224,smoke7__10,smoke7__16        L run_v218,smoke5__40,trap_weak_source  L smoke7__1,smoke7__14,smoke7__3        L smoke7__11,smoke7__0,run_v229         L smoke7__9,run_v227,run_v24            L smoke7__13,smoke7__20,smoke7__5         L smoke7__3,smoke7__1,smoke6__2           L smoke7__15,run_v228,run_v220           L smoke7__8,smoke7__16,smoke7__7         L smoke7__6,run_v24,smoke5__40           L smoke7__19,run_v227,smoke7__18          W smoke7__2,run_v229,trap_weak_source  L smoke7__19,smoke7__21,run_v222          L smoke5__40,run_v229,smoke5__30          L smoke7__18,run_v24,trap_weak_source   L run_v229,run_v218,smoke5__30         
+36  smoke5__39        W smoke7__14,smoke7__10,smoke7__6       L smoke7__13,smoke7__15,smoke7__8       L smoke7__12,smoke7__5,smoke7__3         L run_v218,run_v225,run_v212              L smoke7__2,smoke7__18,run_v228         L run_v222,run_v229,run_v24             L smoke7__17,run_v226,smoke7__16        L run_v220,smoke7__4,smoke5__40         L smoke7__11,smoke7__20,smoke6__2       L smoke7__1,run_v219,run_v229             L smoke7__19,smoke7__7,smoke5__30         L smoke7__16,smoke7__0,run_v227          L smoke7__14,run_v219,run_v222           L smoke7__4,run_v221,run_v224            L run_v221,smoke7__5,smoke6__2            L smoke7__21,smoke7__9,smoke7__3       L smoke7__13,smoke7__20,trap_weak_source  L smoke7__0,run_v224,run_v218             L run_v227,run_v225,smoke7__6           L run_v228,smoke7__2,run_v24           
+37  smoke5__40        L smoke7__16,smoke6__2,smoke7__13       L smoke7__9,smoke7__18,run_v229         L run_v225,run_v224,smoke7__2            L run_v224,smoke5__30,trap_weak_source    L smoke7__3,smoke7__20,run_v24          L run_v218,run_v212,trap_weak_source    L run_v222,smoke7__5,smoke5__30         L run_v220,smoke7__4,smoke5__39         L smoke7__15,smoke7__1,smoke7__6        L smoke7__11,smoke7__10,run_v228          L smoke7__12,smoke7__0,smoke7__14         L smoke7__19,smoke7__17,run_v229         L run_v221,smoke7__5,run_v227            W smoke7__6,run_v24,run_v212             L smoke7__21,run_v219,smoke7__7           L smoke7__16,run_v226,run_v225         L smoke7__17,smoke7__8,smoke7__11         L run_v212,run_v229,smoke5__30            L smoke7__2,smoke7__0,smoke6__2         L smoke7__1,smoke6__2,trap_weak_source 
+38  run_v24           L smoke7__19,smoke7__9,smoke7__4        L smoke7__1,smoke7__10,smoke5__30       L trap_weak_source,smoke6__2,smoke5__30  L run_v221,smoke7__14,smoke7__16          L smoke7__3,smoke7__20,smoke5__40       L smoke5__39,run_v222,run_v229          L smoke7__18,run_v229,trap_weak_source  L smoke7__14,run_v224,smoke5__30        L smoke7__9,run_v227,run_v212           L run_v226,smoke7__18,smoke7__7           L smoke7__11,smoke7__15,run_v218          L smoke7__2,run_v219,smoke7__6           L run_v228,smoke7__0,run_v225            L smoke7__6,run_v212,smoke5__40          L smoke7__13,run_v220,smoke7__12          L smoke7__19,smoke7__8,smoke7__5       L smoke7__6,run_v218,smoke6__2            L smoke7__21,smoke7__13,smoke7__17        L smoke7__18,run_v212,trap_weak_source  L run_v228,smoke7__2,smoke5__39        
+39  smoke5__30        L run_v212,run_v221,smoke7__12          L run_v24,smoke7__1,smoke7__10          L run_v24,trap_weak_source,smoke6__2     L run_v224,smoke5__40,trap_weak_source    L run_v221,run_v229,trap_weak_source    L smoke7__3,smoke7__18,smoke7__16       L run_v222,smoke7__5,smoke5__40         L smoke7__14,run_v224,run_v24           L run_v226,run_v219,trap_weak_source    L run_v220,smoke7__17,run_v227            L smoke7__19,smoke7__7,smoke5__39         L smoke7__18,smoke6__2,run_v222          L smoke7__11,smoke7__15,smoke7__20       L smoke7__21,smoke7__2,run_v218          L smoke7__8,smoke7__9,smoke7__6           L smoke7__13,run_v228,smoke7__0        L smoke7__15,smoke7__4,run_v225           L run_v212,smoke5__40,run_v229            L smoke7__7,run_v229,run_v218           L run_v229,run_v218,run_v212           
+40  trap_weak_source  L smoke7__3,run_v228,smoke7__7          L smoke7__6,run_v218,smoke7__0          L run_v24,smoke6__2,smoke5__30           L run_v224,smoke5__40,smoke5__30          L run_v221,run_v229,smoke5__30          L run_v218,run_v212,smoke5__40          L smoke7__18,run_v229,run_v24           L smoke7__16,run_v227,run_v219          L run_v226,run_v219,smoke5__30          L smoke7__21,run_v225,smoke7__14          L smoke7__9,smoke7__17,smoke7__10         L smoke7__11,smoke7__4,smoke7__1         L smoke7__19,run_v220,smoke7__2          L smoke7__8,smoke7__12,run_v222          L smoke7__15,smoke7__20,smoke7__16        L smoke7__2,run_v229,run_v212          L smoke7__13,smoke7__20,smoke5__39        L smoke7__19,smoke7__15,smoke7__5         L smoke7__18,run_v212,run_v24           L smoke7__1,smoke6__2,smoke5__40       
+results_dir=test_agents_v1\tournament_results\99c306164bd7a181
+round_table=test_agents_v1\tournament_results\99c306164bd7a181\pairwise_results_by_round.txt
+tournament_cache=test_agents_v1\adaptive_tournament_cache.json

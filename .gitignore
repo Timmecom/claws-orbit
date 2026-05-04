@@ -25,4 +25,5 @@ rule-agents/
 SPACES.md
 
 *.ini
-test_agents_v1/tournament_cache.json
+test_agents_v1/*cache*.json
+test_agents_v1/sample*/

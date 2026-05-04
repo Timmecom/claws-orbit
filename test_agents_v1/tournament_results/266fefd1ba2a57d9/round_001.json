@@ -1,0 +1,2285 @@
+{
+  "bye": "weakest_source",
+  "convergence": {
+    "converged": false,
+    "insufficient_pairs": 0,
+    "max_pair_width": 0.0,
+    "max_rd": 350.0,
+    "recent_rating_delta": 135.8382259799405
+  },
+  "finished_at": "2026-05-03T07:58:03.735914+00:00",
+  "pairings": [
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "anti_neutral_rusher": 0.0,
+          "center_controller": 1.0,
+          "center_obsessed": 0.0,
+          "delayed_starter_20pct_step300": 0.0
+        },
+        "winner_counts": {
+          "anti_neutral_rusher": 3,
+          "center_controller": 5,
+          "center_obsessed": 0,
+          "delayed_starter_20pct_step300": 0
+        },
+        "winner_label": "center_controller"
+      },
+      "game_seeds": [
+        677885639,
+        677885640,
+        677885641,
+        677885642,
+        677885643,
+        677885644,
+        677885645,
+        677885646
+      ],
+      "glicko_after": {
+        "anti_neutral_rusher": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "center_controller": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "center_obsessed": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "delayed_starter_20pct_step300": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "anti_neutral_rusher",
+        "center_controller",
+        "center_obsessed",
+        "delayed_starter_20pct_step300"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m000",
+      "ratings_after": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1500.0,
+        "center_controller": 1500.0,
+        "center_obsessed": 1500.0,
+        "delayed_starter_20pct_step300": 1500.0,
+        "delayed_starter_50pct_step400": 1500.0,
+        "delayed_starter_5pct_step200": 1500.0,
+        "edge_obsessed": 1500.0,
+        "edge_raider": 1500.0,
+        "farthest_target": 1500.0,
+        "greedy_neutral_starter": 1500.0,
+        "high_prod_starter": 1500.0,
+        "multi_source_focus_starter": 1500.0,
+        "noop_terrible": 1500.0,
+        "one_more_planet_shuttle": 1500.0,
+        "one_ship_enemy": 1500.0,
+        "one_ship_neutral": 1500.0,
+        "opener": 1500.0,
+        "pressure_balancer": 1500.0,
+        "rand_starter": 1500.0,
+        "rand_starter_better": 1500.0,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "anti_neutral_rusher": 3,
+          "center_controller": 5,
+          "center_obsessed": 0,
+          "delayed_starter_20pct_step300": 0
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "delayed_starter_50pct_step400": 0.0,
+          "delayed_starter_5pct_step200": 0.0,
+          "edge_obsessed": 0.0,
+          "edge_raider": 1.0
+        },
+        "winner_counts": {
+          "delayed_starter_50pct_step400": 2,
+          "delayed_starter_5pct_step200": 0,
+          "edge_obsessed": 0,
+          "edge_raider": 6
+        },
+        "winner_label": "edge_raider"
+      },
+      "game_seeds": [
+        677885647,
+        677885648,
+        677885649,
+        677885650,
+        677885651,
+        677885652,
+        677885653,
+        677885654
+      ],
+      "glicko_after": {
+        "delayed_starter_50pct_step400": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "delayed_starter_5pct_step200": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "edge_obsessed": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "edge_raider": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "delayed_starter_50pct_step400",
+        "delayed_starter_5pct_step200",
+        "edge_obsessed",
+        "edge_raider"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m001",
+      "ratings_after": {
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1500.0,
+        "delayed_starter_5pct_step200": 1500.0,
+        "edge_obsessed": 1500.0,
+        "edge_raider": 1500.0,
+        "farthest_target": 1500.0,
+        "greedy_neutral_starter": 1500.0,
+        "high_prod_starter": 1500.0,
+        "multi_source_focus_starter": 1500.0,
+        "noop_terrible": 1500.0,
+        "one_more_planet_shuttle": 1500.0,
+        "one_ship_enemy": 1500.0,
+        "one_ship_neutral": 1500.0,
+        "opener": 1500.0,
+        "pressure_balancer": 1500.0,
+        "rand_starter": 1500.0,
+        "rand_starter_better": 1500.0,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "delayed_starter_50pct_step400": 2,
+          "delayed_starter_5pct_step200": 0,
+          "edge_obsessed": 0,
+          "edge_raider": 6
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "farthest_target": 0.0,
+          "greedy_neutral_starter": 0.0,
+          "high_prod_starter": 1.0,
+          "multi_source_focus_starter": 0.0
+        },
+        "winner_counts": {
+          "farthest_target": 1,
+          "greedy_neutral_starter": 0,
+          "high_prod_starter": 5,
+          "multi_source_focus_starter": 2
+        },
+        "winner_label": "high_prod_starter"
+      },
+      "game_seeds": [
+        677885655,
+        677885656,
+        677885657,
+        677885658,
+        677885659,
+        677885660,
+        677885661,
+        677885662
+      ],
+      "glicko_after": {
+        "farthest_target": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "greedy_neutral_starter": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "high_prod_starter": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "multi_source_focus_starter": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "farthest_target",
+        "greedy_neutral_starter",
+        "high_prod_starter",
+        "multi_source_focus_starter"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m002",
+      "ratings_after": {
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1500.0,
+        "greedy_neutral_starter": 1500.0,
+        "high_prod_starter": 1500.0,
+        "multi_source_focus_starter": 1500.0,
+        "noop_terrible": 1500.0,
+        "one_more_planet_shuttle": 1500.0,
+        "one_ship_enemy": 1500.0,
+        "one_ship_neutral": 1500.0,
+        "opener": 1500.0,
+        "pressure_balancer": 1500.0,
+        "rand_starter": 1500.0,
+        "rand_starter_better": 1500.0,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "farthest_target": 1,
+          "greedy_neutral_starter": 0,
+          "high_prod_starter": 5,
+          "multi_source_focus_starter": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "noop_terrible": 0.0,
+          "one_more_planet_shuttle": 0.0,
+          "one_ship_enemy": 0.0,
+          "one_ship_neutral": 1.0
+        },
+        "winner_counts": {
+          "noop_terrible": 0,
+          "one_more_planet_shuttle": 0,
+          "one_ship_enemy": 1,
+          "one_ship_neutral": 7
+        },
+        "winner_label": "one_ship_neutral"
+      },
+      "game_seeds": [
+        677885663,
+        677885664,
+        677885665,
+        677885666,
+        677885667,
+        677885668,
+        677885669,
+        677885670
+      ],
+      "glicko_after": {
+        "noop_terrible": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "one_more_planet_shuttle": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "one_ship_enemy": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "one_ship_neutral": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "noop_terrible",
+        "one_more_planet_shuttle",
+        "one_ship_enemy",
+        "one_ship_neutral"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m003",
+      "ratings_after": {
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1500.0,
+        "one_more_planet_shuttle": 1500.0,
+        "one_ship_enemy": 1500.0,
+        "one_ship_neutral": 1500.0,
+        "opener": 1500.0,
+        "pressure_balancer": 1500.0,
+        "rand_starter": 1500.0,
+        "rand_starter_better": 1500.0,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "noop_terrible": 0,
+          "one_more_planet_shuttle": 0,
+          "one_ship_enemy": 1,
+          "one_ship_neutral": 7
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "opener": 0.0,
+          "pressure_balancer": 1.0,
+          "rand_starter": 0.0,
+          "rand_starter_better": 0.0
+        },
+        "winner_counts": {
+          "opener": 1,
+          "pressure_balancer": 4,
+          "rand_starter": 1,
+          "rand_starter_better": 2
+        },
+        "winner_label": "pressure_balancer"
+      },
+      "game_seeds": [
+        677885671,
+        677885672,
+        677885673,
+        677885674,
+        677885675,
+        677885676,
+        677885677,
+        677885678
+      ],
+      "glicko_after": {
+        "opener": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "pressure_balancer": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "rand_starter": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "rand_starter_better": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "opener",
+        "pressure_balancer",
+        "rand_starter",
+        "rand_starter_better"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m004",
+      "ratings_after": {
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1500.0,
+        "pressure_balancer": 1500.0,
+        "rand_starter": 1500.0,
+        "rand_starter_better": 1500.0,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "opener": 1,
+          "pressure_balancer": 4,
+          "rand_starter": 1,
+          "rand_starter_better": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "random": 0.0,
+          "run_v20": 0.0,
+          "run_v21": 1.0,
+          "run_v210": 0.0
+        },
+        "winner_counts": {
+          "random": 0,
+          "run_v20": 2,
+          "run_v21": 4,
+          "run_v210": 2
+        },
+        "winner_label": "run_v21"
+      },
+      "game_seeds": [
+        677885679,
+        677885680,
+        677885681,
+        677885682,
+        677885683,
+        677885684,
+        677885685,
+        677885686
+      ],
+      "glicko_after": {
+        "random": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v20": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v21": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v210": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "random",
+        "run_v20",
+        "run_v21",
+        "run_v210"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m005",
+      "ratings_after": {
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1500.0,
+        "run_v20": 1500.0,
+        "run_v21": 1500.0,
+        "run_v210": 1500.0,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "random": 0,
+          "run_v20": 2,
+          "run_v21": 4,
+          "run_v210": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v212": 0.0,
+          "run_v213": 0.0,
+          "run_v214": 1.0,
+          "run_v215": 0.0
+        },
+        "winner_counts": {
+          "run_v212": 1,
+          "run_v213": 2,
+          "run_v214": 3,
+          "run_v215": 2
+        },
+        "winner_label": "run_v214"
+      },
+      "game_seeds": [
+        677885687,
+        677885688,
+        677885689,
+        677885690,
+        677885691,
+        677885692,
+        677885693,
+        677885694
+      ],
+      "glicko_after": {
+        "run_v212": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v213": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v214": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v215": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v212",
+        "run_v213",
+        "run_v214",
+        "run_v215"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m006",
+      "ratings_after": {
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1500.0,
+        "run_v213": 1500.0,
+        "run_v214": 1500.0,
+        "run_v215": 1500.0,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v212": 1,
+          "run_v213": 2,
+          "run_v214": 3,
+          "run_v215": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v216": 0.0,
+          "run_v217": 1.0,
+          "run_v218": 0.0,
+          "run_v219": 0.0
+        },
+        "winner_counts": {
+          "run_v216": 2,
+          "run_v217": 3,
+          "run_v218": 1,
+          "run_v219": 2
+        },
+        "winner_label": "run_v217"
+      },
+      "game_seeds": [
+        677885695,
+        677885696,
+        677885697,
+        677885698,
+        677885699,
+        677885700,
+        677885701,
+        677885702
+      ],
+      "glicko_after": {
+        "run_v216": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v217": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v218": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v219": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v216",
+        "run_v217",
+        "run_v218",
+        "run_v219"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m007",
+      "ratings_after": {
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1500.0,
+        "run_v217": 1500.0,
+        "run_v218": 1500.0,
+        "run_v219": 1500.0,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v216": 2,
+          "run_v217": 3,
+          "run_v218": 1,
+          "run_v219": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v22": 0.0,
+          "run_v220": 0.0,
+          "run_v221": 1.0,
+          "run_v222": 0.0
+        },
+        "winner_counts": {
+          "run_v22": 2,
+          "run_v220": 1,
+          "run_v221": 4,
+          "run_v222": 1
+        },
+        "winner_label": "run_v221"
+      },
+      "game_seeds": [
+        677885703,
+        677885704,
+        677885705,
+        677885706,
+        677885707,
+        677885708,
+        677885709,
+        677885710
+      ],
+      "glicko_after": {
+        "run_v22": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v220": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v221": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v222": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v22",
+        "run_v220",
+        "run_v221",
+        "run_v222"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m008",
+      "ratings_after": {
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1500.0,
+        "run_v220": 1500.0,
+        "run_v221": 1500.0,
+        "run_v222": 1500.0,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v22": 2,
+          "run_v220": 1,
+          "run_v221": 4,
+          "run_v222": 1
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v223": 0.0,
+          "run_v224": 0.0,
+          "run_v225": 0.0,
+          "run_v226": 1.0
+        },
+        "winner_counts": {
+          "run_v223": 0,
+          "run_v224": 3,
+          "run_v225": 1,
+          "run_v226": 4
+        },
+        "winner_label": "run_v226"
+      },
+      "game_seeds": [
+        677885711,
+        677885712,
+        677885713,
+        677885714,
+        677885715,
+        677885716,
+        677885717,
+        677885718
+      ],
+      "glicko_after": {
+        "run_v223": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v224": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v225": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v226": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v223",
+        "run_v224",
+        "run_v225",
+        "run_v226"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m009",
+      "ratings_after": {
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1500.0,
+        "run_v224": 1500.0,
+        "run_v225": 1500.0,
+        "run_v226": 1500.0,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v223": 0,
+          "run_v224": 3,
+          "run_v225": 1,
+          "run_v226": 4
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v227": 0.0,
+          "run_v228": 0.0,
+          "run_v229": 1.0,
+          "run_v23": 0.0
+        },
+        "winner_counts": {
+          "run_v227": 0,
+          "run_v228": 2,
+          "run_v229": 6,
+          "run_v23": 0
+        },
+        "winner_label": "run_v229"
+      },
+      "game_seeds": [
+        677885719,
+        677885720,
+        677885721,
+        677885722,
+        677885723,
+        677885724,
+        677885725,
+        677885726
+      ],
+      "glicko_after": {
+        "run_v227": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v228": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v229": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v23": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v227",
+        "run_v228",
+        "run_v229",
+        "run_v23"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m010",
+      "ratings_after": {
+        "run_v227": 1454.7205913400198,
+        "run_v228": 1454.7205913400198,
+        "run_v229": 1635.8382259799405,
+        "run_v23": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405,
+        "run_v227": 1500.0,
+        "run_v228": 1500.0,
+        "run_v229": 1500.0,
+        "run_v23": 1500.0,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v227": 0,
+          "run_v228": 2,
+          "run_v229": 6,
+          "run_v23": 0
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v24": 1.0,
+          "run_v25": 0.0,
+          "run_v26": 0.0,
+          "run_v27": 0.0
+        },
+        "winner_counts": {
+          "run_v24": 3,
+          "run_v25": 2,
+          "run_v26": 1,
+          "run_v27": 2
+        },
+        "winner_label": "run_v24"
+      },
+      "game_seeds": [
+        677885727,
+        677885728,
+        677885729,
+        677885730,
+        677885731,
+        677885732,
+        677885733,
+        677885734
+      ],
+      "glicko_after": {
+        "run_v24": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v25": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v26": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v27": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v24",
+        "run_v25",
+        "run_v26",
+        "run_v27"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m011",
+      "ratings_after": {
+        "run_v24": 1635.8382259799405,
+        "run_v25": 1454.7205913400198,
+        "run_v26": 1454.7205913400198,
+        "run_v27": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405,
+        "run_v227": 1454.7205913400198,
+        "run_v228": 1454.7205913400198,
+        "run_v229": 1635.8382259799405,
+        "run_v23": 1454.7205913400198,
+        "run_v24": 1500.0,
+        "run_v25": 1500.0,
+        "run_v26": 1500.0,
+        "run_v27": 1500.0,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v24": 3,
+          "run_v25": 2,
+          "run_v26": 1,
+          "run_v27": 2
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "run_v28": 1.0,
+          "run_v29": 0.0,
+          "safe_reserve_starter": 0.0,
+          "smoke5__26": 0.0
+        },
+        "winner_counts": {
+          "run_v28": 5,
+          "run_v29": 2,
+          "safe_reserve_starter": 0,
+          "smoke5__26": 1
+        },
+        "winner_label": "run_v28"
+      },
+      "game_seeds": [
+        677885735,
+        677885736,
+        677885737,
+        677885738,
+        677885739,
+        677885740,
+        677885741,
+        677885742
+      ],
+      "glicko_after": {
+        "run_v28": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "run_v29": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "safe_reserve_starter": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "smoke5__26": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "run_v28",
+        "run_v29",
+        "safe_reserve_starter",
+        "smoke5__26"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m012",
+      "ratings_after": {
+        "run_v28": 1635.8382259799405,
+        "run_v29": 1454.7205913400198,
+        "safe_reserve_starter": 1454.7205913400198,
+        "smoke5__26": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405,
+        "run_v227": 1454.7205913400198,
+        "run_v228": 1454.7205913400198,
+        "run_v229": 1635.8382259799405,
+        "run_v23": 1454.7205913400198,
+        "run_v24": 1635.8382259799405,
+        "run_v25": 1454.7205913400198,
+        "run_v26": 1454.7205913400198,
+        "run_v27": 1454.7205913400198,
+        "run_v28": 1500.0,
+        "run_v29": 1500.0,
+        "safe_reserve_starter": 1500.0,
+        "smoke5__26": 1500.0,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "run_v28": 5,
+          "run_v29": 2,
+          "safe_reserve_starter": 0,
+          "smoke5__26": 1
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "smoke5__28": 0.0,
+          "smoke5__30": 0.0,
+          "smoke5__39": 1.0,
+          "smoke5__40": 0.0
+        },
+        "winner_counts": {
+          "smoke5__28": 2,
+          "smoke5__30": 1,
+          "smoke5__39": 4,
+          "smoke5__40": 1
+        },
+        "winner_label": "smoke5__39"
+      },
+      "game_seeds": [
+        677885743,
+        677885744,
+        677885745,
+        677885746,
+        677885747,
+        677885748,
+        677885749,
+        677885750
+      ],
+      "glicko_after": {
+        "smoke5__28": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "smoke5__30": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "smoke5__39": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "smoke5__40": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "smoke5__28",
+        "smoke5__30",
+        "smoke5__39",
+        "smoke5__40"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m013",
+      "ratings_after": {
+        "smoke5__28": 1454.7205913400198,
+        "smoke5__30": 1454.7205913400198,
+        "smoke5__39": 1635.8382259799405,
+        "smoke5__40": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405,
+        "run_v227": 1454.7205913400198,
+        "run_v228": 1454.7205913400198,
+        "run_v229": 1635.8382259799405,
+        "run_v23": 1454.7205913400198,
+        "run_v24": 1635.8382259799405,
+        "run_v25": 1454.7205913400198,
+        "run_v26": 1454.7205913400198,
+        "run_v27": 1454.7205913400198,
+        "run_v28": 1635.8382259799405,
+        "run_v29": 1454.7205913400198,
+        "safe_reserve_starter": 1454.7205913400198,
+        "smoke5__26": 1454.7205913400198,
+        "smoke5__28": 1500.0,
+        "smoke5__30": 1500.0,
+        "smoke5__39": 1500.0,
+        "smoke5__40": 1500.0,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "smoke5__28": 2,
+          "smoke5__30": 1,
+          "smoke5__39": 4,
+          "smoke5__40": 1
+        }
+      }
+    },
+    {
+      "decisive": {
+        "outcome": "winner_take_all",
+        "scores": {
+          "smoke5__42": 1.0,
+          "smoke6__2": 0.0,
+          "starter": 0.0,
+          "starter_20": 0.0
+        },
+        "winner_counts": {
+          "smoke5__42": 5,
+          "smoke6__2": 3,
+          "starter": 0,
+          "starter_20": 0
+        },
+        "winner_label": "smoke5__42"
+      },
+      "game_seeds": [
+        677885751,
+        677885752,
+        677885753,
+        677885754,
+        677885755,
+        677885756,
+        677885757,
+        677885758
+      ],
+      "glicko_after": {
+        "smoke5__42": {
+          "matches": 1.0,
+          "rating": 1799.625803773736,
+          "rd": 227.73540249000166,
+          "score": 1.0,
+          "sigma": 0.06000051574775676
+        },
+        "smoke6__2": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "starter": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        },
+        "starter_20": {
+          "matches": 1.0,
+          "rating": 1200.374196226264,
+          "rd": 227.73540249000166,
+          "score": 0.0,
+          "sigma": 0.06000051574775676
+        }
+      },
+      "kind": "ranked_rounds",
+      "labels": [
+        "smoke5__42",
+        "smoke6__2",
+        "starter",
+        "starter_20"
+      ],
+      "matchup_id": "266fefd1ba2a57d9-r000-m014",
+      "ratings_after": {
+        "smoke5__42": 1635.8382259799405,
+        "smoke6__2": 1454.7205913400198,
+        "starter": 1454.7205913400198,
+        "starter_20": 1454.7205913400198
+      },
+      "ratings_before": {
+        "anti_neutral_rusher": 1454.7205913400198,
+        "center_controller": 1635.8382259799405,
+        "center_obsessed": 1454.7205913400198,
+        "delayed_starter_20pct_step300": 1454.7205913400198,
+        "delayed_starter_50pct_step400": 1454.7205913400198,
+        "delayed_starter_5pct_step200": 1454.7205913400198,
+        "edge_obsessed": 1454.7205913400198,
+        "edge_raider": 1635.8382259799405,
+        "farthest_target": 1454.7205913400198,
+        "greedy_neutral_starter": 1454.7205913400198,
+        "high_prod_starter": 1635.8382259799405,
+        "multi_source_focus_starter": 1454.7205913400198,
+        "noop_terrible": 1454.7205913400198,
+        "one_more_planet_shuttle": 1454.7205913400198,
+        "one_ship_enemy": 1454.7205913400198,
+        "one_ship_neutral": 1635.8382259799405,
+        "opener": 1454.7205913400198,
+        "pressure_balancer": 1635.8382259799405,
+        "rand_starter": 1454.7205913400198,
+        "rand_starter_better": 1454.7205913400198,
+        "random": 1454.7205913400198,
+        "run_v20": 1454.7205913400198,
+        "run_v21": 1635.8382259799405,
+        "run_v210": 1454.7205913400198,
+        "run_v212": 1454.7205913400198,
+        "run_v213": 1454.7205913400198,
+        "run_v214": 1635.8382259799405,
+        "run_v215": 1454.7205913400198,
+        "run_v216": 1454.7205913400198,
+        "run_v217": 1635.8382259799405,
+        "run_v218": 1454.7205913400198,
+        "run_v219": 1454.7205913400198,
+        "run_v22": 1454.7205913400198,
+        "run_v220": 1454.7205913400198,
+        "run_v221": 1635.8382259799405,
+        "run_v222": 1454.7205913400198,
+        "run_v223": 1454.7205913400198,
+        "run_v224": 1454.7205913400198,
+        "run_v225": 1454.7205913400198,
+        "run_v226": 1635.8382259799405,
+        "run_v227": 1454.7205913400198,
+        "run_v228": 1454.7205913400198,
+        "run_v229": 1635.8382259799405,
+        "run_v23": 1454.7205913400198,
+        "run_v24": 1635.8382259799405,
+        "run_v25": 1454.7205913400198,
+        "run_v26": 1454.7205913400198,
+        "run_v27": 1454.7205913400198,
+        "run_v28": 1635.8382259799405,
+        "run_v29": 1454.7205913400198,
+        "safe_reserve_starter": 1454.7205913400198,
+        "smoke5__26": 1454.7205913400198,
+        "smoke5__28": 1454.7205913400198,
+        "smoke5__30": 1454.7205913400198,
+        "smoke5__39": 1635.8382259799405,
+        "smoke5__40": 1454.7205913400198,
+        "smoke5__42": 1500.0,
+        "smoke6__2": 1500.0,
+        "starter": 1500.0,
+        "starter_20": 1500.0,
+        "strongest_enemy_suicide": 1500.0,
+        "trap_weak_source": 1500.0,
+        "weakest_source": 1500.0
+      },
+      "round_index": 0,
+      "stats": {
+        "games": 8,
+        "winner_counts": {
+          "smoke5__42": 5,
+          "smoke6__2": 3,
+          "starter": 0,
+          "starter_20": 0
+        }
+      }
+    }
+  ],
+  "round_index": 0,
+  "standings": [
+    " 1  center_controller     score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 2  edge_raider           score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 3  high_prod_starter     score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 4  one_ship_neutral      score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 5  pressure_balancer     score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 6  run_v21               score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 7  run_v214              score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 8  run_v217              score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    " 9  run_v221              score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "10  run_v226              score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "11  run_v229              score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "12  run_v24               score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "13  run_v28               score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "14  smoke5__39            score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "15  smoke5__42            score=  1.0  elo= 1635.8  glicko= 1799.6  rd= 227.7",
+    "16  strongest_enemy_suicide  score=  0.0  elo= 1500.0  glicko= 1500.0  rd= 350.0",
+    "17  trap_weak_source      score=  0.0  elo= 1500.0  glicko= 1500.0  rd= 350.0",
+    "18  weakest_source        score=  0.0  elo= 1500.0  glicko= 1500.0  rd= 350.0",
+    "19  anti_neutral_rusher   score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "20  center_obsessed       score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "21  delayed_starter_20pct_step300  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "22  delayed_starter_50pct_step400  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "23  delayed_starter_5pct_step200  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "24  edge_obsessed         score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "25  farthest_target       score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "26  greedy_neutral_starter  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "27  multi_source_focus_starter  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "28  noop_terrible         score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "29  one_more_planet_shuttle  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "30  one_ship_enemy        score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "31  opener                score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "32  rand_starter          score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "33  rand_starter_better   score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "34  random                score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "35  run_v20               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "36  run_v210              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "37  run_v212              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "38  run_v213              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "39  run_v215              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "40  run_v216              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "41  run_v218              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "42  run_v219              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "43  run_v22               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "44  run_v220              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "45  run_v222              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "46  run_v223              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "47  run_v224              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "48  run_v225              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "49  run_v227              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "50  run_v228              score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "51  run_v23               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "52  run_v25               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "53  run_v26               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "54  run_v27               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "55  run_v29               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "56  safe_reserve_starter  score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "57  smoke5__26            score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "58  smoke5__28            score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "59  smoke5__30            score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "60  smoke5__40            score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "61  smoke6__2             score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "62  starter               score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7",
+    "63  starter_20            score=  0.0  elo= 1454.7  glicko= 1200.4  rd= 227.7"
+  ],
+  "started_at": "2026-05-03T07:54:00.194412+00:00"
+}

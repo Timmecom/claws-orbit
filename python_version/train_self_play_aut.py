@@ -58,6 +58,7 @@ from orbit_env import (
 # ==========================================================================
 # Curriculum
 # ==========================================================================
+"""
 PHASES = [
     {
         "name": "Phase 1a — Noop",
@@ -287,6 +288,100 @@ PHASES = [
     },
 
 ]
+"""
+
+OPPS = [
+    "rl/checkpoints/training_stage_1/smoke2_11.zip",
+    "rl/checkpoints/training_stage_1/smoke3__13.zip",
+    "rl/checkpoints/training_stage_1/smoke3__14.zip",
+    "rl/checkpoints/training_stage_1/smoke4__0.zip",
+    "rl/checkpoints/training_stage_1/smoke4__7.zip",
+    "rl/checkpoints/training_stage_1/smoke5__11.zip",
+    "rl/checkpoints/training_stage_1/smoke5__12.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v20.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v21.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v22.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v23.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v24.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v25.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v26.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v27.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v28.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v29.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v210.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v212.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v213.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v214.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v215.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v216.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v217.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v218.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v219.zip",
+    "rl/checkpoints/training_stage_1/smoke5__26.zip",
+    "rl/checkpoints/training_stage_1/smoke5__30.zip",
+    "rl/checkpoints/training_stage_1/smoke5__28.zip",
+    "rl/checkpoints/training_stage_1/smoke5__39.zip",
+    "rl/checkpoints/training_stage_1/smoke5__40.zip",
+    "rl/checkpoints/training_stage_1/smoke5__42.zip",
+]
+
+
+PHASES = [
+    {
+        "name": "Phase 3a — Division 2 - 2p",
+        "gen_count": 1,    # 19 - 30
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.,
+
+                "recent_k": 8,
+                "recent_weight": -0.,
+
+                "rule_agents": ["starter","starter_20","center_controller",
+            "high_prod_starter","trap_weak_source","pressure_balancer"],
+                "rule_weight": 0.2,
+
+                "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                "best_weight": -0.,
+
+                "promoted_models": OPPS,
+                "promoted_weight": 0.8,
+            }
+        ],
+        "num_players": 2,
+        "log_std_init": None,
+        "ent_coef": 0.005,
+        "target_kl": 0.01,
+    },
+    {
+        "name": "Phase 3b — Division 2 - 4p",
+        "gen_count": 1,    # 31 - 42
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.,
+
+                "recent_k": 8,
+                "recent_weight": -0.,
+
+                "rule_agents": ["starter","starter_20","center_controller",
+            "high_prod_starter","trap_weak_source","pressure_balancer"],
+                "rule_weight": 0.15,
+
+                "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
+                "best_weight": -0.,
+
+                "promoted_models": OPPS,
+                "promoted_weight": 0.85,
+            }
+        ],
+        "num_players": 4,
+        "log_std_init": None,
+        "ent_coef": 0.005,
+        "target_kl": 0.01,
+    },
+]*10
 
 STEPS_PER_GEN = 2_000_000
 SELF_PLAY_FALLBACK = "random"
@@ -546,7 +641,8 @@ def cleanup_generation_resources(
 ) -> None:
     if env is not None:
         env.close()
-    elif opponent_fn is not None:
+    
+    if opponent_fn is not None:
         close_fn = getattr(opponent_fn, "close", None)
         if callable(close_fn):
             close_fn()
@@ -837,6 +933,7 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     auto_n_steps = max(500, 65536 // max(args.num_envs, 1)) if args.n_steps <= 0 else args.n_steps
+    # auto_n_steps = 300
 
     print("=" * 68)
     print(f"  PyTorch device : {device.type.upper()}")
@@ -873,14 +970,6 @@ def main():
             raise FileNotFoundError(f"resume checkpoint missing: {latest_model_path}")
 
     model = None
-    if latest_model_path is not None:
-        print(f"  [load model] Initializing from {latest_model_path}")
-        model = PPO.load(
-            latest_model_path,
-            env=None,
-            device=device,
-            custom_objects={"learning_rate": args.learning_rate},
-        )
 
     env = None
     opponent_fn = None
@@ -954,7 +1043,30 @@ def main():
             )
             if sched["target_kl"] is not None:
                 ppo_kwargs["target_kl"] = sched["target_kl"]
-            model = PPO(**ppo_kwargs)
+            if latest_model_path is not None:
+                # Warm-start: build fresh PPO with current env, then transfer
+                # only the policy weights from the saved checkpoint. This lets
+                # us load a ckpt that was trained with a different num_envs.
+                print(f"  [load model] Initializing from {latest_model_path}")
+                fresh_model = PPO(**ppo_kwargs)
+                old_model = PPO.load(
+                    latest_model_path,
+                    env=None,
+                    device=device,
+                    custom_objects={
+                        "learning_rate": args.learning_rate,
+                        "learning_rate": args.learning_rate,
+                        "n_steps": 1,
+                        "n_envs": 1,
+                        },
+                )
+                fresh_model.policy.load_state_dict(old_model.policy.state_dict())
+                del old_model
+                gc.collect()
+                model = fresh_model
+            else:
+                model = PPO(**ppo_kwargs)
+            # model = PPO(**ppo_kwargs)
         else:
             model.set_env(env)
             model.ent_coef = sched["ent_coef"]

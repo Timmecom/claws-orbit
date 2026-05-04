@@ -60,6 +60,24 @@ def test_build_roster_rotates_two_player_seats() -> None:
     assert roles1 == ["B", "A"]
 
 
+def test_build_roster_uses_extended_four_player_seat_cycle() -> None:
+    agents = ["A", "B", "C", "D"]
+    expected = [
+        (["A", "B", "C", "D"], ["A", "B", "C", "D"]),
+        (["B", "C", "D", "A"], ["B", "C", "D", "A"]),
+        (["C", "D", "A", "B"], ["C", "D", "A", "B"]),
+        (["D", "A", "B", "C"], ["D", "A", "B", "C"]),
+        (["A", "B", "D", "C"], ["A", "B", "D", "C"]),
+        (["A", "D", "C", "B"], ["A", "D", "C", "B"]),
+        (["A", "B", "C", "D"], ["A", "B", "C", "D"]),
+    ]
+
+    for game_index, (expected_roster, expected_roles) in enumerate(expected):
+        roster, roles = build_roster(agents, players=4, fill=None, game_index=game_index)
+        assert roster == expected_roster
+        assert roles == expected_roles
+
+
 def test_replay_export_writes_valid_log(tmp_path: Path) -> None:
     results = run_series(
         agent_specs=["starter", "random"],

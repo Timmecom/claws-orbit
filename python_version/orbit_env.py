@@ -943,6 +943,9 @@ class SB3Opponent:
                 self.model_path,
                 device=self.device,
                 custom_objects={
+                    "n_steps": 1,
+                    "n_envs": 1,
+                    "learning_rate": 0.0,
                     "policy_class": OrbitWarsTransformerPolicy,
                     "lr_schedule": lambda _: 0.0,
                 },
