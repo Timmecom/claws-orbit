@@ -46,7 +46,7 @@ torch.backends.cudnn.benchmark = True
 torch.set_float32_matmul_precision("high")
 
 from sb4 import PPO
-from sb4.common.callbacks import CheckpointCallback
+from sb4.common.callbacks import CallbackList, CheckpointCallback
 from sb4.common.vec_env import VecMonitor, VecNormalize
 
 from orbit_env import (
@@ -56,6 +56,48 @@ from orbit_env import (
     SB3Opponent,
     resolve_opponent,
 )
+from mixed_vec_env import MixedNumPlayersVecEnv
+from mode_logging_callback import ModeLoggingCallback
+
+
+# Default reward-shaping coefficient (matches Rust SHAPING_SCALE). Phases may
+# override per-phase via the `beta` key.
+DEFAULT_BETA = 0.20
+
+# Episode info-dict keys that VecMonitor should hoist into info["episode"]
+# so the ModeLoggingCallback can bucket them per 2p/4p episode.
+EPISODE_INFO_KEYS = (
+    "mode",
+    "is_success",
+    "invalid_action_rate",
+    "no_op_rate",
+    "launches_per_step",
+    "planet_captures",
+    "planet_losses",
+)
+
+
+def iter_rust_envs(vec_env):
+    """Yield each underlying `orbit_wars_rs.VectorizedOrbitWars` reachable from
+    a wrapped vec env (VecNormalize → VecMonitor → MixedNumPlayersVecEnv or
+    RustOrbitWarsVecEnv)."""
+    raw = vec_env
+    while hasattr(raw, "venv"):
+        raw = raw.venv
+    if isinstance(raw, MixedNumPlayersVecEnv):
+        for sub in raw.sub_envs:
+            yield sub.env
+    elif isinstance(raw, RustOrbitWarsVecEnv):
+        yield raw.env
+    else:
+        inner = getattr(raw, "env", None)
+        if inner is not None:
+            yield inner
+
+
+def apply_phase_beta(vec_env, beta: float) -> None:
+    for rust_env in iter_rust_envs(vec_env):
+        rust_env.set_shaping_scale(float(beta))
 
 
 # ==========================================================================
@@ -301,47 +343,54 @@ OPPS = [
     "rl/checkpoints/training_stage_1/smoke4__7.zip",
     "rl/checkpoints/training_stage_1/smoke5__11.zip",
     "rl/checkpoints/training_stage_1/smoke5__12.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v20.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v21.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v22.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v23.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v24.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v25.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v26.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v27.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v28.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v29.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v210.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v212.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v213.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v214.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v215.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v216.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v217.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v218.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v219.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v220.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v221.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v222.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v223.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v224.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v225.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v226.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v227.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v228.zip",
     "experiments/run_v2_2026-05-01/checkpoints/run_v229.zip",
+    "experiments/run_v2_2026-05-01/checkpoints/run_v24.zip",
     "rl/checkpoints/training_stage_1/smoke5__26.zip",
     "rl/checkpoints/training_stage_1/smoke5__30.zip",
     "rl/checkpoints/training_stage_1/smoke5__28.zip",
     "rl/checkpoints/training_stage_1/smoke5__39.zip",
     "rl/checkpoints/training_stage_1/smoke5__40.zip",
     "rl/checkpoints/training_stage_1/smoke5__42.zip",
+
+    "rl/checkpoints/training_stage_1/smoke7__0.zip",
+    "rl/checkpoints/training_stage_1/smoke7__1.zip",
+    "rl/checkpoints/training_stage_1/smoke7__10.zip",
+    "rl/checkpoints/training_stage_1/smoke7__11.zip",
+    "rl/checkpoints/training_stage_1/smoke7__12.zip",
+    "rl/checkpoints/training_stage_1/smoke7__13.zip",
+    "rl/checkpoints/training_stage_1/smoke7__14.zip",#
+    "rl/checkpoints/training_stage_1/smoke7__15.zip",#
+    "rl/checkpoints/training_stage_1/smoke7__16.zip",
+    "rl/checkpoints/training_stage_1/smoke7__17.zip",#
+    "rl/checkpoints/training_stage_1/smoke7__18.zip",
+    "rl/checkpoints/training_stage_1/smoke7__19.zip",
+    "rl/checkpoints/training_stage_1/smoke7__2.zip",
+    "rl/checkpoints/training_stage_1/smoke7__20.zip",
+    "rl/checkpoints/training_stage_1/smoke7__21.zip",#
+    "rl/checkpoints/training_stage_1/smoke7__3.zip",
+    "rl/checkpoints/training_stage_1/smoke7__4.zip",
+    "rl/checkpoints/training_stage_1/smoke7__5.zip",
+    "rl/checkpoints/training_stage_1/smoke7__6.zip",
+    "rl/checkpoints/training_stage_1/smoke7__7.zip",
+    "rl/checkpoints/training_stage_1/smoke7__8.zip",
+    "rl/checkpoints/training_stage_1/smoke7__9.zip",#
 ]
 
 
 PHASES = [
     {
-        "name": "Phase 3a — Division 2 - 2p",
+        "name": "Grinding",
         "gen_count": 1,    # 19 - 30
         "opponents": [
             {
@@ -351,7 +400,7 @@ PHASES = [
                 "recent_k": 8,
                 "recent_weight": -0.,
 
-                "rule_agents": ["starter","starter_20","center_controller",
+                "rule_agents": ["starter_20","center_controller",
             "high_prod_starter","trap_weak_source","pressure_balancer"],
                 "rule_weight": 0.2,
 
@@ -362,39 +411,41 @@ PHASES = [
                 "promoted_weight": 0.8,
             }
         ],
-        "num_players": 2,
+        "num_players": "both",
+        "p_2p": 0.58,
+        "beta": 0.03,
         "log_std_init": None,
         "ent_coef": 0.005,
         "target_kl": 0.01,
     },
-    {
-        "name": "Phase 3b — Division 2 - 4p",
-        "gen_count": 1,    # 31 - 42
-        "opponents": [
-            {
-                "type": "self_pool",
-                "latest_weight": -0.,
+    # {
+    #     "name": "Phase 3b — Division 2 - 4p",
+    #     "gen_count": 1,    # 31 - 42
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "latest_weight": -0.,
 
-                "recent_k": 8,
-                "recent_weight": -0.,
+    #             "recent_k": 8,
+    #             "recent_weight": -0.,
 
-                "rule_agents": ["starter","starter_20","center_controller",
-            "high_prod_starter","trap_weak_source","pressure_balancer"],
-                "rule_weight": 0.15,
+    #             "rule_agents": ["starter","starter_20","center_controller",
+    #         "high_prod_starter","trap_weak_source","pressure_balancer"],
+    #             "rule_weight": 0.15,
 
-                "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
-                "best_weight": -0.,
+    #             "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
+    #             "best_weight": -0.,
 
-                "promoted_models": OPPS,
-                "promoted_weight": 0.85,
-            }
-        ],
-        "num_players": 4,
-        "log_std_init": None,
-        "ent_coef": 0.005,
-        "target_kl": 0.01,
-    },
-]*40
+    #             "promoted_models": OPPS,
+    #             "promoted_weight": 0.85,
+    #         }
+    #     ],
+    #     "num_players": 4,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.005,
+    #     "target_kl": 0.01,
+    # },
+]*20
 
 STEPS_PER_GEN = 2_000_000
 SELF_PLAY_FALLBACK = "random"
@@ -471,15 +522,31 @@ def build_gen_schedule(phases):
         ent_coef = phase.get("ent_coef", 0.0)
         target_kl = phase.get("target_kl", None)
         num_players = phase.get("num_players", 2)
+        if num_players not in (2, 4, "both"):
+            raise ValueError(
+                f"num_players must be 2, 4, or 'both' in phase {phase['name']!r}, got {num_players!r}"
+            )
+        p_2p = phase.get("p_2p")
+        if num_players == "both":
+            if p_2p is None:
+                raise ValueError(
+                    f"phase {phase['name']!r} sets num_players='both' but is missing p_2p"
+                )
+            p_2p = float(p_2p)
+            if not (0.0 < p_2p < 1.0):
+                raise ValueError(
+                    f"p_2p must be in (0, 1) in phase {phase['name']!r}, got {p_2p}"
+                )
+        beta = float(phase.get("beta", DEFAULT_BETA))
         mix_opponents_per_episode = bool(phase.get("mix_opponents_per_episode", False))
         learner_seat_mode = str(phase.get("learner_seat_mode", "fixed_0"))
         if learner_seat_mode not in {"fixed_0", "random_0_1"}:
             raise ValueError(
                 f"Unknown learner_seat_mode {learner_seat_mode!r} in phase {phase['name']!r}"
             )
-        if learner_seat_mode == "random_0_1" and num_players != 4:
+        if learner_seat_mode == "random_0_1" and num_players == 2:
             raise ValueError(
-                f"learner_seat_mode='random_0_1' requires num_players == 4 in phase {phase['name']!r}"
+                f"learner_seat_mode='random_0_1' is not valid for num_players=2 in phase {phase['name']!r}"
             )
         for local_gen in range(phase["gen_count"]):
             if mix_opponents_per_episode:
@@ -503,6 +570,8 @@ def build_gen_schedule(phases):
                 "opponent_label": opponent_label,
                 "opponent_mode": opponent_mode,
                 "num_players": num_players,
+                "p_2p": p_2p,
+                "beta": beta,
                 "mix_opponents_per_episode": mix_opponents_per_episode,
                 "learner_seat_mode": learner_seat_mode,
                 "apply_std_init": (local_gen == 0 and std_val is not None),
@@ -963,7 +1032,7 @@ def build_checkpoint_metadata(
         "opponent_tag": str(opponent_tag),
         "opponent_mode": str(opponent_mode),
         "learner_seat_mode": str(learner_seat_mode),
-        "num_players": int(num_players),
+        "num_players": num_players if isinstance(num_players, str) else int(num_players),
         "total_timesteps": int(total_timesteps),
         "checkpoint_kind": str(checkpoint_kind),
         "recommended_policy_mode": "stochastic",
@@ -1080,30 +1149,68 @@ def main():
         print(f"{'=' * 68}")
 
         log_cuda_memory(f"gen {gen} before pool build", device=device)
-        opponent_fn = resolve_gen_opponent(
-            sched["opponent_spec"],
-            opponent_specs=sched["opponent_specs"],
-            mix_opponents_per_episode=sched["mix_opponents_per_episode"],
-            latest_model_path=latest_model_path,
-            current_generation=gen,
-            save_dir=args.save_dir,
-            run_name=args.run_name,
-            device=opponent_device,
-            promoted_sample_k=args.promoted_sample_k,
-            promoted_sample_seed=args.promoted_sample_seed,
-        )
+        seed_base = gen * args.num_envs * 100
+
+        if sched["num_players"] == "both":
+            # Build a fresh opponent_fn for each sub-env (2p and 4p) since
+            # opponent pools embed per-env assignment state.
+            def _make_subenv(num_players: int, n_envs: int, seed: int):
+                opp_fn = resolve_gen_opponent(
+                    sched["opponent_spec"],
+                    opponent_specs=sched["opponent_specs"],
+                    mix_opponents_per_episode=sched["mix_opponents_per_episode"],
+                    latest_model_path=latest_model_path,
+                    current_generation=gen,
+                    save_dir=args.save_dir,
+                    run_name=args.run_name,
+                    device=opponent_device,
+                    promoted_sample_k=args.promoted_sample_k,
+                    promoted_sample_seed=args.promoted_sample_seed,
+                )
+                # 2p sub-env can only use fixed_0 seat mode.
+                seat_mode = "fixed_0" if num_players == 2 else sched["learner_seat_mode"]
+                return RustOrbitWarsVecEnv(
+                    num_envs=n_envs,
+                    num_players=num_players,
+                    opponent_fn=opp_fn,
+                    seed=seed,
+                    auto_reset=True,
+                    learner_seat_mode=seat_mode,
+                )
+
+            vec = MixedNumPlayersVecEnv(
+                num_envs=args.num_envs,
+                p_2p=sched["p_2p"],
+                seed=seed_base,
+                build_subenv=_make_subenv,
+            )
+            # Sub-env opponent_fns are owned (and closed) by each
+            # RustOrbitWarsVecEnv → MixedNumPlayersVecEnv.close() chain.
+            opponent_fn = None
+        else:
+            opponent_fn = resolve_gen_opponent(
+                sched["opponent_spec"],
+                opponent_specs=sched["opponent_specs"],
+                mix_opponents_per_episode=sched["mix_opponents_per_episode"],
+                latest_model_path=latest_model_path,
+                current_generation=gen,
+                save_dir=args.save_dir,
+                run_name=args.run_name,
+                device=opponent_device,
+                promoted_sample_k=args.promoted_sample_k,
+                promoted_sample_seed=args.promoted_sample_seed,
+            )
+            vec = RustOrbitWarsVecEnv(
+                num_envs=args.num_envs,
+                num_players=sched["num_players"],
+                opponent_fn=opponent_fn,
+                seed=seed_base,
+                auto_reset=True,
+                learner_seat_mode=sched["learner_seat_mode"],
+            )
         log_cuda_memory(f"gen {gen} after pool build", device=device)
 
-        seed_base = gen * args.num_envs * 100
-        vec = RustOrbitWarsVecEnv(
-            num_envs=args.num_envs,
-            num_players=sched["num_players"],
-            opponent_fn=opponent_fn,
-            seed=seed_base,
-            auto_reset=True,
-            learner_seat_mode=sched["learner_seat_mode"],
-        )
-        env = VecMonitor(vec)
+        env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)
         # Obs is already in [-1, 1] (Rust normalizes); only standardise the
         # reward variance. `gamma` here MUST match the PPO discount used
         # below so the running return discount is consistent.
@@ -1114,6 +1221,10 @@ def main():
             clip_reward=10.0,
             gamma=0.995,
         )
+
+        # Apply per-phase reward-shaping coefficient before any rollout starts.
+        apply_phase_beta(env, sched["beta"])
+        print(f"  [phase] shaping beta = {sched['beta']:.4f}")
 
         if model is None:
             phase_std = sched["log_std_init"]
@@ -1127,7 +1238,7 @@ def main():
                 learning_rate=args.learning_rate,
                 n_steps=auto_n_steps,
                 batch_size=args.batch_size,
-                n_epochs=5,
+                n_epochs=3,
                 gamma=0.995,
                 gae_lambda=0.95,
                 clip_range=0.15,
@@ -1187,13 +1298,25 @@ def main():
             name_prefix=f"{args.run_name}ckpt_gen{gen}",
             metadata_factory=metadata_factory,
         )
+        # ModeLoggingCallback works for pure 2p / pure 4p (one bucket only) or
+        # mixed phases. Use schedule p_2p when mixed, otherwise the indicator
+        # value (1.0 for 2p phases, 0.0 for 4p) so the per-mode bucket lines
+        # up with mixed_score = win_rate.
+        if sched["num_players"] == "both":
+            cb_p_2p = float(sched["p_2p"])
+        elif sched["num_players"] == 2:
+            cb_p_2p = 1.0
+        else:
+            cb_p_2p = 0.0
+        mode_cb = ModeLoggingCallback(p_2p=cb_p_2p)
+        callback = CallbackList([checkpoint_cb, mode_cb])
 
         tb_tag = (f"gen{gen}_{sched['phase_name']}"
                   .replace(" ", "_").replace("—", "-"))
         print(f"  Training for {args.total_timesteps:,} steps  (TB tag: {tb_tag})")
         model.learn(
             total_timesteps=args.total_timesteps,
-            callback=checkpoint_cb,
+            callback=callback,
             progress_bar=True,
             tb_log_name=tb_tag,
             reset_num_timesteps=True,

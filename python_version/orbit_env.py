@@ -539,6 +539,13 @@ class RustOrbitWarsVecEnv(VecEnv):
         self._learner_indices = np.zeros((num_envs,), dtype=np.int64)
         self._reset_learner_indices = np.zeros((num_envs,), dtype=np.int64)
         self._opponent_abs_seats = self._build_opponent_abs_seats(self._learner_indices)
+        # Per-episode accumulators for the new rollout metrics. Reset on done.
+        self._ep_invalid = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_noop = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_launches = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_captures = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_losses = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_steps = np.zeros((num_envs,), dtype=np.int64)
 
     def _sample_learner_seats(self, num_envs: int) -> np.ndarray:
         if self.learner_seat_mode == "fixed_0":
@@ -560,6 +567,12 @@ class RustOrbitWarsVecEnv(VecEnv):
     def reset(self) -> np.ndarray:
         self._set_learner_indices(self._sample_learner_seats(self.num_envs))
         self._reset_learner_indices = self._learner_indices.copy()
+        self._ep_invalid.fill(0)
+        self._ep_noop.fill(0)
+        self._ep_launches.fill(0)
+        self._ep_captures.fill(0)
+        self._ep_losses.fill(0)
+        self._ep_steps.fill(0)
         r = self.env.reset_learners(self._learner_indices)
         self._opp_obs = np.asarray(r["opp_obs"])
         if self.num_players > 1 and hasattr(self.opponent_fn, "reset_assignments"):
@@ -615,6 +628,18 @@ class RustOrbitWarsVecEnv(VecEnv):
 
         wins = np.asarray(result.get("is_success", np.zeros_like(dones)))
         terminated = np.asarray(result.get("terminated", dones))
+
+        # Accumulate per-step learner metrics for episode-level reporting.
+        metrics = result.get("learner_metrics")
+        if metrics is not None:
+            metrics = np.asarray(metrics)
+            self._ep_invalid += metrics[:, 0]
+            self._ep_noop += metrics[:, 1]
+            self._ep_launches += metrics[:, 2]
+            self._ep_captures += metrics[:, 3]
+            self._ep_losses += metrics[:, 4]
+            self._ep_steps += 1
+
         if self.auto_reset and dones.any():
             updated = self._learner_indices.copy()
             updated[dones] = self._reset_learner_indices[dones]
@@ -624,12 +649,26 @@ class RustOrbitWarsVecEnv(VecEnv):
             self.opponent_fn.on_episode_end(dones)
 
         infos = [{} for _ in range(self.num_envs)]
+        default_mode = "2p" if self.num_players == 2 else "4p"
         if dones.any():
             for i in np.flatnonzero(dones):
                 infos[i]["terminal_observation"] = obs[i]
                 infos[i]["is_success"] = bool(wins[i])
                 if not terminated[i]:
                     infos[i]["TimeLimit.truncated"] = True
+                steps = max(int(self._ep_steps[i]), 1)
+                infos[i]["invalid_action_rate"] = float(self._ep_invalid[i]) / steps
+                infos[i]["no_op_rate"] = float(self._ep_noop[i]) / steps
+                infos[i]["launches_per_step"] = float(self._ep_launches[i]) / steps
+                infos[i]["planet_captures"] = float(self._ep_captures[i])
+                infos[i]["planet_losses"] = float(self._ep_losses[i])
+                infos[i]["mode"] = default_mode
+                self._ep_invalid[i] = 0
+                self._ep_noop[i] = 0
+                self._ep_launches[i] = 0
+                self._ep_captures[i] = 0
+                self._ep_losses[i] = 0
+                self._ep_steps[i] = 0
 
         return obs, rewards, dones, infos
 

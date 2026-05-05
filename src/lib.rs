@@ -56,6 +56,7 @@ pub struct VectorizedOrbitWars {
     auto_reset: bool,
     next_seed: u64,
     initial_episode_pending: bool,
+    shaping_scale: f32,
 }
 
 impl VectorizedOrbitWars {
@@ -204,6 +205,7 @@ impl VectorizedOrbitWars {
             auto_reset,
             next_seed: seed.wrapping_add(num_envs as u64),
             initial_episode_pending: true,
+            shaping_scale: SHAPING_SCALE,
         })
     }
 
@@ -215,6 +217,15 @@ impl VectorizedOrbitWars {
     #[getter]
     pub fn num_agents(&self) -> usize {
         self.num_agents
+    }
+
+    #[getter]
+    pub fn shaping_scale(&self) -> f32 {
+        self.shaping_scale
+    }
+
+    pub fn set_shaping_scale(&mut self, beta: f32) {
+        self.shaping_scale = beta.clamp(0.0, 1.0);
     }
 
     #[getter]
@@ -815,6 +826,7 @@ impl VectorizedOrbitWars {
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
         let num_opps = num_agents - 1;
 
         if learner_idx >= num_agents {
@@ -929,7 +941,7 @@ impl VectorizedOrbitWars {
                         } else {
                             0.0
                         };
-                        let dense = SHAPING_SCALE
+                        let dense = shaping_scale
                             * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
                         let invalid = if learner_invalid > 0 {
                             INVALID_PENALTY
@@ -1076,6 +1088,7 @@ impl VectorizedOrbitWars {
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
         let num_opps = num_agents - 1;
 
         if learner_idx >= num_agents {
@@ -1163,7 +1176,7 @@ impl VectorizedOrbitWars {
                             } else {
                                 0.0
                             };
-                            let dense = SHAPING_SCALE
+                            let dense = shaping_scale
                                 * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
                             let invalid = if learner_invalid > 0 {
                                 INVALID_PENALTY
@@ -1294,7 +1307,7 @@ impl VectorizedOrbitWars {
                             } else {
                                 0.0
                             };
-                            let dense = SHAPING_SCALE
+                            let dense = shaping_scale
                                 * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
                             let invalid = if learner_invalid > 0 {
                                 INVALID_PENALTY
@@ -1378,6 +1391,7 @@ impl VectorizedOrbitWars {
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
         let num_opps = num_agents - 1;
 
         if learner_slice.len() != num_envs {
@@ -1433,6 +1447,8 @@ impl VectorizedOrbitWars {
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
         let mut is_success_out = vec![false; num_envs];
+        // Per-step learner metrics, packed [invalid, no_op, launches, captures, losses].
+        let mut metrics_out = vec![0u32; num_envs * 5];
         let per_env_nn = num_agents * MAX_PLANETS * 3;
 
         if include_opp_obs {
@@ -1448,13 +1464,17 @@ impl VectorizedOrbitWars {
                     .zip(done_out.par_iter_mut())
                     .zip(terminated_out.par_iter_mut())
                     .zip(is_success_out.par_iter_mut())
+                    .zip(metrics_out.par_chunks_mut(5))
                     .for_each(
                         |(
                             (
-                                (((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
-                                term_slot,
+                                (
+                                    (((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
+                                    term_slot,
+                                ),
+                                succ_slot,
                             ),
-                            succ_slot,
+                            metrics_slot,
                         )| {
                             let (env_idx, env) = env_i;
                             let learner_idx = learner_slice[env_idx] as usize;
@@ -1479,9 +1499,57 @@ impl VectorizedOrbitWars {
                                 action_refs[p] = &action_bufs[p][..];
                             }
 
+                            // Count learner launches from raw nn_chunk row.
+                            let mut learner_launches: u32 = 0;
+                            let lbase = learner_idx * MAX_PLANETS * 3;
+                            for src_slot in 0..MAX_PLANETS {
+                                if nn_chunk[lbase + src_slot * 3] >= 0.5 {
+                                    learner_launches += 1;
+                                }
+                            }
+                            let learner_no_op: u32 = if learner_launches == 0 { 1 } else { 0 };
+
+                            // Snapshot pre-step planet ownership for capture/loss tally.
+                            let mut pre_owners: Vec<(usize, i32)> =
+                                env.planets.iter().map(|p| (p.id, p.owner)).collect();
+
                             let phi_prev = env.phi_prev[learner_idx];
                             env.step(&action_refs[..num_agents]);
                             let post_caches = env.compute_step_caches();
+
+                            // Tally captures/losses for the learner.
+                            let learner_id_i = learner_idx as i32;
+                            let mut captures: u32 = 0;
+                            let mut losses: u32 = 0;
+                            for (id, prev_owner) in pre_owners.drain(..) {
+                                let post_owner = env
+                                    .planets
+                                    .iter()
+                                    .find(|p| p.id == id)
+                                    .map(|p| p.owner);
+                                match post_owner {
+                                    Some(po) if po != prev_owner => {
+                                        if po == learner_id_i {
+                                            captures += 1;
+                                        }
+                                        if prev_owner == learner_id_i {
+                                            losses += 1;
+                                        }
+                                    }
+                                    None => {
+                                        if prev_owner == learner_id_i {
+                                            losses += 1;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+
+                            metrics_slot[0] = learner_invalid;
+                            metrics_slot[1] = learner_no_op;
+                            metrics_slot[2] = learner_launches;
+                            metrics_slot[3] = captures;
+                            metrics_slot[4] = losses;
 
                             let mut phi_next_arr = [0.0_f64; 4];
                             for p in 0..num_agents {
@@ -1493,7 +1561,7 @@ impl VectorizedOrbitWars {
                             } else {
                                 0.0
                             };
-                            let dense = SHAPING_SCALE
+                            let dense = shaping_scale
                                 * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
                             let invalid = if learner_invalid > 0 {
                                 INVALID_PENALTY
@@ -1566,6 +1634,10 @@ impl VectorizedOrbitWars {
             let done_arr = done_out.into_pyarray(py);
             let term_arr = terminated_out.into_pyarray(py);
             let succ_arr = is_success_out.into_pyarray(py);
+            let metrics_arr = metrics_out
+                .into_pyarray(py)
+                .reshape([num_envs, 5])
+                .unwrap();
             let dict = pyo3::types::PyDict::new(py);
             dict.set_item("obs", obs_arr)?;
             dict.set_item("opp_obs", opp_arr)?;
@@ -1573,6 +1645,7 @@ impl VectorizedOrbitWars {
             dict.set_item("done", done_arr)?;
             dict.set_item("terminated", term_arr)?;
             dict.set_item("is_success", succ_arr)?;
+            dict.set_item("learner_metrics", metrics_arr)?;
             self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
             Ok(dict.into())
         } else {
@@ -1586,10 +1659,14 @@ impl VectorizedOrbitWars {
                     .zip(done_out.par_iter_mut())
                     .zip(terminated_out.par_iter_mut())
                     .zip(is_success_out.par_iter_mut())
+                    .zip(metrics_out.par_chunks_mut(5))
                     .for_each(
                         |(
-                            (((((env_i, nn_chunk), obs_slot), rew_slot), done_slot), term_slot),
-                            succ_slot,
+                            (
+                                (((((env_i, nn_chunk), obs_slot), rew_slot), done_slot), term_slot),
+                                succ_slot,
+                            ),
+                            metrics_slot,
                         )| {
                             let (env_idx, env) = env_i;
                             let learner_idx = learner_slice[env_idx] as usize;
@@ -1614,9 +1691,54 @@ impl VectorizedOrbitWars {
                                 action_refs[p] = &action_bufs[p][..];
                             }
 
+                            let mut learner_launches: u32 = 0;
+                            let lbase = learner_idx * MAX_PLANETS * 3;
+                            for src_slot in 0..MAX_PLANETS {
+                                if nn_chunk[lbase + src_slot * 3] >= 0.5 {
+                                    learner_launches += 1;
+                                }
+                            }
+                            let learner_no_op: u32 = if learner_launches == 0 { 1 } else { 0 };
+
+                            let mut pre_owners: Vec<(usize, i32)> =
+                                env.planets.iter().map(|p| (p.id, p.owner)).collect();
+
                             let phi_prev = env.phi_prev[learner_idx];
                             env.step(&action_refs[..num_agents]);
                             let post_caches = env.compute_step_caches();
+
+                            let learner_id_i = learner_idx as i32;
+                            let mut captures: u32 = 0;
+                            let mut losses: u32 = 0;
+                            for (id, prev_owner) in pre_owners.drain(..) {
+                                let post_owner = env
+                                    .planets
+                                    .iter()
+                                    .find(|p| p.id == id)
+                                    .map(|p| p.owner);
+                                match post_owner {
+                                    Some(po) if po != prev_owner => {
+                                        if po == learner_id_i {
+                                            captures += 1;
+                                        }
+                                        if prev_owner == learner_id_i {
+                                            losses += 1;
+                                        }
+                                    }
+                                    None => {
+                                        if prev_owner == learner_id_i {
+                                            losses += 1;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+
+                            metrics_slot[0] = learner_invalid;
+                            metrics_slot[1] = learner_no_op;
+                            metrics_slot[2] = learner_launches;
+                            metrics_slot[3] = captures;
+                            metrics_slot[4] = losses;
 
                             let mut phi_next_arr = [0.0_f64; 4];
                             for p in 0..num_agents {
@@ -1628,7 +1750,7 @@ impl VectorizedOrbitWars {
                             } else {
                                 0.0
                             };
-                            let dense = SHAPING_SCALE
+                            let dense = shaping_scale
                                 * ((SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
                             let invalid = if learner_invalid > 0 {
                                 INVALID_PENALTY
@@ -1671,12 +1793,17 @@ impl VectorizedOrbitWars {
             let done_arr = done_out.into_pyarray(py);
             let term_arr = terminated_out.into_pyarray(py);
             let succ_arr = is_success_out.into_pyarray(py);
+            let metrics_arr = metrics_out
+                .into_pyarray(py)
+                .reshape([num_envs, 5])
+                .unwrap();
             let dict = pyo3::types::PyDict::new(py);
             dict.set_item("obs", obs_arr)?;
             dict.set_item("reward", rew_arr)?;
             dict.set_item("done", done_arr)?;
             dict.set_item("terminated", term_arr)?;
             dict.set_item("is_success", succ_arr)?;
+            dict.set_item("learner_metrics", metrics_arr)?;
             self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
             Ok(dict.into())
         }
