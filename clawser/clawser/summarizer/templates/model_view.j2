@@ -1,0 +1,11 @@
+## Model View
+
+Model view was evaluated at replay step {{ model_step }}. Observation rebuild availability: {{ model.obs_rebuild.available }}. Reason: {{ model.reason if model.reason is defined else model.obs_rebuild.reason }}.
+
+{% if model.centroid %}
+The decoded centroid features are x={{ "%.4f"|format(model.centroid.x_norm) }}, y={{ "%.4f"|format(model.centroid.y_norm) }}, radius={{ "%.4f"|format(model.centroid.radius_norm) }}.
+{% endif %}
+
+{% if model.inference_available %}
+The selected checkpoint's highest launch source slot is {{ model.best_action.source_slot }}, target slot {{ model.best_action.target_slot }}, with launch probability {{ "%.4f"|format(model.best_action.launch_probability) }} and ship bucket {{ model.best_action.ship_bucket }}.
+{% endif %}

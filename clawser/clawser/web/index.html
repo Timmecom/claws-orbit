@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clawser</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.plot.ly/plotly-3.1.0.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Clawser</h1>
+      <p id="status">Load a replay JSON or folder path to begin.</p>
+    </div>
+    <label class="upload" id="drop-zone">
+      <input id="file-input" type="file" accept=".json">
+      <span>Upload replay</span>
+    </label>
+    <form id="path-form" class="path-form">
+      <input id="path-input" placeholder="C:\Builds\hackathon\claws-orbit\replay_tool_archive\episode-75896068.json">
+      <button type="submit">Load path</button>
+    </form>
+  </header>
+
+  <main>
+    <aside>
+      <h2>Replays</h2>
+      <select id="replay-select" size="10"></select>
+    </aside>
+    <section class="workspace">
+      <nav class="tabs">
+        <button data-tab="board" class="active">Board Info</button>
+        <button data-tab="trends">Trends</button>
+        <button data-tab="replay">Replays</button>
+        <button data-tab="derived">Detailed & Derived</button>
+        <button data-tab="model">Model's View</button>
+        <button data-tab="summary">Summarizer</button>
+      </nav>
+
+      <section id="tab-board" class="tab active">
+        <div id="board-info" class="grid"></div>
+        <button id="similar-btn">Find similar boards</button>
+        <div id="similar-results"></div>
+      </section>
+
+      <section id="tab-trends" class="tab">
+        <div id="trend-chart"></div>
+      </section>
+
+      <section id="tab-replay" class="tab">
+        <div class="controls">
+          <button id="play-btn">Play</button>
+          <label>Step <input id="step-slider" type="range" min="0" max="0" value="0"></label>
+          <span id="step-label">0</span>
+          <label><input id="action-toggle" type="checkbox" checked> actions</label>
+        </div>
+        <svg id="board-svg" viewBox="0 0 100 100"></svg>
+        <h3>Key moments</h3>
+        <ul id="events-list"></ul>
+      </section>
+
+      <section id="tab-derived" class="tab">
+        <div id="metric-admin"></div>
+        <pre id="derived-output"></pre>
+      </section>
+
+      <section id="tab-model" class="tab">
+        <div class="controls">
+          <select id="checkpoint-select"></select>
+          <input id="model-step" type="number" min="0" value="0">
+          <button id="model-run">Run</button>
+        </div>
+        <pre id="model-output"></pre>
+      </section>
+
+      <section id="tab-summary" class="tab">
+        <div id="summary-sections"></div>
+        <div class="controls">
+          <button id="summary-build">Build</button>
+          <button id="summary-download">Download MD</button>
+        </div>
+        <textarea id="summary-output"></textarea>
+      </section>
+    </section>
+  </main>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/board.js"></script>
+  <script src="/js/trends.js"></script>
+  <script src="/js/derived.js"></script>
+  <script src="/js/model.js"></script>
+  <script src="/js/summary.js"></script>
+</body>
+</html>
+

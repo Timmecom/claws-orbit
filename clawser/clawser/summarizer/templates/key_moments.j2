@@ -1,0 +1,10 @@
+## Key Moments
+
+{% if events %}
+{% for event in events %}
+- Step {{ event.step }}: {{ event.message }}
+{% endfor %}
+{% else %}
+No key ownership, wipeout, or large-launch events were detected.
+{% endif %}
+

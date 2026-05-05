@@ -1,0 +1,9 @@
+[project]
+name = "clawser"
+version = "0.1.0"
+description = "Orbit Wars replay and model analysis tool"
+requires-python = ">=3.10"
+
+[project.scripts]
+clawser = "clawser.run:main"
+

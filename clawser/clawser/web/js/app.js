@@ -1,0 +1,71 @@
+const state = { replayId: null, replay: null, playing: false, timer: null };
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
+  if (!response.ok) throw new Error(await response.text());
+  return response.headers.get("content-type")?.includes("application/json") ? response.json() : response.text();
+}
+
+function setStatus(text) { $("status").textContent = text; }
+
+async function refreshReplays() {
+  const data = await api("/api/replays");
+  const select = $("replay-select");
+  select.innerHTML = "";
+  data.replays.forEach((r) => {
+    const option = document.createElement("option");
+    option.value = r.id;
+    option.textContent = `${r.episode_id} (${r.steps} steps)`;
+    select.appendChild(option);
+  });
+  if (!state.replayId && data.replays[0]) {
+    select.value = data.replays[0].id;
+    await selectReplay(data.replays[0].id);
+  }
+}
+
+async function selectReplay(id) {
+  state.replayId = id;
+  state.replay = await api(`/api/replay/${id}`);
+  $("step-slider").max = Math.max(0, state.replay.steps - 1);
+  $("model-step").max = Math.max(0, state.replay.steps - 1);
+  setStatus(`Loaded replay ${state.replay.episode_id} with ${state.replay.steps} steps.`);
+  await Promise.all([loadBoard(), loadTrends(), loadStep(0), loadEvents(), loadDerived(), loadSummarySections()]);
+}
+
+document.querySelectorAll(".tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    btn.classList.add("active");
+    $(`tab-${btn.dataset.tab}`).classList.add("active");
+  });
+});
+
+$("file-input").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append("file", file);
+  const data = await api("/api/replays/upload", { method: "POST", body: form });
+  state.replayId = data.replay.id;
+  await refreshReplays();
+  $("replay-select").value = state.replayId;
+  await selectReplay(state.replayId);
+});
+
+$("path-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const path = $("path-input").value.trim();
+  if (!path) return;
+  const data = await api("/api/replays/load-path", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ path }) });
+  state.replayId = data.replays[0]?.id || state.replayId;
+  await refreshReplays();
+  $("replay-select").value = state.replayId;
+  await selectReplay(state.replayId);
+});
+
+$("replay-select").addEventListener("change", (event) => selectReplay(event.target.value));
+refreshReplays().catch((err) => setStatus(err.message));
+

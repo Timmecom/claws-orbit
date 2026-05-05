@@ -1,252 +1,218 @@
-# Discrepancy Audit — Kaggle reference vs user pipeline
+# Plan: `clawser/` — Replay & Model Analysis Tool
 
 ## Context
 
-Goal: surface every discrepancy between the canonical Kaggle source (`python_version/orbit_wars.{py,json}`, `python_version/test_orbit_wars.py`) and the user's reimplementation (Rust env in `src/`, Python wrapper `python_version/orbit_env.py`, training in `python_version/train_self_play_aut.py`, eval in `test_agents_v1/`, packaging in `submissions/package.py`). For each discrepancy: location, severity, fix direction, and a test to catch it.
+Today the team has 557+ replay JSONs (`episode-*.json`), a Rust+PyO3 env (`orbit_wars_rs`) with a documented 2929-dim obs / 132-dim action contract ([SPACES.md](SPACES.md)), and many SB4 PPO checkpoints under `rl/checkpoints/` and `checkpoints_for_training/`. There is **no** way today to:
 
-Severity legend
-- **CRITICAL** — changes game outcome / breaks Kaggle submission
-- **HIGH** — silent gameplay drift between training env and live env
-- **MEDIUM** — edge cases / specific scenarios diverge
-- **LOW** — cosmetic / very low risk
+- Step through a replay turn-by-turn and watch board / fleets / production / scores evolve.
+- Inspect what *the model* would see at any step (obs-feature activations, centroid placement, action distribution, the "would I have launched here?" counterfactual).
+- Compute derived metrics (quadrant presence, board fingerprint, similar-seed lookup) over single replays or whole folders.
+- Export a single rich text artifact summarising a game so it can be pasted into another LLM.
 
-Note on agent claims: the parallel Explore agents flagged a few items I could not personally verify (comet spawn off‑by‑2, comet path resampling). I've kept them but downgraded their severity to "needs parity test to confirm" rather than asserting they're broken. Constants (`BOARD_SIZE`, `SUN_RADIUS`, `EPISODE_STEPS`, `SHIP_SPEED`, `COMET_SPEED`, `COMET_SPAWN_STEPS`, `ROTATION_RADIUS_LIMIT`) **all match exactly** between [orbit_wars.py:17-27](python_version/orbit_wars.py:17) and [src/env.rs:6-17](src/env.rs:6).
+`clawser/` will be a self-contained, web-based analysis tool living at `C:/Builds/hackathon/claws-orbit/clawser/`. Backend is **pure Python**; frontend is **served HTML + vanilla JS + Plotly.js** (no heavy framework). The UI has six tabs matching the user's spec. A core design goal is **maintainability**: every metric, every model-view feature, and every summarizer section is registered through a decorator + JSON-config so anyone can add or disable items both from code and from the UI.
 
----
-
-## A. GAME RULES — Python ref vs Rust env
-
-### A1. Comet RNG seeding diverges (CONFIRMED) — **CRITICAL**
-- Ref: [orbit_wars.py:419](python_version/orbit_wars.py:419) — `random.Random(f"orbit_wars-comet-{episode_seed}-{step + 1}")` (Python string‑seeded Mersenne Twister).
-- User: [src/env.rs:779](src/env.rs:779) — `ChaCha8Rng::seed_from_u64(mix_seed(self.episode_seed, spawn_step))` with custom mixer at [src/env.rs:314](src/env.rs:314).
-- Effect: comet `paths` and `comet_ships` (4× `randint(1,99)` then min) deterministically diverge between Rust training and Kaggle interpreter for the same `episode_seed`. Replay determinism across the two impls is impossible; agent strategies tuned to comet schedules in training will see different schedules on Kaggle.
-- Fix: port Python's `random.Random(string)` behavior in Rust (e.g. seed ChaCha by hashing the same string with the same algorithm Python uses for `Random.seed(str)` — which is a SHA‑512 truncation per CPython source). Cleaner alternative: pre‑generate the comet schedule in Python once per episode and pass it into the Rust env.
-- Test: `tests/test_comet_parity.py` — for ≥20 seeds, run Python `interpreter()` with no agents (or a noop agent) up through step 50/150/250/350/450 and compare `obs.comets` (paths, planet_ids, ships) against Rust `debug_get_comets(0)` after the matching steps. **Hard equality** for ship counts and `np.allclose(atol=1e-9)` for path coordinates.
-
-### A2. Fleet speed lower bound (CONFIRMED) — **HIGH**
-- Ref: [orbit_wars.py:504-505](python_version/orbit_wars.py:504) — `speed = 1.0 + (max-1)*(log(ships)/log(1000))**1.5; speed = min(speed, max_speed)` (no lower clamp).
-- User: [src/env.rs:485-486](src/env.rs:485) and [src/env.rs:1033-1034](src/env.rs:1033) — `speed_raw.min(max_speed).max(1.0)` (clamps to ≥ 1.0).
-- Effect: With `ships=1`, Python: `speed = 1.0 + 5*(0/log1000)^1.5 = 1.0` exact (matches). With `ships<1`: impossible since launches require `ships > 0` and `int()`. Practically, Python guarantees `speed >= 1.0` because `log(ships) >= 0` for `ships >= 1` and the term is non‑negative. **The .max(1.0) in Rust is a no‑op for the legal input domain** — so this is actually defensive equality. Verify by scanning whether anywhere fleets can have `ships < 1`. Likely **LOW in practice; HIGH only if combat ever produces a fractional/zero‑ship surviving fleet** — review this.
-- Fix: if confirmed safe, drop the `.max(1.0)` for byte‑exact parity, or leave with a comment.
-- Test: `tests/test_speed_formula_parity.py` — for `ships ∈ {1, 2, 5, 10, 50, 100, 500, 1000, 5000}`, assert Rust speed (via a debug accessor or by stepping a one‑fleet env) matches Python formula to f64 precision.
-
-### A3. Comet spawn step timing (UNVERIFIED) — **HIGH (pending parity test)**
-- Ref: [orbit_wars.py:411-413](python_version/orbit_wars.py:411) — `step = get(obs0, "step", 0); if (step + 1) in COMET_SPAWN_STEPS:` where `obs0.step` is Kaggle's framework counter.
-- User: [src/env.rs:448-452](src/env.rs:448) — `spawn_step = self.step_count + 2; if COMET_SPAWN_STEPS.contains(&spawn_step) { spawn_comets(spawn_step); }`. Comment claims `step == self.step_count + 1 at this point`, which makes `spawn_step = (step) + 1` — equivalent to Python.
-- Effect: equivalent **iff** the Kaggle framework's `obs.step` advances exactly one ahead of `self.step_count` at the moment of comet check. The +2 is suspicious; off‑by‑one would shift all comet spawns one step early/late.
-- Fix: if test fails, change to `step_count + 1` or audit when Kaggle assigns `obs.step`.
-- Test: covered by A1's comet parity test — divergence in spawn step would manifest as missing/extra comet groups at known steps.
-
-### A4. Comet path resampling algorithm (UNVERIFIED) — **MEDIUM (pending parity test)**
-- Ref: [orbit_wars.py:215-223](python_version/orbit_wars.py:215) — greedy single‑pass: accumulate `cum`, append when `cum >= target`, bump `target += comet_speed`.
-- User: [src/gen.rs:283-312](src/gen.rs:283) — precompute cumulative arc length, binary‑search for each `k * comet_speed`.
-- Effect: in theory the two algorithms select the same dense‑sample indices (first `i` where prefix‑sum ≥ k·speed). In practice floating‑point sums in two different orders may select neighboring indices at tie boundaries. Likely identical for non‑pathological inputs.
-- Fix: only if A1's parity test reveals path mismatches; replace Rust binary search with a sequential greedy scan to match Python's accumulation order.
-- Test: covered by A1.
-
-### A5. Terminal reward dtype: int vs float (CONFIRMED, semantic) — **LOW**
-- Ref: [orbit_wars.py:690-692](python_version/orbit_wars.py:690) — sets `state[i].reward = 1` / `-1` (Python ints).
-- User: [src/env.rs:734-737](src/env.rs:734) — `f32` `TERMINAL_WIN`/`TERMINAL_LOSS`.
-- Effect: training compares numerically — no impact. If a rule agent does `reward is 1` (`is` comparison) it'd break, but no agent should.
-- Fix: none needed.
-- Test: optional `tests/test_reward_dtype_compat.py` — assert `reward == 1` and `reward in (1, -1)` both pass on either impl.
-
-### A6. Configuration scrubbing fallback (LOW)
-- Ref: [orbit_wars.py:338-341](python_version/orbit_wars.py:338) — try `configuration.seed = None`, except → `configuration["seed"] = None`.
-- User pipeline (`train_self_play_aut.py`, `test_agents_v1/`) doesn't run `interpreter()` so scrubbing is irrelevant locally; on Kaggle this is fine. Rust env never exposes `episode_seed` through obs tensor.
-- Fix: none.
-- Test: covered by F1 below.
+The intended outcome is a tool we run locally during the hackathon to debug models, understand boards, and produce LLM-ready game write-ups.
 
 ---
 
-## B. OBSERVATION & ACTION SCHEMA — training env vs Kaggle interpreter
+## High-level architecture
 
-### B1. Observation contract: tensor (Rust) vs dict (Kaggle) — **HIGH (architectural, not a bug if bridged)**
-- Ref: [orbit_wars.json:37-77](python_version/orbit_wars.json:37) — observation is a dict with `planets/fleets/player/angular_velocity/initial_planets/next_fleet_id/comets/comet_planet_ids/remainingOverageTime`.
-- User training env: [src/env.rs:23-31](src/env.rs:23) — `OBS_DIM = 2929` packed `(my_planets | enemy_planets | globals)` float32 tensor.
-- Effect: not a bug — the Rust env is an accelerated training harness. The bridge is `test_agents_v1/kaggle_script_adapter.py` (`_build_kaggle_obs`). Risk: anyone bypassing the adapter trains/tests against an obs schema that doesn't exist on Kaggle.
-- Fix: enforce that all submission entrypoints and any "Kaggle‑style" eval go through the adapter. Add a top‑level docstring in `orbit_env.py` documenting the divergence.
-- Test: `tests/test_kaggle_obs_schema_keys.py` — assert `_build_kaggle_obs()` output dict has exactly the keys listed in `orbit_wars.json` observation, no extras (catch leakage of `vx/vy`, `is_comet`, `episode_seed`).
-
-### B2. Action contract: discrete tensor (Rust) vs `[from_id, angle, ships]` list (Kaggle) — **CRITICAL for submission**
-- Ref: [orbit_wars.json:80-94](python_version/orbit_wars.json:80) and [orbit_wars.py:456-485](python_version/orbit_wars.py:456) — list of 3‑tuples; Kaggle iterates and validates per move.
-- User: [src/env.rs:440](src/env.rs:440) `step()` accepts decoded tensor; the adapter converts a Kaggle move list to a Rust action row in `kaggle_script_adapter.py` (`_moves_to_action_row`).
-- Effect: a packaged submission's `act()` MUST return Kaggle's list format. If the generated `submissions/_main_template.py` ever returns a tensor or a numpy array, Kaggle will silently fail.
-- Fix: in `submissions/package.py`/`_main_template.py`, guarantee the final `return` is `list[list[int|float|int]]`. Add an assertion inside generated `act()`.
-- Test: `tests/test_packaged_act_returns_kaggle_format.py` — extract every `submissions/*.tar.gz`, import its `main`, call `main.act(sample_obs, sample_config)` and assert: returns `list`, every element is length‑3, types match `(int, float, int)`. Already partially covered by `tests/test_submission_action_parity_2p.py` and `_4p.py` — verify those check shape/type, not just semantics.
-
-### B3. `remainingOverageTime` default (CONFIRMED) — **HIGH for Kaggle production**
-- Ref: [orbit_wars.json:78](python_version/orbit_wars.json:78) — `"remainingOverageTime": 60`.
-- User: `submissions/smoke_test.py` patches `env.specification["observation"]["remainingOverageTime"]["default"]` from `--agent-timeout` (default 2 in `kaggle_environments`). If a developer runs smoke without `--agent-timeout 60`, they validate against a 30× tighter timeout than live Kaggle — false negative for slow agents that would actually pass on Kaggle, false positive in the opposite direction is also possible.
-- Fix: change `smoke_test.py` default to 60 and print a warning when `!= 60`.
-- Test: `tests/test_smoke_default_timeout.py` — parse `smoke_test.py` argparse default; assert it's 60.
-
----
-
-## C. TRAINING PIPELINE (`train_self_play_aut.py`)
-
-### C1. Training env identity = Rust env, not Kaggle interpreter — **HIGH (by design, document it)**
-- The training loop in [python_version/train_self_play_aut.py](python_version/train_self_play_aut.py) wraps `RustOrbitWarsVecEnv` from `orbit_env.py`. It never hits `interpreter()`. So every A‑section discrepancy (especially A1 comet RNG, possibly A3 spawn timing) means policies are trained on a slightly different game than they're evaluated on at submission.
-- Fix: A1 + A3 fixes. Then run a "gauntlet" eval that pits the trained policy in the **Kaggle interpreter** (via `kaggle_script_adapter`) and confirms scores within tolerance of training‑env scores.
-- Test: `tests/test_train_eval_score_parity.py` — small/short run: train (or load) a policy, run N=100 episodes through both Rust env and Kaggle interpreter (using packaged submission); assert mean reward differs by < threshold (e.g. ±0.1).
-
-### C2. Existing config test is sparse
-- `tests/test_train_self_play_aut_config.py` exists but only checks config/CLI surface. There is no test asserting the training env passes the same observations as `_build_kaggle_obs` would.
-- Test: extend that file to assert every CLI default matches what was used for the most recent submission (catch silent training‑recipe drift).
-
----
-
-## D. EVALUATION / WATCH (`test_agents_v1/`)
-
-### D1. Local arena uses Rust env directly — **HIGH risk of mis‑scoring agents**
-- `test_agents_v1/arena_core.py` and `tournament.py` run matches via the Rust env, then convert to Kaggle obs at the boundary (`kaggle_script_adapter.py`). Combat resolution, comet spawning, sun crossing → all Rust‑side. Any A‑class divergence directly biases tournament rankings vs Kaggle.
-- Fix: same as A1/A3. Plus add a "kaggle‑replay" mode to the arena that runs the canonical interpreter and compares scores side‑by‑side periodically.
-- Test: `tests/test_arena_vs_kaggle_score_parity.py` — for each agent in `rule-agents/`, play 50 episodes via arena and 50 via `kaggle_environments.make("orbit_wars").run([...])`; assert score distributions agree.
-
-### D2. Replay format
-- `test_agents_v1/replay_data.js` and `tournament.json`/`tournament_cache.json` use a custom JSON layout for the viewer. Kaggle replays use a different shape (the `env.toJSON()` output). Not a bug — these are local viewer artifacts.
-- Fix: none (document in `test_agents_v1/README.md` that the viewer is local‑only).
-
----
-
-## E. PACKAGING / SUBMISSION (`submissions/package.py`)
-
-### E1. No automated post‑build tarball verification — **HIGH**
-- `submissions/package.py` builds a tarball but no step extracts it in an isolated subprocess and confirms `import main; main.act(sample_obs, sample_config)` succeeds.
-- Fix: at end of `package.py`, run `python -c "..."` in a subprocess with extracted tarball on a fresh `sys.path`, calling `act()` once with a synthetic Kaggle obs. Fail the build on import error or wrong return type.
-- Test: `tests/test_submission_isolation.py` — for every existing `submissions/*.tar.gz`, repeat that subprocess test. Currently `test_submission_packaging_smoke.py` covers a fresh build; extend it to verify return type per B2.
-
-### E2. Bundled `envs/orbit_env.py` may strip too much / too little
-- The packaging script presumably strips training‑only symbols. If the strip leaves a dangling import (`from torch import ...` at module top) but stripped the use, the tarball imports fine; if it strips a symbol still referenced at submission load time, Kaggle fails on `NameError`.
-- Fix: cover via E1's import‑in‑isolation check — that catches both classes.
-- Test: same as E1.
-
-### E3. 2p vs 4p inference at submission time — **MEDIUM**
-- [orbit_contract.py:6-14](python_version/orbit_contract.py:6) provides `infer_num_agents_from_initial_planets`. The packaged `act()` must call this on every invocation (or once per episode) — Kaggle launches the same submission for both 2p and 4p games.
-- Fix: confirm `_main_template.py` calls the inferer on first turn and sets the obs‑build / action‑decode path accordingly. Audit by reading the template.
-- Test: `tests/test_submission_2p_4p_runs.py` — run smoke for one tarball under both `--num-players 2` and `--num-players 4`; both must finish without error.
-
----
-
-## F. TEST COVERAGE GAPS — `test_orbit_wars.py` reference behaviors not pinned in user suite
-
-The reference suite has 28 tests at [python_version/test_orbit_wars.py](python_version/test_orbit_wars.py). The following are **not covered** in `tests/`:
-
-| # | Reference test | Reference line | Asserts | Severity |
-|---|---|---|---|---|
-| F1 | `test_seed_hidden_from_agents_but_in_replay` | 667 | After init, `configuration.seed is None` and `env.info["seed"]` is the original | HIGH (Kaggle invariant) |
-| F2 | `test_seed_hidden_when_unset_by_user` | 702 | When user passes no seed, a generated one still ends up in `env.info` and absent from config | HIGH |
-| F3 | `test_reward_tie_at_max_steps` | 360 | Equal ships at step 498 → both get +1 (not 0, not −1) | HIGH |
-| F4 | `test_reward_all_eliminated` | 377 | All players empty (no planets, no fleets) → all get −1 | HIGH |
-| F5 | `test_reward_4_player_elimination` | 393 | 4p with one survivor → survivor +1, others −1 | HIGH |
-| F6 | `test_reward_includes_fleet_ships` | 410 | Reward at termination uses `planet_ships + fleet_ships` for ranking | HIGH |
-| F7 | `test_rewards_set_at_max_steps` | 302 | At step 498, rewards reflect ship totals (current Rust test only checks `done=True`) | MEDIUM |
-| F8 | `test_fast_fleet_hits_planet_before_sun` | 495 | Fleet path crossing both planet and sun → planet collision wins | CRITICAL (untested priority logic) |
-| F9 | `test_combat_resolution_user_example` | 59 | 4p combat: 41/20/20/42 at one planet → neutral 9 | MEDIUM |
-| F10 | `test_scrubbed_config_passes_remote_agent_make` | 721 | Kaggle config schema accepts `seed: null` after scrub | MEDIUM |
-
-User suite (`tests/test_upstream_regression.py`) covers F1, F2, F10 partially against Python interpreter only — none of those run the Rust env, so a Rust‑side regression of those rules wouldn't trip them.
+```
+clawser/
+├── README.md                    # Tool overview + quickstart (required)
+├── pyproject.toml               # Optional: editable install, console script `clawser`
+├── run.py                       # `python -m clawser.run` → uvicorn server
+│
+├── clawser/
+│   ├── __init__.py
+│   ├── config.py                # Paths, defaults, env vars
+│   │
+│   ├── api/                     # FastAPI app
+│   │   ├── app.py               # FastAPI() + tab routers + static mount
+│   │   ├── routes_replays.py    # upload, list, get-step, scrub
+│   │   ├── routes_board.py      # board info, similar-seed search
+│   │   ├── routes_trends.py     # per-step time-series
+│   │   ├── routes_derived.py    # registered derived metrics
+│   │   ├── routes_model.py      # checkpoint listing + per-step model run
+│   │   ├── routes_summary.py    # build / download summary
+│   │   └── routes_metrics_admin.py  # enable/disable any registered metric
+│   │
+│   ├── replay/                  # Replay parsing — pure data, no UI
+│   │   ├── loader.py            # load single file OR folder of files
+│   │   ├── schema.py            # pydantic models for Step, Planet, Fleet, Action
+│   │   ├── parser.py            # JSON → typed Steps[]
+│   │   └── store.py             # in-memory cache of loaded replays (id → Replay)
+│   │
+│   ├── board/                   # Static-board analysis
+│   │   ├── info.py              # # planets, rotating vs static, production totals, seed
+│   │   ├── quadrants.py         # Q1..Q4 production share, starting-planet quadrant
+│   │   ├── fingerprint.py       # vector of board characteristics for similarity
+│   │   └── similar_seeds.py     # cosine-sim search over indexed corpus (sqlite)
+│   │
+│   ├── trends/                  # Per-step series
+│   │   ├── series.py            # production/ships/fleets/planet-counts/remaining-time
+│   │   └── events.py            # key moments (planet swaps, wipeouts, big launches)
+│   │
+│   ├── derived/                 # Pluggable metrics — the user-facing template
+│   │   ├── registry.py          # @derived_metric decorator + enable/disable JSON
+│   │   ├── presence.py          # Q1..Q4 presence values per player
+│   │   ├── economy.py           # production-misuse, idle-ship %, etc.
+│   │   ├── tempo.py             # turns-to-first-launch, expansion rate
+│   │   └── README.md            # "How to add a metric" — copy-paste recipe
+│   │
+│   ├── model/                   # Model's-view tab backend
+│   │   ├── checkpoint.py        # list .zip files + metadata, lazy-load via sb4
+│   │   ├── obs_rebuild.py       # uses orbit_wars_rs `debug_set_state` to rebuild obs
+│   │   ├── inference.py         # run policy → logits, probs, action mask
+│   │   ├── decode.py            # SPACES.md-driven slicing: feature → human label
+│   │   └── activations.py       # per-feature activation vector, noisy-feature flag
+│   │
+│   ├── summarizer/
+│   │   ├── builder.py           # walks selected sections → renders templates
+│   │   ├── templates/           # Jinja2 templates per section (.j2)
+│   │   │   ├── header.j2
+│   │   │   ├── board.j2
+│   │   │   ├── trends.j2
+│   │   │   ├── key_moments.j2
+│   │   │   ├── derived.j2
+│   │   │   └── model_view.j2
+│   │   └── exporter.py          # write .txt / .md, return for download
+│   │
+│   └── web/                     # Static frontend (no build step)
+│       ├── index.html           # tab shell
+│       ├── styles.css
+│       └── js/
+│           ├── app.js           # tab routing, drag-drop upload
+│           ├── board.js         # SVG board renderer + scrubber + 2x play
+│           ├── trends.js        # Plotly line charts
+│           ├── derived.js       # metric list + enable/disable checkboxes
+│           ├── model.js         # checkpoint dropdown, prob bars, action arrows toggle
+│           └── summary.js       # section toggles + download
+│
+└── tests/
+    ├── test_loader.py
+    ├── test_board_info.py
+    ├── test_derived_registry.py
+    └── test_obs_rebuild_parity.py   # critical: rebuilt obs == training obs
+```
 
 ---
 
-## G. Recommended new tests (deduplicated, prioritized)
+## Key design decisions
 
-Highest priority — add to `tests/`:
+### 1. Backend = FastAPI + uvicorn
+- `starlette`, `pydantic`, `typer` already in [requirements.txt](requirements.txt). FastAPI is a thin layer over those.
+- Async-friendly for play-mode streaming and for serving model inference without blocking.
+- One process, one port (default `127.0.0.1:8765`); static frontend served from the same app.
 
-1. **`test_comet_parity.py`** (A1, A3, A4) — for 20 seeds, run both Python interpreter and Rust env to step 451; compare `comets` (paths float‑equal, planet_ids equal, comet_ships equal). Catches A1, A3, A4 in one shot.
-2. **`test_speed_formula_parity.py`** (A2) — exhaustive tabular parity check across ship counts 1..5000.
-3. **`test_kaggle_obs_schema_keys.py`** (B1) — `_build_kaggle_obs()` returns exactly the keys in `orbit_wars.json`.
-4. **`test_packaged_act_returns_kaggle_format.py`** (B2, E1) — every tarball imports cleanly in a subprocess and `act()` returns `list[list[3]]`.
-5. **`test_smoke_default_timeout.py`** (B3) — `smoke_test.py` defaults `--agent-timeout` to 60.
-6. **`test_arena_vs_kaggle_score_parity.py`** (D1) — top‑3 rule agents score within ±0.1 mean reward across 50 episodes between arena and Kaggle interpreter.
-7. **Reward end‑state tests against Rust env** (F3–F7) — lift `test_reward_*` from the reference and run them against `orbit_env.py` → Rust env, not just Python.
-8. **`test_fleet_hits_planet_before_sun.py`** (F8) — port the reference scenario to Rust.
-9. **`test_submission_2p_4p_runs.py`** (E3) — smoke each shipped tarball under both player counts.
+### 2. Frontend = static HTML + vanilla JS + Plotly.js (CDN)
+- No build step, no node toolchain — keeps the tool low-maintenance.
+- Plotly for trend charts (already installed for backend exports too).
+- Board rendered as **SVG** (planets = circles, fleets = small triangles, centroid = ✕ marker, action arrow = `<line>` with thickness = probability). SVG is easy to inspect/style and supports per-element click/hover.
 
-Lower priority / nice‑to‑have:
+### 3. Replay parsing — pydantic schemas
+- `replay/schema.py` mirrors the JSON layout reported by exploration: `Step`, `PlayerObs`, `Planet([id,owner,x,y,radius,ships,production])`, `Fleet([id,owner,x,y,angle,from,ships])`, `Action([from, angle, ships])`.
+- `loader.load_path(path: Path)` accepts a single file or a directory; returns a list of `Replay` objects.
+- `store.ReplayStore` keeps loaded replays in-memory keyed by an `id` derived from `info.EpisodeId` (or filename hash). Folder uploads stay loaded until evicted.
 
-10. `test_reward_dtype_compat.py` (A5).
-11. Extend `test_train_self_play_aut_config.py` (C2) to snapshot the most‑recent‑submission training recipe.
+### 4. Obs rebuild via `debug_set_state` — exact training parity
+- Most subtle piece. To show the model's view at replay step *t*, we **must** produce the obs the training stack would have produced.
+- Approach: instantiate a single-env `VectorizedOrbitWars` (1 env), call `debug_set_state` ([src/lib.rs:640](src/lib.rs:640)) with the replay's planet/fleet/comet state at step *t*, then call the env's standard observation getter (the same one used during PPO rollouts).
+- Why not re-derive in Python: SPACES.md is documentation, not a guarantee against drift. Driving the actual Rust env eliminates the risk of "model view" diverging from training reality.
+- A parity test (`test_obs_rebuild_parity.py`) replays an episode end-to-end through the env and asserts the rebuilt obs at each step matches what the env produced live.
 
----
+### 5. Model loading reuses `PolicyOpponent` ([orbit_env.py:977](python_version/orbit_env.py:977))
+- `model/checkpoint.py` lazy-loads via `sb4.PPO.load(...)` with the same `custom_objects` block already used in production.
+- Action distribution: `model.policy.get_distribution(obs_tensor)` → per-slot `(launch, target, bucket)` probabilities, the same shape `MultiDiscrete([2, 88, 4] * 44)` decomposes into.
+- Action masking: reuse `apply_action_masks_torch` ([orbit_env.py:267](python_version/orbit_env.py:267)) so the displayed probabilities reflect *legal* moves only.
+- Centroid: pulled from obs global slots 5–7 (per [SPACES.md](SPACES.md)), de-normalised back to board coords for SVG overlay.
 
-## H. Critical files to touch (for fixes)
+### 6. Pluggable metric registry — the "anull / add" requirement
+- `derived/registry.py`:
+  ```python
+  REGISTRY: dict[str, MetricSpec] = {}
 
-- [src/env.rs:779](src/env.rs:779) — comet RNG seeding (A1).
-- [src/env.rs:448-452](src/env.rs:448) — comet spawn step arithmetic (A3).
-- [src/gen.rs:283-312](src/gen.rs:283) — comet path resampling (A4) if A1 test reveals divergence.
-- [src/env.rs:486](src/env.rs:486) and [src/env.rs:1034](src/env.rs:1034) — speed clamp (A2).
-- [submissions/package.py](submissions/package.py) — append `_verify_tarball()` (E1) and template return‑type guard (B2).
-- [submissions/_main_template.py](submissions/_main_template.py) — confirm `act()` returns Kaggle list format unconditionally (B2) and infers num_agents per call (E3).
-- [submissions/smoke_test.py](submissions/smoke_test.py) — change `--agent-timeout` default to 60 (B3).
-- [python_version/orbit_env.py](python_version/orbit_env.py) — module docstring documenting obs‑schema divergence (B1).
-- [test_agents_v1/kaggle_script_adapter.py](test_agents_v1/kaggle_script_adapter.py) — confirm only canonical Kaggle keys ever leak into `_build_kaggle_obs` output (B1).
+  def derived_metric(*, name, category, description, default_enabled=True):
+      def deco(fn):
+          REGISTRY[name] = MetricSpec(name, category, description, fn, default_enabled)
+          return fn
+      return deco
+  ```
+- Author a new metric → drop a `@derived_metric(...)` function in any file under `derived/` → it appears in the UI automatically.
+- Enable/disable state lives in `clawser/derived_config.json`. The `routes_metrics_admin.py` endpoint flips bits there; UI reflects via checkboxes. Disabled metrics are skipped during compute and excluded from the summarizer.
+- The same registry pattern is reused for **board metrics** (`board/registry.py`) and **summarizer sections** (`summarizer/registry.py`) so the "remove if not useful" mechanism is uniform across the tool.
 
----
+### 7. Seed-similarity search
+- One-shot indexer: walks `replay_tool_archive/submission_data/replays/`, computes a board fingerprint per replay (vector of: total planet count, rotating-planet count, static-planet count, total production, rotating production share, quadrant production split (4 dims), starting-planet quadrant one-hot, angular_velocity bucket, comet count) → stores in `clawser/data/board_index.sqlite`.
+- Search = cosine over fingerprints. UI shows top-K with episode IDs and a "load this replay" button.
+- Indexer is a CLI subcommand: `python -m clawser.cli index-boards`.
 
-## I. Verification end‑to‑end
-
-After implementing fixes:
-
-1. `pytest tests/ -x -q` — full suite green.
-2. `python submissions/package.py --checkpoint <ckpt> --out submissions/test.tar.gz` then `python submissions/smoke_test.py submissions/test.tar.gz --agent-timeout 60 --num-players 2` and again with `--num-players 4` — both pass.
-3. `pytest tests/test_comet_parity.py tests/test_arena_vs_kaggle_score_parity.py -x` — these are the two highest‑signal end‑to‑end checks; if they pass, training, eval, and packaging are aligned with Kaggle.
-4. Manual: load any submission tarball into Kaggle's `kaggle_environments`: `from kaggle_environments import make; env = make("orbit_wars"); env.run([str(tarball), str(tarball)])` — should complete 500 steps without error.
-
----
-
-## K. Post-implementation validation (2026-04-30)
-
-You implemented the plan. Validation findings:
-
-### K1. CRITICAL deadlock introduced — FIXED in this session
-- Symptom: `pytest tests/` hung indefinitely on `tests/test_obs_bounds_stress.py::test_obs_bounds_reset_learner_and_step_compile_stress[2]` (3+ hours).
-- Root cause: A1+A1b implementation moved planet generation into Python via `Python::with_gil(...)` inside [src/env.rs:476](src/env.rs:476) `reset_internal()`. `OrbitEnv::new` calls `reset_internal()` at [src/env.rs:454](src/env.rs:454). The `VectorizedOrbitWars` constructor at [src/lib.rs:67](src/lib.rs:67) parallelizes construction with `(0..num_envs).into_par_iter()` **without releasing the GIL**. Main thread holds GIL → rayon workers block forever in `PyGILState_Ensure` while main thread blocks in `collect()` waiting for workers.
-- Why only the constructor: every other parallel call site in lib.rs already wraps its `par_iter*` in `py.allow_threads(...)`, so reset_learner/reset/step_compile work correctly.
-- Fix applied: changed [src/lib.rs:61-78](src/lib.rs:61) — added `py: Python<'_>` to the `#[new]` constructor and wrapped `into_par_iter()` in `py.allow_threads(|| { ... })`. **Requires `maturin develop` (or equivalent) to rebuild the .pyd before tests will pass.**
-
-### K2. HIGH performance regression introduced — needs follow-up
-- Every episode reset now calls `Python::with_gil` to import `orbit_wars`, build a `random.Random(seed)`, run Python `generate_planets()`, and copy the planet list back to Rust. Per [src/env.rs:476-528](src/env.rs:476).
-- Cost estimate: ~30–100 ms of Python work per reset, GIL-serialized across envs. With `num_envs=64` and a reset every ~500 steps, that adds ~3 seconds of GIL-serial overhead per episode boundary on top of the Rust work.
-- Cleaner alternative: port CPython's `init_by_array` MT19937 init for u64 seeds (a ~30-line Rust function — CPython source: `_randommodule.c::random_seed`). Then keep `PyRandomRng::next_u32`/`twist` as-is and seed it natively. The Rust-native `generate_planets` already exists in [src/gen.rs](src/gen.rs); just feed it a `PyRandomRng` instead of `ChaCha8Rng`. This restores Rust-only resets and yields the same byte-exact RNG stream.
-- Severity: HIGH for training throughput; **does not affect correctness or the parity tests** (those pass with the slow path too).
-- Suggested test: `tests/test_reset_throughput.py` — assert `VectorizedOrbitWars(num_envs=64).reset()` completes within e.g. 2 seconds on the dev machine. Tripwire if the Python detour is restored.
-
-### K3. MEDIUM training-diversity concern — flag only
-- `next_reset_seed = next_reset_seed.wrapping_add(1)` at [src/env.rs:472](src/env.rs:472) means env `i` initialized with seed `S+i` produces episodes with seeds `S+i, S+i+1, S+i+2, ...`. Two envs initialized with seeds `S` and `S+1` will use overlapping episode seeds across resets.
-- Suggested fix: `next_reset_seed = next_reset_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)` (LCG step) or a larger stride.
-- Severity: MEDIUM (training diversity loss across long runs).
-
-### K4. Validation of the rest of the implementation — ✓ correctly done
-- A1 (comet RNG): `PyRandomRng` mirrors CPython MT19937, seeded by Python `random.Random` for both u64 and string seeds. Used at [src/env.rs:957](src/env.rs:957) for comet spawn. Test [tests/test_comet_parity.py](tests/test_comet_parity.py) compares Rust comets vs Python interpreter at the first spawn step (49) for seeds 11/42/99 — exact equality on path floats and ship counts. ✓
-- A2 (speed clamp): preserved as-is with parity comment. Test [tests/test_speed_formula_parity.py](tests/test_speed_formula_parity.py) verifies for ships ∈ {1,2,5,10,50,100,500,1000} that Rust speed equals Python formula to 1e-9. ✓
-- A3 (spawn timing): verified via the comet parity test. The `spawn_step = step_count + 2` is correct iff Rust `step_count` is incremented at end-of-step (it is) and the test loops Python interpreter / Rust step in lockstep. ✓
-- B1 (obs schema): adapter now exposes only canonical Kaggle keys + `step` helper. Test [tests/test_kaggle_obs_schema_keys.py](tests/test_kaggle_obs_schema_keys.py) checks no leakage of `vx`/`vy`/`episode_seed`/`turn`. ✓
-- B2 (action contract): `_verify_packaged_agent_runtime` in [submissions/package.py:607](submissions/package.py:607) extracts the tarball in a fresh subprocess, calls `agent()` on synthetic obs, and validates `list[list[3]]` return shape. Called at the end of `package.py`. ✓
-- B3 (smoke timeout): default already 60.0; pinned by [tests/test_smoke_default_timeout.py](tests/test_smoke_default_timeout.py). ✓
-- E1/E2/E3: covered by [tests/test_submission_isolation.py](tests/test_submission_isolation.py) + [tests/test_submission_2p_4p_runs.py](tests/test_submission_2p_4p_runs.py). ✓
-- F3–F8: implemented in [tests/test_reward_terminal_parity.py](tests/test_reward_terminal_parity.py) using `debug_set_state` to construct the exact reference scenarios. ✓
-
-### K5. Bonus changes you made beyond the plan
-- B1b: comet canonical slot ordering and first-placement velocity zeroing (fixes seat symmetry on first comet placement). Verified by [tests/test_watch_seed_symmetry.py](tests/test_watch_seed_symmetry.py).
-- A1b: full opening-board parity with Python `generate_planets`, not just comet RNG. Drives the K2 perf concern but is otherwise correct.
-- New `debug_episode_seed` and `debug_observation` helpers in [src/lib.rs](src/lib.rs) — useful for parity tests.
-
-### Action items for you
-1. (Optional, recommended) Address K2 by porting MT19937 `init_by_array` to Rust. This eliminates the GIL hot-path on every reset and restores training throughput.
-2. (Optional) Address K3 by changing the per-reset seed advance.
+### 8. Summarizer = Jinja templates + section registry
+- Each tab contributes a section template under `summarizer/templates/*.j2`.
+- `builder.build(replay_id, sections=[...])` collects metric outputs, renders each template, concatenates.
+- Numbers are referenced inline (e.g. `Player 0 production share Q1: 0.42`). Output is **long-form text with explicit numbers** as the user requested — no short headlines.
+- Downloadable as `.txt` or `.md`.
 
 ---
 
-## J. What was NOT found
+## Tab → backend mapping
 
-Despite the broad audit, no evidence was found of:
+| Tab                  | Routes                                | Core modules                                  |
+|----------------------|---------------------------------------|-----------------------------------------------|
+| Board info           | `/api/board/{id}`, `/api/board/similar` | `board/info`, `board/quadrants`, `board/similar_seeds` |
+| Trends (per step)    | `/api/trends/{id}`                   | `trends/series`                               |
+| Replays & Key moments| `/api/replay/{id}/step/{t}`, `/api/replay/{id}/events` | `replay/parser`, `trends/events`              |
+| Detailed & Derived   | `/api/derived/{id}`, `/api/derived/admin` | `derived/registry` + all `derived/*.py`       |
+| Model's View         | `/api/model/checkpoints`, `/api/model/run` | `model/checkpoint`, `model/obs_rebuild`, `model/inference`, `model/decode` |
+| Summarizer           | `/api/summary/{id}`, `/api/summary/{id}/download` | `summarizer/builder`, `summarizer/exporter`   |
 
-- Wrong `BOARD_SIZE`, `SUN_RADIUS`, `EPISODE_STEPS`, `SHIP_SPEED`, `COMET_SPEED`, `COMET_SPAWN_STEPS`, or `ROTATION_RADIUS_LIMIT` in Rust vs Python.
-- Production formula divergence (`+= production` for owned planets in both).
-- Step order (launch → produce → move → rotate → combat) divergence.
-- Termination at step 498 logic divergence.
-- Action validation divergence on the Rust side (`apply_action` mirrors `process_moves`).
-- Fleet velocity ever exposed to Kaggle agents through the adapter.
+---
 
-The bulk of the audit's findings concentrate in **comet generation determinism** (A1) and **submission‑pipeline robustness** (B2/B3/E1) — these are the highest‑leverage items.
+## Files to create (the critical ones)
+
+- **`clawser/replay/schema.py`** — pydantic types matching the replay JSON; the rest of the codebase consumes these, never raw dicts.
+- **`clawser/replay/loader.py`** — single-file and folder ingestion; reuse JSON parsing, no Rust dependency here.
+- **`clawser/model/obs_rebuild.py`** — wrap `orbit_wars_rs.VectorizedOrbitWars` + `debug_set_state` (Rust binding at [src/lib.rs:640](src/lib.rs:640)). This is the single chokepoint for "what did the model see".
+- **`clawser/model/inference.py`** — copy the lazy-load + `get_distribution` pattern from [orbit_env.py:977-1007](python_version/orbit_env.py:977); add an `evaluate(obs)` returning launch/target/bucket probabilities **with masks applied** via [orbit_env.py:267](python_version/orbit_env.py:267).
+- **`clawser/model/decode.py`** — translates obs index → human label using a table derived from [SPACES.md](SPACES.md) (e.g. `idx 17..21 of planet block k → centroid features for slot k`).
+- **`clawser/derived/registry.py`** — the decorator + JSON config. This file is the maintainability anchor.
+- **`clawser/derived/README.md`** — single-page recipe: copy this function, change the name, return a number-or-dict, restart server, done.
+- **`clawser/board/fingerprint.py` + `clawser/board/similar_seeds.py`** — fingerprint extractor + sqlite-backed cosine search.
+- **`clawser/summarizer/templates/*.j2`** — six templates, one per tab.
+- **`clawser/web/index.html` + `js/board.js`** — the SVG board view with scrubber, 2x play, action-arrow toggle.
+- **`clawser/README.md`** — required by the user. Covers: install, run, drag-drop, how to add a metric, how to register a checkpoint, where the templates live.
+
+## Files to read but **not** modify
+
+- [SPACES.md](SPACES.md) — authoritative obs/action layout; `model/decode.py` references it.
+- [src/lib.rs:640](src/lib.rs:640) — `debug_set_state` PyO3 signature.
+- [python_version/orbit_env.py:185-330](python_version/orbit_env.py:185), [977-1010](python_version/orbit_env.py:977) — obs-slicing helpers, `PolicyOpponent` loading pattern, action-mask helpers.
+- [requirements.txt](requirements.txt) — confirm FastAPI/Jinja2/Plotly availability before adding to deps.
+
+## Reuse, don't reinvent
+
+- **`apply_action_masks_torch` / `_action_masks_numpy`** ([orbit_env.py:267](python_version/orbit_env.py:267), [orbit_env.py:223](python_version/orbit_env.py:223)) — for legal-action masking in Model's View.
+- **`PolicyOpponent._lazy_load`** pattern ([orbit_env.py:977](python_version/orbit_env.py:977)) — for checkpoint loading.
+- **`OrbitWarsTransformerPolicy`** — required as `policy_class` in `custom_objects`.
+- **Rust `debug_set_state`** ([src/lib.rs:640](src/lib.rs:640)) — for state injection.
+- **Existing `replay_tool_archive/submission_data/replays/`** — corpus for similar-seed indexing; no need to fabricate data.
+
+## Dependencies to add to requirements.txt
+
+- `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart` (for upload).
+- `plotly` already present (backend export); `plotly.js` loaded from CDN in frontend.
+- No new ML deps — `torch`, `sb4`, `stable-baselines3`, `numpy` already installed.
+
+---
+
+## Verification
+
+1. **Smoke test** — `python -m clawser.run`, open `http://127.0.0.1:8765`, drag `episode-75896068.json` into the upload zone. All six tabs populate without error.
+2. **Replay correctness** — On the **Replays** tab, scrub to step 0; planet positions, ownership, ship counts match the replay JSON's `steps[0][0].observation.planets` exactly. Press play at 2× and confirm fleet motion is monotonic.
+3. **Obs-rebuild parity** — `pytest clawser/tests/test_obs_rebuild_parity.py`: drives a fresh env through one full episode, asserts each rebuilt obs (via `debug_set_state` path) is bit-identical to the live obs the env produced. **This is the gate** for trusting the Model's View.
+4. **Model's View end-to-end** — Select `rl/checkpoints/training_stage_1/smoke7__13.zip`, scrub to a mid-game step. The action arrow points at a *legal* target (passes mask), the centroid ✕ overlays the board near the player's mass, and the launch-probability bar matches `policy.get_distribution(obs).probs[...]` if you call it manually in a Python REPL.
+5. **Counterfactual** — Toggle "show action the model would have taken" against the actual replay action; arrows differ when the agent disagrees. No exception when the replay's actor was a non-PPO opponent.
+6. **Folder upload** — Drag `replay_tool_archive/submission_data/replays/` (or a 5-file subset). All replays appear in the replay list; switching between them in any tab does not require re-upload.
+7. **Metric registry** — Add a dummy `@derived_metric(name="dummy_metric", ...)` function in `derived/economy.py` that returns `{"value": 42}`. Restart server. The metric appears in the Derived tab with a checkbox. Uncheck it → it disappears from `/api/derived/{id}` response and from the summarizer output. Recheck → it returns. No restart needed for enable/disable.
+8. **Similar-seed search** — Run `python -m clawser.cli index-boards` once. On the Board tab, click "find similar boards" → top 5 results returned, all loadable as replays.
+9. **Summary export** — Click Download on the Summarizer tab → produces a multi-paragraph `.md` file with explicit numbers (production totals, quadrant shares, key-moment timestamps, model-view notes for the picked checkpoint), not a short template stub.

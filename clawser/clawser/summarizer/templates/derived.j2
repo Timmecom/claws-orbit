@@ -1,0 +1,8 @@
+## Derived Metrics
+
+{% for name, metric in derived.items() %}
+- {{ name }} ({{ metric.category }}): {{ metric.value if metric.value is defined else metric.error }}
+{% else %}
+No derived metrics were enabled.
+{% endfor %}
+

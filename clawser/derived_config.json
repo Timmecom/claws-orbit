@@ -1,0 +1,7 @@
+{
+  "expansion_rate": false,
+  "idle_ship_share": true,
+  "production_control_delta": true,
+  "quadrant_presence": false,
+  "turns_to_first_launch": false
+}
