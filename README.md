@@ -72,6 +72,21 @@ python -c "import orbit_wars_rs; print(orbit_wars_rs.OBS_DIM, orbit_wars_rs.ACTI
 python example.py # might need to first pip install -r requirements.txt
 ```
 
+## Agent evaluation
+
+For pure-Python agent matches, tournaments, and replays without the Rust engine, see [`test_agents_v2/README.md`](test_agents_v2/README.md).
+
+Quick paths from the repo root:
+
+```bash
+python score_agent.py rule-agents/v2_value.py --n 10   # score one agent vs fixed panel
+python score_all.py --dry-run                          # auto-discover all installed agents
+./run_score_all.sh quick                               # ~10 agents, n=4, ~30 min
+./run_score_all.sh background                          # all 29 agents, n=2, nohup'd
+```
+
+Logs go to `logs/score_all_<timestamp>.log`; pairing results are cached in `test_agents_v2/tournament_cache.json` so reruns reuse prior work.
+
 ## Usage
 
 ```python
