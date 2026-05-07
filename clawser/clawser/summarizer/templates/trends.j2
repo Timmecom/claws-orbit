@@ -1,4 +1,7 @@
 ## Trends
 
-The series spans steps {{ trends.step[0] if trends.step else 0 }} through {{ trends.step[-1] if trends.step else 0 }}. The maximum active fleet count is {{ trends.fleet_count|max if trends.fleet_count else 0 }}. Player trend samples are recorded for ships, production, planet counts, and fleets at every replay step.
+The time series spans step {{ trends.step[0] if trends.step else 0 }} through {{ trends.step[-1] if trends.step else 0 }}. Active fleets peak at {{ trends.fleet_count|max if trends.fleet_count else 0 }}, which marks the busiest moment for in-flight pressure on the board.
 
+{% for player, series in trends.players.items() %}
+{{ team_names[player|int] if player|int < team_names|length else "Player " ~ player }} finishes with {{ "%.0f"|format(series.ships[-1] if series.ships else 0) }} ships, {{ "%.1f"|format(series.production[-1] if series.production else 0) }} production, and {{ series.planet_count[-1] if series.planet_count else 0 }} planets. Their ship curve ranges from {{ "%.0f"|format(series.ships|min if series.ships else 0) }} to {{ "%.0f"|format(series.ships|max if series.ships else 0) }}, while production ranges from {{ "%.1f"|format(series.production|min if series.production else 0) }} to {{ "%.1f"|format(series.production|max if series.production else 0) }}.
+{% endfor %}

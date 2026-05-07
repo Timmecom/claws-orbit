@@ -28,4 +28,9 @@ SPACES.md
 test_agents_v1/*cache*.json
 test_agents_v1/sample*/
 test_agents_v1/*results/
-replay_tool_archive/
+
+test_agents_v2/
+
+archive/
+
+PLANNING/

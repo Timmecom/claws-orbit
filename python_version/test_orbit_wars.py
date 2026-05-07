@@ -1,14 +1,12 @@
 import math
 import random
+import sys
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
-from kaggle_environments.envs.orbit_wars.orbit_wars import (
-    interpreter,
-    generate_planets,
-    distance,
-    CENTER,
-    ROTATION_RADIUS_LIMIT,
-)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from orbit_wars import CENTER, ROTATION_RADIUS_LIMIT, distance, generate_planets, interpreter
 
 
 class TestOrbitWars(unittest.TestCase):
@@ -298,6 +296,27 @@ class TestOrbitWars(unittest.TestCase):
             )
             for i in range(1, 4)
         ]
+
+    def test_fleet_does_not_tunnel_through_rotating_planet(self):
+        # Both fleet and planet move during the tick. Treating either body as
+        # static for the full tick misses this collision; swept-pair CCD catches
+        # the overlap at t=0.5.
+        planets = [[0, -1, 50.0, 52.0, 1.0, 10, 0]]
+        fleets = [[0, 0, 49.0, 50.0, 0.0, 1, 1000]]
+        state = self._make_state(planets, fleets, step=1)
+        state[0].observation.angular_velocity = math.pi
+
+        env = SimpleNamespace(
+            configuration=SimpleNamespace(shipSpeed=2, episodeSteps=500, cometSpeed=4),
+            done=False,
+        )
+
+        new_state = interpreter(state, env)
+        obs = new_state[0].observation
+
+        self.assertEqual(len(obs.fleets), 0, "fleet tunneled through rotating planet")
+        self.assertEqual(obs.planets[0][1], 0)
+        self.assertEqual(obs.planets[0][5], 990)
 
     def test_rewards_set_at_max_steps(self):
         # When the game reaches episodeSteps without elimination,

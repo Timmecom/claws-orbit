@@ -1,8 +1,8 @@
 ## Derived Metrics
 
 {% for name, metric in derived.items() %}
-- {{ name }} ({{ metric.category }}): {{ metric.value if metric.value is defined else metric.error }}
+The {{ name }} metric sits in the {{ metric.category }} category. {% if metric.value is defined %}Its computed value is {{ metric.value }}, giving a structured signal for the analyst to compare against the visual replay and trend curves.{% else %}It could not be computed because {{ metric.error }}.{% endif %}
+
 {% else %}
 No derived metrics were enabled.
 {% endfor %}
-

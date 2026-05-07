@@ -10,6 +10,6 @@ Organized into focused modules:
 
 Import what you need, e.g.:
     from lib.geometry import crosses_sun, distance
-    from lib.physics import fleet_speed, travel_turns
+    from lib.physics import fleet_speed, plan_send, SendPlan
     from lib.targeting import target_value, ships_needed
 """

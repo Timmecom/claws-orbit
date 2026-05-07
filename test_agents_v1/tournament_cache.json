@@ -24176,6 +24176,42 @@
       },
       "updated_at": "2026-04-29T07:15:40.831937+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"random\"},\"right\":{\"kind\":\"builtin\",\"spec\":\"starter\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"stochastic\",\"seed\":0}}": {
+      "created_at": "2026-05-07T04:53:17.102040+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "random"
+      },
+      "left_label": "random",
+      "left_spec": "random",
+      "right_fingerprint": {
+        "kind": "builtin",
+        "spec": "starter"
+      },
+      "right_label": "starter",
+      "right_spec": "starter",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "stochastic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 32.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 3007.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 419.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-07T04:53:17.102040+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"random\"},\"right\":{\"kind\":\"builtin\",\"spec\":\"starter\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-29T07:15:40.831937+00:00",
       "left_fingerprint": {

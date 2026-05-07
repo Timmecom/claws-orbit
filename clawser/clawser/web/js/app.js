@@ -1,4 +1,10 @@
-const state = { replayId: null, replay: null, playing: false, timer: null };
+const state = {
+  replayId: null,
+  replay: null,
+  playerLabels: [],
+  currentStep: 0,
+  activeTab: "board"
+};
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -8,6 +14,11 @@ async function api(path, options = {}) {
 }
 
 function setStatus(text) { $("status").textContent = text; }
+
+function playerLabel(index) {
+  return state.playerLabels[index] ?? `Player ${index}`;
+}
+window.playerLabel = playerLabel;
 
 async function refreshReplays() {
   const data = await api("/api/replays");
@@ -24,18 +35,29 @@ async function refreshReplays() {
     await selectReplay(data.replays[0].id);
   }
 }
+window.refreshReplays = refreshReplays;
 
 async function selectReplay(id) {
   state.replayId = id;
   state.replay = await api(`/api/replay/${id}`);
+  state.playerLabels = (state.replay.team_names || []).map((name, i) => name || `Player ${i}`);
   $("step-slider").max = Math.max(0, state.replay.steps - 1);
   $("model-step").max = Math.max(0, state.replay.steps - 1);
   setStatus(`Loaded replay ${state.replay.episode_id} with ${state.replay.steps} steps.`);
-  await Promise.all([loadBoard(), loadTrends(), loadStep(0), loadEvents(), loadDerived(), loadSummarySections()]);
+  await Promise.all([
+    loadBoardInfo(),
+    loadTrends(),
+    loadStep(0),
+    loadEvents(),
+    loadDerived(),
+    loadSummarySections()
+  ]);
 }
+window.selectReplay = selectReplay;
 
 document.querySelectorAll(".tabs button").forEach((btn) => {
   btn.addEventListener("click", () => {
+    state.activeTab = btn.dataset.tab;
     document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
     btn.classList.add("active");
@@ -67,5 +89,4 @@ $("path-form").addEventListener("submit", async (event) => {
 });
 
 $("replay-select").addEventListener("change", (event) => selectReplay(event.target.value));
-refreshReplays().catch((err) => setStatus(err.message));
-
+window.addEventListener("load", () => refreshReplays().catch((err) => setStatus(err.message)));

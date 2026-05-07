@@ -39,7 +39,7 @@ View = namedtuple(
 
 # Global turn counter, used when obs does not expose `step`.
 # Resets automatically when we see turn 0 signals.
-_TURN_COUNTER = {"last_planets_signature": None, "turn": 0}
+_TURN_COUNTER = {"episode_signature": None, "last_state_signature": None, "turn": 0}
 
 
 def _get(obs, key, default=None):
@@ -49,7 +49,22 @@ def _get(obs, key, default=None):
     return getattr(obs, key, default)
 
 
-def _infer_turn(obs, planets):
+def _planet_signature(planets):
+    return tuple(
+        sorted(
+            (
+                int(p.id),
+                round(float(p.x), 4),
+                round(float(p.y), 4),
+                round(float(p.radius), 4),
+                int(p.production),
+            )
+            for p in planets
+        )
+    )
+
+
+def _infer_turn(obs, planets, initial_planets=None):
     """Infer the current turn when not provided.
 
     We track a module-level counter that increments each call. Also supports
@@ -62,22 +77,35 @@ def _infer_turn(obs, planets):
             _TURN_COUNTER["turn"] = val
             return val
 
-    # Heuristic: at turn 0, home planets have 10 ships and we own exactly one.
-    # If we detect that signature AND haven't seen it before, reset to 0.
+    episode_planets = initial_planets or planets
+    episode_signature = _planet_signature(episode_planets)
+    if _TURN_COUNTER["episode_signature"] != episode_signature:
+        _TURN_COUNTER["episode_signature"] = episode_signature
+        _TURN_COUNTER["last_state_signature"] = None
+        _TURN_COUNTER["turn"] = 0
+        return 0
+
+    # Secondary guard for older observations without initial_planets: reset only
+    # when the map geometry is unchanged but the full visible state returns to
+    # the opening-owned/home signature.
     my_count = sum(1 for p in planets if p.owner == _get(obs, "player", 0))
     ships_sum = sum(p.ships for p in planets if p.owner == _get(obs, "player", 0))
-    signature = (my_count, ships_sum)
+    state_signature = (
+        my_count,
+        ships_sum,
+        tuple(sorted((p.id, p.owner, int(p.ships)) for p in planets)),
+    )
 
     if (
         my_count == 1
         and ships_sum == 10
-        and _TURN_COUNTER["last_planets_signature"] != signature
+        and _TURN_COUNTER["last_state_signature"] != state_signature
     ):
         _TURN_COUNTER["turn"] = 0
     else:
         _TURN_COUNTER["turn"] += 1
 
-    _TURN_COUNTER["last_planets_signature"] = signature
+    _TURN_COUNTER["last_state_signature"] = state_signature
     return _TURN_COUNTER["turn"]
 
 
@@ -100,7 +128,7 @@ def parse_observation(obs, total_turns=500):
     my_fleets = [f for f in fleets if f.owner == player]
     enemy_fleets = [f for f in fleets if f.owner != player]
 
-    turn = _infer_turn(obs, planets)
+    turn = _infer_turn(obs, planets, initial_planets)
 
     comet_ids = set(_get(obs, "comet_planet_ids", []) or [])
     comets = _get(obs, "comets", []) or []
@@ -129,5 +157,6 @@ def parse_observation(obs, total_turns=500):
 
 def reset_turn_counter():
     """Call between episodes in local testing to reset the fallback counter."""
-    _TURN_COUNTER["last_planets_signature"] = None
+    _TURN_COUNTER["episode_signature"] = None
+    _TURN_COUNTER["last_state_signature"] = None
     _TURN_COUNTER["turn"] = 0

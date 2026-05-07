@@ -1,10 +1,9 @@
 ## Key Moments
 
 {% if events %}
-{% for event in events %}
-- Step {{ event.step }}: {{ event.message }}
+{% for event in events[:8] %}
+{{ loop.index }}. On step {{ event.step }}, {{ event.message }}
 {% endfor %}
 {% else %}
-No key ownership, wipeout, or large-launch events were detected.
+No key ownership, wipeout, or large-launch events were detected, so the replay appears to have been decided through slower positional pressure rather than isolated dramatic swings.
 {% endif %}
-

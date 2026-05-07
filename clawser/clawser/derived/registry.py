@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from clawser.clawser.config import DERIVED_CONFIG_PATH
 
@@ -15,14 +15,28 @@ class MetricSpec:
     description: str
     fn: Callable[[Any], Any]
     default_enabled: bool = True
+    viz_type: Literal["scalar", "per_player_bar", "per_player_pie", "sparkline", "table", "stacked_area"] = "scalar"
+    unit: str = ""
+    format: str = ".2f"
+    higher_is_better: bool | None = None
 
 
 REGISTRY: dict[str, MetricSpec] = {}
 
 
-def derived_metric(*, name: str, category: str, description: str, default_enabled: bool = True):
+def derived_metric(
+    *,
+    name: str,
+    category: str,
+    description: str,
+    default_enabled: bool = True,
+    viz_type: str = "scalar",
+    unit: str = "",
+    format: str = ".2f",
+    higher_is_better: bool | None = None,
+):
     def deco(fn):
-        REGISTRY[name] = MetricSpec(name, category, description, fn, default_enabled)
+        REGISTRY[name] = MetricSpec(name, category, description, fn, default_enabled, viz_type, unit, format, higher_is_better)
         return fn
     return deco
 
@@ -54,6 +68,10 @@ def list_metrics() -> list[dict[str, Any]]:
             "description": spec.description,
             "default_enabled": spec.default_enabled,
             "enabled": is_enabled(spec, cfg),
+            "viz_type": spec.viz_type,
+            "unit": spec.unit,
+            "format": spec.format,
+            "higher_is_better": spec.higher_is_better,
         }
         for spec in sorted(REGISTRY.values(), key=lambda s: (s.category, s.name))
     ]
@@ -78,6 +96,12 @@ def compute_metrics(replay) -> dict[str, Any]:
             output[spec.name] = {
                 "category": spec.category,
                 "description": spec.description,
+                "meta": {
+                    "viz_type": spec.viz_type,
+                    "unit": spec.unit,
+                    "format": spec.format,
+                    "higher_is_better": spec.higher_is_better,
+                },
                 "value": spec.fn(replay),
             }
         except Exception as exc:
@@ -87,4 +111,3 @@ def compute_metrics(replay) -> dict[str, Any]:
                 "error": str(exc),
             }
     return output
-
