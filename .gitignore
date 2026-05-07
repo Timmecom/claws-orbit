@@ -29,3 +29,8 @@ test_agents_v1/*cache*.json
 test_agents_v1/sample*/
 test_agents_v1/*results/
 replay_tool_archive/
+
+# auto-tournament runtime artifacts
+logs/
+score_*.json
+test_agents_v2/tournament_*all*.json
