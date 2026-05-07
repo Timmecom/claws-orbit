@@ -382,7 +382,15 @@ def ensure_packaged_submission(spec: str, policy_mode: str) -> Path:
     source_hash = _sha256_file(path)[:16]
     mode_suffix = "det" if policy_mode == "deterministic" else "stoch"
     out_path = cache_dir / f"{path.stem}_{mode_suffix}_{source_hash}.tar.gz"
-    if out_path.exists():
+    packaging_sources = [
+        REPO_ROOT / "submissions" / "package.py",
+        REPO_ROOT / "submissions" / "_main_template.py",
+        REPO_ROOT / "python_version" / "orbit_env.py",
+    ]
+    if out_path.exists() and all(
+        not src.exists() or out_path.stat().st_mtime >= src.stat().st_mtime
+        for src in packaging_sources
+    ):
         return out_path
 
     cmd = [
@@ -843,6 +851,7 @@ def run_single_game(
     record_replay: bool = False,
     replay_dir: Path | None = None,
     replay_name: str | None = None,
+    include_frames: bool = False,
 ) -> dict[str, Any]:
     players = len(roster_specs)
     deterministic = policy_mode_to_deterministic(policy_mode)
@@ -884,7 +893,7 @@ def run_single_game(
         replay = make_replay_payload(frames, roster, role_map, seed, winner_seats)
         replay_path = save_replay(replay, replay_dir, replay_name=replay_name)
 
-    return {
+    result = {
         "seed": seed,
         "steps": final_frame["step"],
         "done": final_frame["done"],
@@ -898,6 +907,9 @@ def run_single_game(
         "replay_path": str(replay_path) if replay_path is not None else None,
         "final_frame": final_frame,
     }
+    if include_frames:
+        result["frames"] = frames
+    return result
 
 
 def run_series(
@@ -910,6 +922,7 @@ def run_series(
     seed_base: int = 0,
     replay_dir: Path | None = None,
     replay_every: int = 0,
+    include_frames: bool = False,
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
@@ -929,6 +942,7 @@ def run_series(
                 record_replay=replay_name is not None,
                 replay_dir=replay_dir,
                 replay_name=replay_name,
+                include_frames=include_frames,
             )
         )
     return results

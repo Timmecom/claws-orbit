@@ -792,14 +792,6 @@ impl OrbitEnv {
             }
         }
 
-        // Remove fleets
-        let mut fleet_idx = 0usize;
-        self.fleets.retain(|_| {
-            let keep = !removed[fleet_idx];
-            fleet_idx += 1;
-            keep
-        });
-
         // Apply pre-computed planet positions
         for (i, planet) in self.planets.iter_mut().enumerate() {
             let (old_x, old_y, nx, ny, _) = planet_paths[i];
@@ -824,6 +816,14 @@ impl OrbitEnv {
             }
             self.comets.retain(|g| !g.planet_ids.is_empty());
         }
+
+        // Remove fleets
+        let mut fleet_idx = 0usize;
+        self.fleets.retain(|_| {
+            let keep = !removed[fleet_idx];
+            fleet_idx += 1;
+            keep
+        });
 
         // 4. Combat resolution
         for (pid, planet_fleets) in combat_lists.iter() {
@@ -1205,8 +1205,8 @@ impl OrbitEnv {
         // then per-fleet trajectory checks reuse them.
         // planet_pos layout: row-major (t × n_planets), t in 0..INBOUND_HORIZON.
         let h = INBOUND_HORIZON as usize;
-        let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity(h * n_planets);
-        for t in 0..INBOUND_HORIZON {
+        let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity((h + 1) * n_planets);
+        for t in 0..=INBOUND_HORIZON {
             for p in &self.planets {
                 planet_pos.push(self.predict_target_pos(p, t as f64));
             }
@@ -1214,13 +1214,13 @@ impl OrbitEnv {
 
         let log_1000 = 1000_f64.ln();
         let sun_r2 = SUN_RADIUS * SUN_RADIUS;
-        // Cache planet radii squared (read in the inner loop).
-        let mut radius_sq: [f64; MAX_PLANETS] = [0.0; MAX_PLANETS];
+        // Cache planet radii (read in the inner loop).
+        let mut radii: [f64; MAX_PLANETS] = [0.0; MAX_PLANETS];
         for (pi, p) in self.planets.iter().enumerate() {
             if pi >= MAX_PLANETS {
                 break;
             }
-            radius_sq[pi] = p.radius * p.radius;
+            radii[pi] = p.radius;
         }
 
         // n_planets <= MAX_PLANETS = 40, so a u64 bitmask fits.
@@ -1259,15 +1259,16 @@ impl OrbitEnv {
                 if point_segment_dist_sq(CENTER, CENTER, fx, fy, nx, ny) < sun_r2 {
                     break;
                 }
-                let base = (t - 1) as usize * n_planets;
+                let base0 = (t - 1) as usize * n_planets;
+                let base1 = t as usize * n_planets;
                 let mut remaining = !seen & all_planets_mask;
                 while remaining != 0 {
                     let pi = remaining.trailing_zeros() as usize;
                     let bit = 1u64 << pi;
                     remaining &= !bit;
-                    let (tx, ty) = planet_pos[base + pi];
-                    let r2 = radius_sq[pi];
-                    if point_segment_dist_sq(tx, ty, fx, fy, nx, ny) < r2 {
+                    let (p0x, p0y) = planet_pos[base0 + pi];
+                    let (p1x, p1y) = planet_pos[base1 + pi];
+                    if swept_pair_hit(fx, fy, nx, ny, p0x, p0y, p1x, p1y, radii[pi]) {
                         seen |= bit;
                         if caches.inbound[pi][owner_idx] < INBOUND_CLIP {
                             caches.inbound[pi][owner_idx] += 1;
@@ -2042,7 +2043,7 @@ impl OrbitEnv {
             // forever), fall back to the naive direct-aim angle.
             const MAX_INTERCEPT_T: i32 = 250;
             let f_at = |t: f64| -> f64 {
-                let (px, py) = self.predict_target_pos(tgt, (t - 1.0).max(0.0));
+                let (px, py) = self.predict_target_pos(tgt, t.max(0.0));
                 let ddx = px - src.x;
                 let ddy = py - src.y;
                 (ddx * ddx + ddy * ddy).sqrt() - (r_offset + t * speed)
@@ -2121,7 +2122,7 @@ impl OrbitEnv {
             let (px, py) = if bracket_hi < 0.0 {
                 (tgt.x, tgt.y)
             } else {
-                self.predict_target_pos(tgt, (intercept_t - 1.0).max(0.0))
+                self.predict_target_pos(tgt, intercept_t.max(0.0))
             };
             let angle = (py - src.y).atan2(px - src.x);
             let dirx = angle.cos();

@@ -44,7 +44,9 @@ def point_to_segment_distance(p, v, w):
 
 
 def swept_pair_hit(A, B, P0, P1, r):
-    """True iff fleet moving A->B and planet moving P0->P1 come within r."""
+    """True iff a fleet moving A->B and a planet moving P0->P1 come within r
+    of each other for some t in [0, 1]. Treats both segments as linear over
+    the tick (planet rotation is linearised to its chord)."""
     d0x, d0y = A[0] - P0[0], A[1] - P0[1]
     dvx = (B[0] - A[0]) - (P1[0] - P0[0])
     dvy = (B[1] - A[1]) - (P1[1] - P0[1])
@@ -511,15 +513,19 @@ def interpreter(state, env):
         if planet[1] != -1:
             planet[5] += planet[6]
 
-    # 2. Compute each planet's end-of-tick position
+    # 2. Compute each planet's end-of-tick position up front, so fleet
+    # movement can use a swept-pair (continuous) check that accounts for
+    # both objects moving in the same tick.
     angular_velocity = obs0.angular_velocity
     step = get(obs0, "step", 1)
     comet_pid_set = set(obs0.comet_planet_ids)
     initial_by_id = {p[0]: p for p in obs0.initial_planets}
-    expired_comet_pids = []
 
     # planet_paths: pid -> (old_pos, new_pos, check_collision)
+    # check_collision=False means the planet appears mid-tick (first comet
+    # placement) and shouldn't be tested against fleets this tick.
     planet_paths = {}
+    expired_comet_pids = []
 
     for planet in obs0.planets:
         if planet[0] in comet_pid_set:
@@ -530,7 +536,7 @@ def interpreter(state, env):
         if initial_p is not None:
             dx = initial_p[2] - CENTER
             dy = initial_p[3] - CENTER
-            r = math.sqrt(dx**2 + dy**2)
+            r = math.sqrt(dx ** 2 + dy ** 2)
             if r + planet[4] < ROTATION_RADIUS_LIMIT:
                 initial_angle = math.atan2(dy, dx)
                 current_angle = initial_angle + angular_velocity * step
@@ -551,13 +557,15 @@ def interpreter(state, env):
             old_pos = (planet[2], planet[3])
             if idx >= len(p_path):
                 expired_comet_pids.append(pid)
+                # Comet stays put this tick; remove after combat.
                 planet_paths[pid] = (old_pos, old_pos, True)
             else:
                 new_pos = (p_path[idx][0], p_path[idx][1])
+                # First placement uses an off-board placeholder for old_pos.
                 check = old_pos[0] >= 0
                 planet_paths[pid] = (old_pos, new_pos, check)
 
-    # 3. Fleet Movement (with continuous collision detection)
+    # 3. Fleet Movement (with continuous swept-pair collision detection)
     # Speed scales with fleet size: 1 ship = 1/turn, max = shipSpeed (default 6)
     max_speed = configuration.shipSpeed
     fleets_to_remove = []
@@ -600,9 +608,7 @@ def interpreter(state, env):
             fleets_to_remove.append(fleet)
             continue
 
-    obs0.fleets = [f for f in obs0.fleets if f not in fleets_to_remove]
-
-    # 4. Apply planet movement
+    # 4. Apply planet movement (collisions were already resolved above).
     for planet in obs0.planets:
         path = planet_paths.get(planet[0])
         if path is not None:
@@ -623,6 +629,8 @@ def interpreter(state, env):
                 pid for pid in group["planet_ids"] if pid not in expired_set
             ]
         obs0.comets = [g for g in obs0.comets if g["planet_ids"]]
+
+    obs0.fleets = [f for f in obs0.fleets if f not in fleets_to_remove]
 
     # 5. Combat Resolution
     for pid, planet_fleets in combat_lists.items():

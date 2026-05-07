@@ -4,6 +4,7 @@ Status markers: `[ ]` not started | `[~]` in progress | `[x]` complete | `[!]` b
 
 ## Progress
 
+- [x] Re-audit missed-shot paths after user report. Remark: Found engine ordering drift, stale `t - 1` lead targeting in Rust/package decoders, old inbound snapshot checks, and v2 package-cache invalidation missing template sources.
 - [x] Read PLAN.md and inspect affected files. Remark: Found the old two-phase collision code in Python, Rust, and rule-agent prediction; `rg` is access-blocked, so using `Select-String`.
 - [x] Update Python interpreter collision logic in `python_version/orbit_wars.py`. Remark: Added swept-pair helper, precomputed regular/comet paths before fleet movement, and apply positions before combat.
 - [x] Add Python tunneling regression test in `python_version/test_orbit_wars.py`. Remark: Added focused rotating-planet tunneling case from updated source.

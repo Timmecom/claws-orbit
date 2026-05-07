@@ -345,46 +345,52 @@ OPPS = [
     # "rl/checkpoints/training_stage_1/smoke5__12.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v212.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v218.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v219.zip",
+    # "experiments/run_v2_2026-05-01/checkpoints/run_v219.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v220.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v221.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v222.zip",
+    # "experiments/run_v2_2026-05-01/checkpoints/run_v222.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v224.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v225.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v226.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v227.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v228.zip",
-    "experiments/run_v2_2026-05-01/checkpoints/run_v229.zip",
+    # "experiments/run_v2_2026-05-01/checkpoints/run_v228.zip",
+    # "experiments/run_v2_2026-05-01/checkpoints/run_v229.zip",
     # "experiments/run_v2_2026-05-01/checkpoints/run_v24.zip",
-    "rl/checkpoints/training_stage_1/smoke6__2.zip",
+    # "rl/checkpoints/training_stage_1/smoke6__2.zip",
     # "rl/checkpoints/training_stage_1/smoke5__30.zip",
-    "rl/checkpoints/training_stage_1/smoke5__28.zip",
-    "rl/checkpoints/training_stage_1/smoke5__39.zip",
+    # "rl/checkpoints/training_stage_1/smoke5__28.zip",
+    # "rl/checkpoints/training_stage_1/smoke5__39.zip",
     # "rl/checkpoints/training_stage_1/smoke5__40.zip",
     # "rl/checkpoints/training_stage_1/smoke5__42.zip",
 
-    "rl/checkpoints/training_stage_1/smoke7__0.zip",
-    "rl/checkpoints/training_stage_1/smoke7__1.zip",
-    "rl/checkpoints/training_stage_1/smoke7__10.zip",
-    "rl/checkpoints/training_stage_1/smoke7__11.zip",
-    "rl/checkpoints/training_stage_1/smoke7__12.zip",
-    "rl/checkpoints/training_stage_1/smoke7__13.zip",
-    "rl/checkpoints/training_stage_1/smoke7__14.zip",#
-    "rl/checkpoints/training_stage_1/smoke7__15.zip",#
+    # "rl/checkpoints/training_stage_1/smoke7__0.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__1.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__10.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__11.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__12.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__13.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__14.zip",#
+    # "rl/checkpoints/training_stage_1/smoke7__15.zip",#
     "rl/checkpoints/training_stage_1/smoke7__16.zip",
-    "rl/checkpoints/training_stage_1/smoke7__17.zip",#
+    # "rl/checkpoints/training_stage_1/smoke7__17.zip",#
     "rl/checkpoints/training_stage_1/smoke7__18.zip",
-    "rl/checkpoints/training_stage_1/smoke7__19.zip",
-    "rl/checkpoints/training_stage_1/smoke7__2.zip",
-    "rl/checkpoints/training_stage_1/smoke7__20.zip",
-    "rl/checkpoints/training_stage_1/smoke7__21.zip",#
-    "rl/checkpoints/training_stage_1/smoke7__3.zip",
-    "rl/checkpoints/training_stage_1/smoke7__4.zip",
-    "rl/checkpoints/training_stage_1/smoke7__5.zip",
-    "rl/checkpoints/training_stage_1/smoke7__6.zip",
-    "rl/checkpoints/training_stage_1/smoke7__7.zip",
-    "rl/checkpoints/training_stage_1/smoke7__8.zip",
-    "rl/checkpoints/training_stage_1/smoke7__9.zip",#
+    # "rl/checkpoints/training_stage_1/smoke7__19.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__2.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__20.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__21.zip",#
+    # "rl/checkpoints/training_stage_1/smoke7__3.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__4.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__5.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__6.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__7.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__8.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__9.zip",#
+    "rl/checkpoints/training_stage_1/smoke9__13.zip",
+    "rl/checkpoints/training_stage_1/smoke9__16.zip",
+    "rl/checkpoints/training_stage_1/smoke9__18.zip",
+    "rl/checkpoints/training_stage_1/smoke9__13.zip",
+    "rl/checkpoints/training_stage_1/smoke9__16.zip",
+    "rl/checkpoints/training_stage_1/smoke9__27.zip",
 ]
 
 
@@ -402,7 +408,7 @@ PHASES = [
 
                 "rule_agents": ["starter_20","center_controller",
             "high_prod_starter","trap_weak_source","pressure_balancer"],
-                "rule_weight": 0.2,
+                "rule_weight": 0.15,
 
                 "best_model_path": "rl/checkpoints/training_stage_1/smoke4__0.zip",
                 "best_weight": -0.,
@@ -411,12 +417,12 @@ PHASES = [
                 "promoted_weight": 0.8,
             }
         ],
-        "num_players": "both",
+        "num_players": 4,
         "p_2p": 0.58,
         "beta": 0.03,
         "log_std_init": None,
         "ent_coef": 0.005,
-        "target_kl": 0.01,
+        "target_kl": 0.005,
     },
     # {
     #     "name": "Phase 3b — Division 2 - 4p",
