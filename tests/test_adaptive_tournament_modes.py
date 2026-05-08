@@ -58,13 +58,13 @@ def test_draw_margin_classifies_35_29_as_draw_and_36_28_as_win() -> None:
 
     draw_result = tournament._make_decisive_result(
         {"wins_a": 35, "wins_b": 29, "ties": 0},
-        draw_margin=6,
+        duel_draw_margin=6,
         players=2,
         labels=["A", "B"],
     )
     win_result = tournament._make_decisive_result(
         {"wins_a": 36, "wins_b": 28, "ties": 0},
-        draw_margin=6,
+        duel_draw_margin=6,
         players=2,
         labels=["A", "B"],
     )
@@ -80,7 +80,7 @@ def test_four_player_sole_winner_gets_four_points() -> None:
 
     result = tournament._make_decisive_result(
         {"winner_counts": {"A": 5, "B": 2, "C": 1, "D": 0}},
-        draw_margin=6,
+        duel_draw_margin=6,
         players=4,
         labels=["A", "B", "C", "D"],
     )
@@ -96,14 +96,14 @@ def test_four_player_shared_top_awards_one_point_each() -> None:
 
     result = tournament._make_decisive_result(
         {"winner_counts": {"A": 3, "B": 3, "C": 1, "D": 1}},
-        draw_margin=6,
+        duel_draw_margin=6,
         players=4,
         labels=["A", "B", "C", "D"],
     )
 
     assert result["winner_labels"] == ["A", "B"]
     assert result["points"] == {"A": 1.0, "B": 1.0, "C": 0.0, "D": 0.0}
-    assert result["scores"] == {"A": 0.5, "B": 0.5, "C": 0.0, "D": 0.0}
+    assert result["scores"] == {"A": 1.0, "B": 1.0, "C": 0.0, "D": 0.0}
 
 
 def test_glicko_rd_shrinks_after_stable_results() -> None:
@@ -140,6 +140,7 @@ def test_ranked_round_pairings_avoid_rematches_when_possible() -> None:
         "ratings": {"A": 1600.0, "B": 1580.0, "C": 1550.0, "D": 1525.0, "E": 1490.0},
         "scorecard": {label: {"score": 0.0, "matchups": 0} for label in labels},
         "rematch_pairs": {("A", "B"), ("C", "D")},
+        "glicko": {label: {"rd": 350.0} for label in labels},
     }
 
     pairings, bye = tournament._build_ranked_round_pairings(

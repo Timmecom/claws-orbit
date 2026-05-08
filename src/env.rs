@@ -314,6 +314,38 @@ fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -
     ex * ex + ey * ey
 }
 
+#[inline(always)]
+fn swept_pair_hit(
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    p0x: f64,
+    p0y: f64,
+    p1x: f64,
+    p1y: f64,
+    r: f64,
+) -> bool {
+    let d0x = ax - p0x;
+    let d0y = ay - p0y;
+    let dvx = (bx - ax) - (p1x - p0x);
+    let dvy = (by - ay) - (p1y - p0y);
+    let a = dvx * dvx + dvy * dvy;
+    let b_coeff = 2.0 * (d0x * dvx + d0y * dvy);
+    let c = d0x * d0x + d0y * d0y - r * r;
+    if a < 1e-12 {
+        return c <= 0.0;
+    }
+    let disc = b_coeff * b_coeff - 4.0 * a * c;
+    if disc < 0.0 {
+        return false;
+    }
+    let sq = disc.sqrt();
+    let t1 = (-b_coeff - sq) / (2.0 * a);
+    let t2 = (-b_coeff + sq) / (2.0 * a);
+    t2 >= 0.0 && t1 <= 1.0
+}
+
 struct PyRandomRng {
     mt: [u32; 624],
     index: usize,
@@ -640,6 +672,55 @@ impl OrbitEnv {
             }
         }
 
+        // 2. Pre-compute planet end-of-tick positions
+        let step_num = self.step_count + 1;
+        let angular_velocity = self.angular_velocity;
+
+        let mut planet_paths: Vec<(f64, f64, f64, f64, bool)> =
+            Vec::with_capacity(self.planets.len());
+        for planet in &self.planets {
+            if planet.is_comet {
+                planet_paths.push((planet.x, planet.y, planet.x, planet.y, false));
+                continue;
+            }
+            let dx = planet.init_x - CENTER;
+            let dy = planet.init_y - CENTER;
+            let r = (dx * dx + dy * dy).sqrt();
+            if r + planet.radius >= ROTATION_RADIUS_LIMIT {
+                planet_paths.push((planet.x, planet.y, planet.x, planet.y, true));
+            } else {
+                let init_angle = dy.atan2(dx);
+                let cur_angle = init_angle + angular_velocity * step_num as f64;
+                let nx = CENTER + r * cur_angle.cos();
+                let ny = CENTER + r * cur_angle.sin();
+                planet_paths.push((planet.x, planet.y, nx, ny, true));
+            }
+        }
+
+        let mut expired_comet_pids: Vec<usize> = Vec::new();
+        for gi in 0..self.comets.len() {
+            self.comets[gi].path_index += 1;
+            let idx = self.comets[gi].path_index;
+            let pids = self.comets[gi].planet_ids.clone();
+            for (i, pid) in pids.iter().enumerate() {
+                let path_len = self.comets[gi].paths[i].len() as i64;
+                let planet_idx = match self.planets.iter().position(|p| p.id == *pid) {
+                    Some(x) => x,
+                    None => continue,
+                };
+                let old_x = self.planets[planet_idx].x;
+                let old_y = self.planets[planet_idx].y;
+                if idx >= path_len {
+                    expired_comet_pids.push(*pid);
+                    planet_paths[planet_idx] = (old_x, old_y, old_x, old_y, true);
+                } else {
+                    let (npx, npy) = self.comets[gi].paths[i][idx as usize];
+                    let check = old_x >= 0.0;
+                    planet_paths[planet_idx] = (old_x, old_y, npx, npy, check);
+                }
+            }
+        }
+
         // 2. Fleet Movement + collision
         let max_speed = SHIP_SPEED;
         let log_1000 = 1000f64.ln();
@@ -679,9 +760,12 @@ impl OrbitEnv {
                 // overshoot the board or cross the sun still resolve combat
                 // against any planet they intersect along the way.
                 let mut hit_planet_id: Option<usize> = None;
-                for p in &self.planets {
-                    let d2 = point_segment_dist_sq(p.x, p.y, old_x, old_y, nx, ny);
-                    if d2 < p.radius * p.radius {
+                for (pi, p) in self.planets.iter().enumerate() {
+                    let (p0x, p0y, p1x, p1y, check) = planet_paths[pi];
+                    if !check {
+                        continue;
+                    }
+                    if swept_pair_hit(old_x, old_y, nx, ny, p0x, p0y, p1x, p1y, p.radius) {
                         hit_planet_id = Some(p.id);
                         break;
                     }
@@ -708,109 +792,17 @@ impl OrbitEnv {
             }
         }
 
-        // 3. Planet rotation + sweep
-        let step_num = self.step_count + 1; // mirrors Python's get(obs0,'step',1) — step begins at 1 on first step
-        let angular_velocity = self.angular_velocity;
-
-        // Snapshot fleet positions (post-movement, pre-removal) for sweep
-        let fleet_snapshot: Vec<(usize, f64, f64)> = self
-            .fleets
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (i, f.x, f.y))
-            .collect();
-
-        let n_planets = self.planets.len();
-        for i in 0..n_planets {
-            let planet = &mut self.planets[i];
-            if planet.is_comet {
-                continue;
-            }
-            let dx = planet.init_x - CENTER;
-            let dy = planet.init_y - CENTER;
-            let r = (dx * dx + dy * dy).sqrt();
-            if r + planet.radius >= ROTATION_RADIUS_LIMIT {
-                continue;
-            }
-            let init_angle = dy.atan2(dx);
-            let cur_angle = init_angle + angular_velocity * step_num as f64;
-            let old_x = planet.x;
-            let old_y = planet.y;
-            let nx = CENTER + r * cur_angle.cos();
-            let ny = CENTER + r * cur_angle.sin();
+        // Apply pre-computed planet positions
+        for (i, planet) in self.planets.iter_mut().enumerate() {
+            let (old_x, old_y, nx, ny, _) = planet_paths[i];
             planet.vx = nx - old_x;
             planet.vy = ny - old_y;
+            if planet.is_comet && old_x < 0.0 {
+                planet.vx = 0.0;
+                planet.vy = 0.0;
+            }
             planet.x = nx;
             planet.y = ny;
-            let radius = planet.radius;
-            let pid = planet.id;
-
-            // sweep
-            if old_x == nx && old_y == ny {
-                continue;
-            }
-            for (fleet_idx, fx, fy) in &fleet_snapshot {
-                if removed[*fleet_idx] {
-                    continue;
-                }
-                let d2 = point_segment_dist_sq(*fx, *fy, old_x, old_y, nx, ny);
-                if d2 < radius * radius {
-                    if let Some(list) = combat_lists.get_mut(&pid) {
-                        list.push(self.fleets[*fleet_idx].clone());
-                    }
-                    removed[*fleet_idx] = true;
-                }
-            }
-        }
-
-        // 3b. Comet movement
-        let mut expired_comet_pids: Vec<usize> = Vec::new();
-        // Iterate by index to avoid borrow issues
-        for gi in 0..self.comets.len() {
-            self.comets[gi].path_index += 1;
-            let idx = self.comets[gi].path_index;
-            let pids = self.comets[gi].planet_ids.clone();
-            for (i, pid) in pids.iter().enumerate() {
-                let path_len = self.comets[gi].paths[i].len() as i64;
-                if idx >= path_len {
-                    expired_comet_pids.push(*pid);
-                    continue;
-                }
-                let (npx, npy) = self.comets[gi].paths[i][idx as usize];
-                // find planet
-                let planet_idx = match self.planets.iter().position(|p| p.id == *pid) {
-                    Some(x) => x,
-                    None => continue,
-                };
-                let old_x = self.planets[planet_idx].x;
-                let old_y = self.planets[planet_idx].y;
-                if old_x < 0.0 {
-                    self.planets[planet_idx].vx = 0.0;
-                    self.planets[planet_idx].vy = 0.0;
-                } else {
-                    self.planets[planet_idx].vx = npx - old_x;
-                    self.planets[planet_idx].vy = npy - old_y;
-                }
-                self.planets[planet_idx].x = npx;
-                self.planets[planet_idx].y = npy;
-                let radius = self.planets[planet_idx].radius;
-                if old_x < 0.0 {
-                    continue; // first placement from off-board
-                }
-                // sweep
-                for (fleet_idx, fx, fy) in &fleet_snapshot {
-                    if removed[*fleet_idx] {
-                        continue;
-                    }
-                    let d2 = point_segment_dist_sq(*fx, *fy, old_x, old_y, npx, npy);
-                    if d2 < radius * radius {
-                        if let Some(list) = combat_lists.get_mut(pid) {
-                            list.push(self.fleets[*fleet_idx].clone());
-                        }
-                        removed[*fleet_idx] = true;
-                    }
-                }
-            }
         }
 
         // Remove expired comets
@@ -1213,8 +1205,8 @@ impl OrbitEnv {
         // then per-fleet trajectory checks reuse them.
         // planet_pos layout: row-major (t × n_planets), t in 0..INBOUND_HORIZON.
         let h = INBOUND_HORIZON as usize;
-        let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity(h * n_planets);
-        for t in 0..INBOUND_HORIZON {
+        let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity((h + 1) * n_planets);
+        for t in 0..=INBOUND_HORIZON {
             for p in &self.planets {
                 planet_pos.push(self.predict_target_pos(p, t as f64));
             }
@@ -1222,13 +1214,13 @@ impl OrbitEnv {
 
         let log_1000 = 1000_f64.ln();
         let sun_r2 = SUN_RADIUS * SUN_RADIUS;
-        // Cache planet radii squared (read in the inner loop).
-        let mut radius_sq: [f64; MAX_PLANETS] = [0.0; MAX_PLANETS];
+        // Cache planet radii (read in the inner loop).
+        let mut radii: [f64; MAX_PLANETS] = [0.0; MAX_PLANETS];
         for (pi, p) in self.planets.iter().enumerate() {
             if pi >= MAX_PLANETS {
                 break;
             }
-            radius_sq[pi] = p.radius * p.radius;
+            radii[pi] = p.radius;
         }
 
         // n_planets <= MAX_PLANETS = 40, so a u64 bitmask fits.
@@ -1267,15 +1259,16 @@ impl OrbitEnv {
                 if point_segment_dist_sq(CENTER, CENTER, fx, fy, nx, ny) < sun_r2 {
                     break;
                 }
-                let base = (t - 1) as usize * n_planets;
+                let base0 = (t - 1) as usize * n_planets;
+                let base1 = t as usize * n_planets;
                 let mut remaining = !seen & all_planets_mask;
                 while remaining != 0 {
                     let pi = remaining.trailing_zeros() as usize;
                     let bit = 1u64 << pi;
                     remaining &= !bit;
-                    let (tx, ty) = planet_pos[base + pi];
-                    let r2 = radius_sq[pi];
-                    if point_segment_dist_sq(tx, ty, fx, fy, nx, ny) < r2 {
+                    let (p0x, p0y) = planet_pos[base0 + pi];
+                    let (p1x, p1y) = planet_pos[base1 + pi];
+                    if swept_pair_hit(fx, fy, nx, ny, p0x, p0y, p1x, p1y, radii[pi]) {
                         seen |= bit;
                         if caches.inbound[pi][owner_idx] < INBOUND_CLIP {
                             caches.inbound[pi][owner_idx] += 1;
@@ -2050,7 +2043,7 @@ impl OrbitEnv {
             // forever), fall back to the naive direct-aim angle.
             const MAX_INTERCEPT_T: i32 = 250;
             let f_at = |t: f64| -> f64 {
-                let (px, py) = self.predict_target_pos(tgt, (t - 1.0).max(0.0));
+                let (px, py) = self.predict_target_pos(tgt, t.max(0.0));
                 let ddx = px - src.x;
                 let ddy = py - src.y;
                 (ddx * ddx + ddy * ddy).sqrt() - (r_offset + t * speed)
@@ -2129,7 +2122,7 @@ impl OrbitEnv {
             let (px, py) = if bracket_hi < 0.0 {
                 (tgt.x, tgt.y)
             } else {
-                self.predict_target_pos(tgt, (intercept_t - 1.0).max(0.0))
+                self.predict_target_pos(tgt, intercept_t.max(0.0))
             };
             let angle = (py - src.y).atan2(px - src.x);
             let dirx = angle.cos();

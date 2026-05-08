@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clawser</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <script src="https://cdn.plot.ly/plotly-3.1.0.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -39,58 +43,127 @@
       </nav>
 
       <section id="tab-board" class="tab active">
-        <div id="board-info" class="grid"></div>
-        <button id="similar-btn">Find similar boards</button>
-        <div id="similar-results"></div>
+        <div class="board-info-layout">
+          <canvas id="board-info-canvas" width="420" height="420"></canvas>
+          <div id="board-info-identity" class="grid"></div>
+        </div>
+        <section class="info-section">
+          <h3>Layout</h3>
+          <div id="board-info-layout-metrics" class="grid"></div>
+        </section>
+        <section class="info-section">
+          <h3>Quadrants</h3>
+          <div id="board-info-quadrants" class="grid"></div>
+        </section>
+        <section class="info-section">
+          <h3>Starting Positions</h3>
+          <div id="board-info-starting"></div>
+        </section>
+        <section id="board-info-similar" class="info-section"></section>
       </section>
 
       <section id="tab-trends" class="tab">
-        <div id="trend-chart"></div>
+        <div class="controls" id="trend-controls"></div>
+        <div class="trend-grid">
+          <div id="trend-ships" class="chart-panel"></div>
+          <div id="trend-production" class="chart-panel"></div>
+          <div id="trend-planets" class="chart-panel"></div>
+          <div id="trend-fleets" class="chart-panel"></div>
+        </div>
       </section>
 
       <section id="tab-replay" class="tab">
-        <div class="controls">
-          <button id="play-btn">Play</button>
-          <label>Step <input id="step-slider" type="range" min="0" max="0" value="0"></label>
-          <span id="step-label">0</span>
-          <label><input id="action-toggle" type="checkbox" checked> actions</label>
+        <div id="scoreboard" class="scoreboard"></div>
+        <div class="replay-layout">
+          <div class="board-stage">
+            <canvas id="board-canvas" width="800" height="800"></canvas>
+            <div class="board-controls">
+              <button id="restart-btn" title="Restart (R)">Restart</button>
+              <button id="step-back-btn" title="Back (Left)">Back</button>
+              <button id="play-btn" title="Play/Pause (Space)">Play</button>
+              <button id="step-fwd-btn" title="Forward (Right)">Forward</button>
+              <button id="end-btn" title="End">End</button>
+              <div class="speeds" id="speed-buttons"></div>
+              <input id="step-slider" type="range" min="0" max="0" value="0">
+              <span id="step-label" class="mono">0 / 0</span>
+              <label><input id="action-toggle" type="checkbox" checked> actions</label>
+              <label><input id="centroid-toggle" type="checkbox"> centroid</label>
+              <label><input id="orbits-toggle" type="checkbox" checked> orbits</label>
+            </div>
+          </div>
+          <aside class="battle-log">
+            <h3>Key moments</h3>
+            <ul id="events-list"></ul>
+          </aside>
         </div>
-        <svg id="board-svg" viewBox="0 0 100 100"></svg>
-        <h3>Key moments</h3>
-        <ul id="events-list"></ul>
       </section>
 
       <section id="tab-derived" class="tab">
-        <div id="metric-admin"></div>
-        <pre id="derived-output"></pre>
+        <div id="metric-admin" class="metric-admin"></div>
+        <div id="derived-output" class="derived-grid"></div>
       </section>
 
       <section id="tab-model" class="tab">
-        <div class="controls">
+        <div class="model-toolbar controls">
           <select id="checkpoint-select"></select>
           <input id="model-step" type="number" min="0" value="0">
           <button id="model-run">Run</button>
+          <span id="model-divergence" class="mono"></span>
         </div>
-        <pre id="model-output"></pre>
+        <nav class="subtabs">
+          <button data-sub="obs" class="active">Observation</button>
+          <button data-sub="action">Action distribution</button>
+          <button data-sub="board">Board overlay</button>
+          <button data-sub="feature">Feature inspector</button>
+        </nav>
+        <div id="model-sub-obs" class="subtab active">
+          <div class="heatmap-grid">
+            <canvas id="obs-my" width="528" height="176"></canvas>
+            <canvas id="obs-enemy" width="528" height="176"></canvas>
+          </div>
+          <div id="obs-globals" class="global-bars"></div>
+          <ul id="muted-features"></ul>
+        </div>
+        <div id="model-sub-action" class="subtab"><div id="action-bars"></div></div>
+        <div id="model-sub-board" class="subtab">
+          <canvas id="model-board-canvas" width="520" height="520"></canvas>
+          <div class="controls">
+            <label><input id="show-predicted" type="checkbox" checked> predicted</label>
+            <label><input id="show-actual" type="checkbox" checked> actual</label>
+            <label><input id="show-centroid" type="checkbox" checked> centroid</label>
+          </div>
+        </div>
+        <div id="model-sub-feature" class="subtab">
+          <select id="feature-select"></select>
+          <canvas id="feature-distribution" width="720" height="220"></canvas>
+          <p id="feature-saturation"></p>
+          <button id="feature-mute">Mute</button>
+        </div>
       </section>
 
       <section id="tab-summary" class="tab">
-        <div id="summary-sections"></div>
+        <div id="summary-sections" class="section-list"></div>
         <div class="controls">
           <button id="summary-build">Build</button>
           <button id="summary-download">Download MD</button>
+          <button id="summary-download-json">Download JSON</button>
         </div>
-        <textarea id="summary-output"></textarea>
+        <div class="summary-split">
+          <textarea id="summary-output"></textarea>
+          <div id="summary-rendered" class="rendered-markdown"></div>
+        </div>
       </section>
     </section>
   </main>
 
+  <script src="/js/palette.js"></script>
+  <script src="/js/heatmap.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/board.js"></script>
+  <script src="/js/boardInfo.js"></script>
   <script src="/js/trends.js"></script>
   <script src="/js/derived.js"></script>
   <script src="/js/model.js"></script>
   <script src="/js/summary.js"></script>
 </body>
 </html>
-

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python .\\\\test_agents_v2\\\\run_match.py .\\\\rule-agents\\\\bleed_004.py .\\\\rule-agents\\\\lb-001.py --policy-mode deterministic --players 2 --seed 100 --n 5)"
+    ]
+  }
+}

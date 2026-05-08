@@ -1,4 +1,10 @@
+---
+episode_id: {{ replay.episode_id }}
+seed: {{ replay.seed }}
+team_names: {{ replay.team_names }}
+generated_by: clawser
+---
+
 # Orbit Wars Replay {{ replay.episode_id }}
 
-Replay id: {{ replay.id }}. Seed: {{ replay.seed }}. Teams: {{ replay.team_names | join(" vs ") }}. The replay contains {{ replay.num_steps }} recorded steps. Final rewards are {{ replay.rewards }} and final statuses are {{ replay.statuses }}.
-
+This report covers {{ replay.team_names | join(" vs ") }} across {{ replay.num_steps }} recorded steps. The final rewards are {{ replay.rewards }} and the final statuses are {{ replay.statuses }}, so the sections below focus on both the visible outcome and the board conditions that shaped it.

@@ -214,6 +214,49 @@ def test_fleet_hits_sun_removed():
     assert env.debug_get_fleets(0) == []
 
 
+def test_swept_pair_tunneling_parity():
+    env = _seeded_rust_env(11)
+    ships = math.exp(math.log(1000.0) * (1.0 / 5.0) ** (2.0 / 3.0))
+    planets_py = [[0, -1, 50.0, 52.0, 1.0, 10.0, 0.0]]
+    initial_planets_py = [p[:] for p in planets_py]
+    fleets_py = [[0, 0, 49.0, 50.0, 0.0, 1, ships]]
+    angular_velocity = math.pi
+
+    env.debug_set_state(
+        0,
+        [(0, -1, 50.0, 52.0, 1.0, 10.0, 0.0, 50.0, 52.0, False)],
+        [(0, 0, 49.0, 50.0, 0.0, 1, ships)],
+        [],
+        angular_velocity=angular_velocity,
+        step_count=0,
+        next_fleet_id=1,
+        next_planet_id=1,
+    )
+
+    py_state = build_py_state(
+        planets=planets_py,
+        fleets=fleets_py,
+        angular_velocity=angular_velocity,
+        step=1,
+        num_agents=2,
+        actions=[[], []],
+        initial_planets=initial_planets_py,
+        next_fleet_id=1,
+    )
+    py_after = run_python_step(
+        py_state,
+        make_config(ship_speed=6.0),
+    )
+    env.debug_step_one(0, [[], []])
+
+    assert_fleet_lists_equal(env.debug_get_fleets(0), py_after[0].observation.fleets)
+    assert_planet_lists_equal(env.debug_get_planets(0), py_after[0].observation.planets)
+    assert env.debug_get_fleets(0) == []
+    planet = env.debug_get_planets(0)[0]
+    assert planet[1] == 0
+    assert planet[5] == pytest.approx(ships - 10.0)
+
+
 def test_planet_rotation_formula():
     """A rotating planet steps by angular_velocity * step per step."""
     # Craft a deterministic state: one orbiting planet far from anything.

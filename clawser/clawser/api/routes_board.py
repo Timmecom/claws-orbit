@@ -5,11 +5,21 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 from clawser.clawser.board.info import board_info
-from clawser.clawser.board.similar_seeds import search_similar
+from clawser.clawser.board.similar_seeds import build_index_with_timing, index_status, search_similar
 from clawser.clawser.replay.loader import load_replay_file
 from clawser.clawser.replay.store import STORE
 
 router = APIRouter(prefix="/api/board", tags=["board"])
+
+
+@router.get("/index/status")
+def board_index_status():
+    return index_status()
+
+
+@router.post("/index/build")
+def board_index_build():
+    return build_index_with_timing()
 
 
 @router.get("/{replay_id}")
@@ -36,4 +46,3 @@ def load_similar(payload: dict):
         return {"replay": replay.summary()}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-

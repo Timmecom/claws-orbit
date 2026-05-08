@@ -188,7 +188,7 @@ def test_cleanup_generation_resources_closes_and_clears_cuda_cache(monkeypatch: 
         generation=3,
     )
 
-    assert events == ["env.close", "gc.collect", "torch.cuda.empty_cache", "log_cuda_memory"]
+    assert events == ["env.close", "opponent.close", "gc.collect", "torch.cuda.empty_cache", "log_cuda_memory"]
 
 
 def test_vecenv_fixed_and_random_seat_modes_use_expected_learner_indices() -> None:

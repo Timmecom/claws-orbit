@@ -35,6 +35,42 @@
         "wins_b": 1
       },
       "updated_at": "2026-05-01T01:46:02.050981+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"builtin\",\"spec\":\"random\"},\"right\":{\"kind\":\"builtin\",\"spec\":\"starter\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"stochastic\",\"seed\":0}}": {
+      "created_at": "2026-05-07T04:53:14.809173+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "random"
+      },
+      "left_label": "random",
+      "left_spec": "random",
+      "right_fingerprint": {
+        "kind": "builtin",
+        "spec": "starter"
+      },
+      "right_label": "starter",
+      "right_spec": "starter",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "stochastic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 4.0,
+        "avg_planets_b": 25.0,
+        "avg_ships_a": 206.0,
+        "avg_ships_b": 5739.0,
+        "avg_steps": 498.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-07T04:53:14.809173+00:00"
     }
   },
   "schema_version": 1

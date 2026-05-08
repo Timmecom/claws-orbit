@@ -38,7 +38,7 @@ FOUR_PLAYER_SEAT_CYCLES = (
     (2, 3, 0, 1),  # CDAB
     (3, 0, 1, 2),  # DABC
     (0, 1, 3, 2),  # ABDC
-    (0, 3, 1, 2),  # ADBC
+    (0, 3, 2, 1),  # ADCB
 )
 LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")

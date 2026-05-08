@@ -18,5 +18,6 @@ SECTIONS = {
     "key_moments": SectionSpec("key_moments", "Key Moments", "key_moments.j2"),
     "derived": SectionSpec("derived", "Derived Metrics", "derived.j2"),
     "model_view": SectionSpec("model_view", "Model View", "model_view.j2"),
+    "similar_boards": SectionSpec("similar_boards", "Similar Boards", "similar_boards.j2"),
+    "closing": SectionSpec("closing", "Closing", "closing.j2"),
 }
-

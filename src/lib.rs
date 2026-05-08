@@ -7,8 +7,8 @@ use env::{
     SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3,
-    PyReadonlyArray4,
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2,
+    PyReadonlyArray3, PyReadonlyArray4,
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
@@ -1469,7 +1469,10 @@ impl VectorizedOrbitWars {
                         |(
                             (
                                 (
-                                    (((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
+                                    (
+                                        ((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot),
+                                        done_slot,
+                                    ),
                                     term_slot,
                                 ),
                                 succ_slot,
@@ -1522,11 +1525,8 @@ impl VectorizedOrbitWars {
                             let mut captures: u32 = 0;
                             let mut losses: u32 = 0;
                             for (id, prev_owner) in pre_owners.drain(..) {
-                                let post_owner = env
-                                    .planets
-                                    .iter()
-                                    .find(|p| p.id == id)
-                                    .map(|p| p.owner);
+                                let post_owner =
+                                    env.planets.iter().find(|p| p.id == id).map(|p| p.owner);
                                 match post_owner {
                                     Some(po) if po != prev_owner => {
                                         if po == learner_id_i {
@@ -1634,10 +1634,7 @@ impl VectorizedOrbitWars {
             let done_arr = done_out.into_pyarray(py);
             let term_arr = terminated_out.into_pyarray(py);
             let succ_arr = is_success_out.into_pyarray(py);
-            let metrics_arr = metrics_out
-                .into_pyarray(py)
-                .reshape([num_envs, 5])
-                .unwrap();
+            let metrics_arr = metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap();
             let dict = pyo3::types::PyDict::new(py);
             dict.set_item("obs", obs_arr)?;
             dict.set_item("opp_obs", opp_arr)?;
@@ -1711,11 +1708,8 @@ impl VectorizedOrbitWars {
                             let mut captures: u32 = 0;
                             let mut losses: u32 = 0;
                             for (id, prev_owner) in pre_owners.drain(..) {
-                                let post_owner = env
-                                    .planets
-                                    .iter()
-                                    .find(|p| p.id == id)
-                                    .map(|p| p.owner);
+                                let post_owner =
+                                    env.planets.iter().find(|p| p.id == id).map(|p| p.owner);
                                 match post_owner {
                                     Some(po) if po != prev_owner => {
                                         if po == learner_id_i {
@@ -1793,10 +1787,7 @@ impl VectorizedOrbitWars {
             let done_arr = done_out.into_pyarray(py);
             let term_arr = terminated_out.into_pyarray(py);
             let succ_arr = is_success_out.into_pyarray(py);
-            let metrics_arr = metrics_out
-                .into_pyarray(py)
-                .reshape([num_envs, 5])
-                .unwrap();
+            let metrics_arr = metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap();
             let dict = pyo3::types::PyDict::new(py);
             dict.set_item("obs", obs_arr)?;
             dict.set_item("reward", rew_arr)?;

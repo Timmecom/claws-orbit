@@ -30,8 +30,7 @@ for _candidate in (_HERE, os.path.dirname(_HERE), os.path.dirname(os.path.dirnam
 # ---------------------------------------------------------------------------
 
 from lib.observation import parse_observation
-from lib.geometry import crosses_sun
-from lib.physics import lead_target, minimum_ships_for_capture
+from lib.physics import minimum_ships_for_capture, plan_send
 from lib.targeting import target_value
 
 MIN_LAUNCH = 5           # don't bother with tiny fleets
@@ -60,6 +59,7 @@ def agent(obs):
                 total_turns=view.total_turns,
                 angular_velocity=view.angular_velocity,
                 comet_ids=view.comet_ids,
+                view=view,
             )
             if score > best_score:
                 best_score = score
@@ -68,18 +68,10 @@ def agent(obs):
         if best is None or best_score == float("-inf"):
             continue
 
-        # Lead orbiting targets (no-op for static ones)
-        angle, t_flight = lead_target(
-            source, best, max(MIN_LAUNCH, best.ships + 1), view.angular_velocity
-        )
-
-        # Double-check sun-crossing with the leading angle applied
-        # (the predicted position might now be blocked)
-        import math
-        predicted_x = source.x + math.cos(angle) * 50
-        predicted_y = source.y + math.sin(angle) * 50
-        if crosses_sun(source.x, source.y, predicted_x, predicted_y, buffer=1.0):
+        plan = plan_send(source, best, max(MIN_LAUNCH, best.ships + 1), view, planets=view.planets)
+        if not plan.ok:
             continue
+        angle, t_flight = plan.angle, plan.eta_turns
 
         needed = minimum_ships_for_capture(best, t_flight)
         available = max(0, source.ships - HOME_RESERVE)

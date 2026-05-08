@@ -1,0 +1,7 @@
+## Similar Boards
+
+{% if similar_results %}
+The closest indexed boards are {% for item in similar_results %}{{ item.episode_id }} with score {{ "%.3f"|format(item.score) }} ({{ item.reasons | join(", ") }}){% if not loop.last %}; {% endif %}{% endfor %}. These matches are useful because they compare the board fingerprint rather than the final outcome, so they call out structural echoes in planet count, production shape, starting placement, rotation, and comet load.
+{% else %}
+No similar-board index results were available when this summary was built. Build the board index from the Board Info tab to add comparison callouts here.
+{% endif %}

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from test_agents_v2 import arena_core
+from test_agents_v2 import run_match_with_info
 from test_agents_v2 import tournament
 
 
@@ -137,6 +138,110 @@ def test_run_match_seat_rotation_keeps_a_b_roles() -> None:
     )
     assert results[0]["role_map"] == ["A", "B"]
     assert results[1]["role_map"] == ["B", "A"]
+
+
+def test_run_series_include_frames_is_opt_in() -> None:
+    without_frames = arena_core.run_series(
+        agent_specs=["starter", "noop"],
+        games=1,
+        players=2,
+        policy_mode="deterministic",
+        seed_base=5,
+    )
+    with_frames = arena_core.run_series(
+        agent_specs=["starter", "noop"],
+        games=1,
+        players=2,
+        policy_mode="deterministic",
+        seed_base=5,
+        include_frames=True,
+    )
+    assert "frames" not in without_frames[0]
+    assert "frames" in with_frames[0]
+    assert with_frames[0]["frames"][0]["step"] == 0
+
+
+def test_match_info_telemetry_counts_planet_captures_and_losses() -> None:
+    frames = [
+        {
+            "step": 0,
+            "seatRoles": ["A", "B"],
+            "planets": [
+                {"id": 1, "owner": -1, "ships": 5.0, "production": 1.0},
+                {"id": 2, "owner": 0, "ships": 10.0, "production": 2.0},
+            ],
+            "fleets": [],
+        },
+        {
+            "step": 1,
+            "seatRoles": ["A", "B"],
+            "planets": [
+                {"id": 1, "owner": 0, "ships": 3.0, "production": 1.0},
+                {"id": 2, "owner": 1, "ships": 4.0, "production": 2.0},
+            ],
+            "fleets": [{"id": 7, "owner": 0, "ships": 6.0, "from_planet_id": 1}],
+        },
+    ]
+    telemetry = run_match_with_info.telemetry_for_frames(frames, ["A", "B"])
+    assert telemetry["role_metrics"]["A"]["captures"] == 1
+    assert telemetry["role_metrics"]["A"]["neutral_captures"] == 1
+    assert telemetry["role_metrics"]["A"]["losses"] == 1
+    assert telemetry["role_metrics"]["B"]["captures"] == 1
+    assert telemetry["role_metrics"]["B"]["enemy_captures"] == 1
+    assert telemetry["role_metrics"]["A"]["launched_fleets"] == 1
+    assert telemetry["role_metrics"]["A"]["launched_ships"] == 6.0
+
+
+def test_run_match_with_info_verbosity_zero_cli_matches_compact_shape() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "test_agents_v2/run_match_with_info.py",
+            "starter",
+            "noop",
+            "--players",
+            "2",
+            "--policy-mode",
+            "deterministic",
+            "--n",
+            "1",
+            "--verbosity",
+            "0",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert "Resolved evaluation config:" in result.stdout
+    assert "game 001/1" in result.stdout
+    assert "steps=" in result.stdout
+    assert "ships[" not in result.stdout
+
+
+def test_run_match_with_info_verbosity_two_includes_checkpoints() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "test_agents_v2/run_match_with_info.py",
+            "starter",
+            "noop",
+            "--players",
+            "2",
+            "--policy-mode",
+            "deterministic",
+            "--n",
+            "1",
+            "--verbosity",
+            "2",
+            "--checkpoints",
+            "25,50",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert "checkpoints:" in result.stdout
+    assert "step  25" in result.stdout
 
 
 def test_watch_replay_files_are_written(tmp_path: Path) -> None:

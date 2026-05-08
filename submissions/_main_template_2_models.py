@@ -227,6 +227,24 @@ def _point_segment_dist_sq(px, py, ax, ay, bx, by):
     return ddx * ddx + ddy * ddy
 
 
+def _swept_pair_hit_vec(ax, ay, bx, by, p0x, p0y, p1x, p1y, radius):
+    d0x = ax - p0x
+    d0y = ay - p0y
+    dvx = (bx - ax) - (p1x - p0x)
+    dvy = (by - ay) - (p1y - p0y)
+    a = dvx * dvx + dvy * dvy
+    b = 2.0 * (d0x * dvx + d0y * dvy)
+    c = d0x * d0x + d0y * d0y - radius * radius
+    degenerate = a < 1e-12
+    disc = b * b - 4.0 * a * c
+    safe_disc = np.maximum(disc, 0.0)
+    sq = np.sqrt(safe_disc)
+    denom = 2.0 * np.where(degenerate, 1.0, a)
+    t1 = (-b - sq) / denom
+    t2 = (-b + sq) / denom
+    return np.where(degenerate, c <= 0.0, (disc >= 0.0) & (t2 >= 0.0) & (t1 <= 1.0))
+
+
 def _infer_num_agents(obs):
     """Infer player count from live state and cache it for the episode."""
     global _episode_num_agents
@@ -372,15 +390,15 @@ def _planet_velocity_fields(
 def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
                               comet_path_for_planet, comet_idx_for_planet,
                               angular_velocity, horizon):
-    """For each timestep t in 1..=horizon, compute every planet's predicted
-    (x, y) position. Returns (horizon, P, 2) float64.
+    """For each timestep t in 0..=horizon, compute every planet's predicted
+    (x, y) position. Returns (horizon + 1, P, 2) float64.
 
     Static planets (non-comet, init+radius >= ROTATION_RADIUS_LIMIT) stay put.
     Rotating planets advance by `angular_velocity * t` radians from their
     current orbit angle. Comets index into their precomputed path table.
     """
     P = p_x.shape[0]
-    out = np.empty((horizon, P, 2), dtype=np.float64)
+    out = np.empty((horizon + 1, P, 2), dtype=np.float64)
 
     cx_now = p_x - CENTER
     cy_now = p_y - CENTER
@@ -392,8 +410,8 @@ def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
     rotates = (~is_comet) & (init_r + p_radius < ROTATION_RADIUS_LIMIT) & (r_now > 1e-6)
     cur_angle = np.arctan2(cy_now, cx_now)
 
-    for t in range(1, horizon + 1):
-        future_t = t - 1
+    for t in range(0, horizon + 1):
+        future_t = t
         future_angle = cur_angle + angular_velocity * future_t
         rx = CENTER + r_now * np.cos(future_angle)
         ry = CENTER + r_now * np.sin(future_angle)
@@ -410,8 +428,8 @@ def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
                 continue
             f_clamped = max(0, min(len(path) - 1, base + future_t))
             x_out[pi], y_out[pi] = path[f_clamped]
-        out[t - 1, :, 0] = x_out
-        out[t - 1, :, 1] = y_out
+        out[t, :, 0] = x_out
+        out[t, :, 1] = y_out
     return out
 
 
@@ -613,8 +631,6 @@ def _build_obs(obs, player_id, num_agents):
             comet_path_for_planet, comet_idx_for_planet,
             ang_vel, INBOUND_HORIZON,
         )
-        radius_sq = (p_radius * p_radius).astype(np.float64)
-
         # Per-fleet speed (matches Rust formula).
         f_ships_safe = np.maximum(f_ships, 1.0)
         speed = 1.0 + (SHIP_SPEED - 1.0) * np.power(
@@ -644,21 +660,17 @@ def _build_obs(obs, player_id, num_agents):
                 # Sun-collision terminates the sweep.
                 if _point_segment_dist_sq(CENTER, CENTER, fx, fy, nx, ny) < SUN_R2:
                     break
-                pp = planet_pos[t - 1]
-                tx = pp[:, 0]
-                ty = pp[:, 1]
-                seg_dx = nx - fx
-                seg_dy = ny - fy
-                L2 = seg_dx * seg_dx + seg_dy * seg_dy
-                if L2 > 0.0:
-                    tt = ((tx - fx) * seg_dx + (ty - fy) * seg_dy) / L2
-                    tt = np.clip(tt, 0.0, 1.0)
-                    qx = fx + tt * seg_dx
-                    qy = fy + tt * seg_dy
-                    d2 = (tx - qx) ** 2 + (ty - qy) ** 2
-                else:
-                    d2 = (tx - fx) ** 2 + (ty - fy) ** 2
-                hits = (d2 < radius_sq) & (~seen)
+                p0 = planet_pos[t - 1]
+                p1 = planet_pos[t]
+                hits = (
+                    _swept_pair_hit_vec(
+                        fx, fy, nx, ny,
+                        p0[:, 0], p0[:, 1],
+                        p1[:, 0], p1[:, 1],
+                        p_radius,
+                    )
+                    & (~seen)
+                )
                 if hits.any():
                     seen |= hits
                     inbound[hits, o_i] += 1
@@ -938,7 +950,7 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
 
         def f_at(t):
             px, py = _predict_target_pos_for_decode(
-                tgt, max(float(t) - 1.0, 0.0), ang_vel, comet_lookup
+                tgt, max(float(t), 0.0), ang_vel, comet_lookup
             )
             return math.hypot(px - sx, py - sy) - (r_offset + float(t) * fleet_speed)
 
@@ -986,7 +998,7 @@ def _decode_actions(action_matrix, kaggle_obs, player_id, mine, enemy):
                     hi = mid
             intercept_t = 0.5 * (lo + hi)
             px, py = _predict_target_pos_for_decode(
-                tgt, max(intercept_t - 1.0, 0.0), ang_vel, comet_lookup
+                tgt, max(intercept_t, 0.0), ang_vel, comet_lookup
             )
             flight_steps = max(1.0, intercept_t)
 
