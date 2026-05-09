@@ -1,0 +1,14 @@
+{
+  "run_name": "smoke10a__18_resume",
+  "generation": 3,
+  "phase_index": 3,
+  "phase_name": "Grinding",
+  "opponent_tag": "self_pool[k=8]",
+  "opponent_mode": "self_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": 4,
+  "total_timesteps": 1599488,
+  "checkpoint_kind": "periodic",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_self_play_aut.py"
+}
