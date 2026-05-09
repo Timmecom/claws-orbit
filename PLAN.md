@@ -1,414 +1,722 @@
-# Plan: Swept-Pair Continuous Collision Detection Update
+# V3 Parallel Stream — Implementation Plan
 
 ## Context
 
-Tournament directors updated the Orbit Wars game physics to fix **fleet-planet tunneling**. The old two-phase collision system checked:
-1. Fleet trajectory (segment) vs static planet position → missed when planet also moved
-2. Planet trajectory (segment) vs static fleet position → missed when fleet also moved
+The current v2 Orbit Wars engine delivers strong tactical play but hits ceilings in opening speed, collapse prevention, and 4p strategic awareness. V3 redesigns both observation and action spaces to break these limits. Critically, v2 must remain untouched — old checkpoints stay valid, and v3 models will train against v2 opponents to bootstrap from existing strength.
 
-The new system pre-computes all planet end-of-tick positions, then uses a **swept-pair quadratic solver** (`swept_pair_hit`) to test whether a moving fleet and a moving planet come within collision radius at any point `t ∈ [0,1]` during the tick. This eliminates the tunneling bug where shots that previously landed now miss on live replays.
+Additionally, the Python rule-based agents (bleed_xx series) will be ported to Rust for performance, operating with exact ship amounts (not NN buckets), and organized so they can serve as fast training opponents for both v2 and v3.
 
 ---
 
-## Summary of Changes
+## Phase 1: V3 Rust Constants & Types (`src/env_v3.rs` — new file)
 
-| File | Action |
-|------|--------|
-| `python_version/orbit_wars.py` | Add `swept_pair_hit()`, restructure interpreter collision logic |
-| `src/env.rs` | Add `swept_pair_hit()`, restructure step collision logic |
-| `rule-agents/lib/physics.py` | Replace two-phase simulation with single swept-pair check |
-| `python_version/test_orbit_wars.py` | Add tunneling regression test |
-| `tests/` (parity tests) | Add Rust↔Python swept-pair parity test |
+Create `src/env_v3.rs` with all v3-specific constants, the v3 observation writer, and the v3 action compiler. The existing `src/env.rs` is **read-only** — all v2 code stays intact.
 
-**No changes needed:**
-- `submissions/package.py` — doesn't bundle game engine
-- `test_agents_v1/arena_core.py` — uses Rust directly (fixed by env.rs change)
-- `test_agents_v2/arena_core.py` — uses `orbit_wars.py` directly (fixed by that change)
-
----
-
-## Step 1: Python Interpreter (`python_version/orbit_wars.py`)
-
-Reference implementation — change first since parity tests compare Rust against this.
-
-### 1A: Add `swept_pair_hit()` function
-
-Insert after `point_to_segment_distance()` (line 44):
-
-```python
-def swept_pair_hit(A, B, P0, P1, r):
-    """True iff fleet moving A->B and planet moving P0->P1 come within r."""
-    d0x, d0y = A[0] - P0[0], A[1] - P0[1]
-    dvx = (B[0] - A[0]) - (P1[0] - P0[0])
-    dvy = (B[1] - A[1]) - (P1[1] - P0[1])
-    a = dvx * dvx + dvy * dvy
-    b = 2.0 * (d0x * dvx + d0y * dvy)
-    c = d0x * d0x + d0y * d0y - r * r
-    if a < 1e-12:
-        return c <= 0.0
-    disc = b * b - 4.0 * a * c
-    if disc < 0.0:
-        return False
-    sq = math.sqrt(disc)
-    t1 = (-b - sq) / (2.0 * a)
-    t2 = (-b + sq) / (2.0 * a)
-    return t2 >= 0.0 and t1 <= 1.0
-```
-
-### 1B: Add planet pre-compute section (new section "2")
-
-Insert at line 495 (after production, before fleet movement). This replaces nothing — it's a new section that runs before fleet movement:
-
-```python
-# 2. Compute each planet's end-of-tick position
-angular_velocity = obs0.angular_velocity
-step = get(obs0, "step", 1)
-comet_pid_set = set(obs0.comet_planet_ids)
-initial_by_id = {p[0]: p for p in obs0.initial_planets}
-expired_comet_pids = []
-
-# planet_paths: pid -> (old_pos, new_pos, check_collision)
-planet_paths = {}
-
-for planet in obs0.planets:
-    if planet[0] in comet_pid_set:
-        continue
-    old_pos = (planet[2], planet[3])
-    new_pos = old_pos
-    initial_p = initial_by_id.get(planet[0])
-    if initial_p is not None:
-        dx = initial_p[2] - CENTER
-        dy = initial_p[3] - CENTER
-        r = math.sqrt(dx ** 2 + dy ** 2)
-        if r + planet[4] < ROTATION_RADIUS_LIMIT:
-            initial_angle = math.atan2(dy, dx)
-            current_angle = initial_angle + angular_velocity * step
-            new_pos = (CENTER + r * math.cos(current_angle),
-                       CENTER + r * math.sin(current_angle))
-    planet_paths[planet[0]] = (old_pos, new_pos, True)
-
-for group in obs0.comets:
-    group["path_index"] += 1
-    idx = group["path_index"]
-    for i, pid in enumerate(group["planet_ids"]):
-        planet = next((p for p in obs0.planets if p[0] == pid), None)
-        if planet is None:
-            continue
-        p_path = group["paths"][i]
-        old_pos = (planet[2], planet[3])
-        if idx >= len(p_path):
-            expired_comet_pids.append(pid)
-            planet_paths[pid] = (old_pos, old_pos, True)
-        else:
-            new_pos = (p_path[idx][0], p_path[idx][1])
-            check = old_pos[0] >= 0
-            planet_paths[pid] = (old_pos, new_pos, check)
-```
-
-### 1C: Modify fleet collision loop (section "3")
-
-Replace lines 514-522 (the planet collision inner loop):
-
-**Old:**
-```python
-for planet in obs0.planets:
-    planet_pos = (planet[2], planet[3])
-    if point_to_segment_distance(planet_pos, old_pos, new_pos) < planet[4]:
-```
-
-**New:**
-```python
-for planet in obs0.planets:
-    path = planet_paths.get(planet[0])
-    if path is None or not path[2]:
-        continue
-    p_old, p_new, _ = path
-    if swept_pair_hit(old_pos, new_pos, p_old, p_new, planet[4]):
-```
-
-Sun and bounds checks remain unchanged (sun is static, uses `point_to_segment_distance`).
-
-### 1D: Remove old section "3. Planet Movement & Sweep" (lines 535-592)
-
-Delete entirely:
-- `sweep_fleets()` inner function (lines 541-552)
-- Regular planet rotation loop with sweep (lines 554-572)
-- Comet movement loop with sweep (lines 574-592)
-
-### 1E: Add "4. Apply planet movement" section
-
-Insert after fleet removal (after `obs0.fleets = [f for f in ...]`), before expired comet cleanup:
-
-```python
-# 4. Apply planet movement
-for planet in obs0.planets:
-    path = planet_paths.get(planet[0])
-    if path is not None:
-        planet[2], planet[3] = path[1]
-```
-
-Keep existing expired comet cleanup (lines 594-608) intact after this.
-
----
-
-## Step 2: Rust Backend (`src/env.rs`)
-
-Must produce identical results to the Python interpreter.
-
-### 2A: Add `swept_pair_hit()` function
-
-Insert after `point_segment_dist_sq()` (after line 315):
+### 1a. Constants
 
 ```rust
-#[inline(always)]
-fn swept_pair_hit(
-    ax: f64, ay: f64, bx: f64, by: f64,
-    p0x: f64, p0y: f64, p1x: f64, p1y: f64,
-    r: f64,
-) -> bool {
-    let d0x = ax - p0x;
-    let d0y = ay - p0y;
-    let dvx = (bx - ax) - (p1x - p0x);
-    let dvy = (by - ay) - (p1y - p0y);
-    let a = dvx * dvx + dvy * dvy;
-    let b_coeff = 2.0 * (d0x * dvx + d0y * dvy);
-    let c = d0x * d0x + d0y * d0y - r * r;
-    if a < 1e-12 {
-        return c <= 0.0;
-    }
-    let disc = b_coeff * b_coeff - 4.0 * a * c;
-    if disc < 0.0 {
-        return false;
-    }
-    let sq = disc.sqrt();
-    let t1 = (-b_coeff - sq) / (2.0 * a);
-    let t2 = (-b_coeff + sq) / (2.0 * a);
-    t2 >= 0.0 && t1 <= 1.0
-}
+// --- v3 observation layout ---
+pub const V3_MAX_NORMAL_PLANETS: usize = 44;   // keep 44 for now; comet split deferred
+pub const V3_PLANET_FEATS: usize = 45;         // expanded per-planet features (see SPACES-V3.md)
+pub const V3_GLOBAL_FEATS: usize = 30;         // expanded globals
+pub const V3_PLAYER_FEATS: usize = 28;         // per-player/opponent token
+pub const V3_QUADRANT_FEATS: usize = 26;       // per-quadrant token
+pub const V3_BOARDSPEC_FEATS: usize = 22;      // board-spec token (numeric only, embeddings in Python)
+pub const V3_EXPANSION_FEATS: usize = 14;      // per-expansion-candidate
+pub const V3_MAX_EXPANSION_CANDIDATES: usize = 8;
+
+pub const V3_MY_PLANET_BLOCK: usize = V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS;      // 44 × 45 = 1980
+pub const V3_ENEMY_PLANET_BLOCK: usize = V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS;   // 1980
+pub const V3_PLAYER_BLOCK: usize = 4 * V3_PLAYER_FEATS;                              // 112
+pub const V3_QUADRANT_BLOCK: usize = 4 * V3_QUADRANT_FEATS;                          // 104
+pub const V3_BOARDSPEC_BLOCK: usize = V3_BOARDSPEC_FEATS;                             // 22
+pub const V3_EXPANSION_BLOCK: usize = V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS; // 112
+pub const V3_OBS_DIM: usize = V3_MY_PLANET_BLOCK + V3_ENEMY_PLANET_BLOCK
+    + V3_PLAYER_BLOCK + V3_QUADRANT_BLOCK + V3_BOARDSPEC_BLOCK
+    + V3_EXPANSION_BLOCK + V3_GLOBAL_FEATS;
+    // 1980 + 1980 + 112 + 104 + 22 + 112 + 30 = 4340
+
+// --- v3 action layout ---
+pub const V3_LAUNCH_CHOICES: usize = 3;   // 0=noop, 1=target-mode, 2=source-mode
+pub const V3_SHIP_BUCKETS: usize = 5;     // mode-dependent meaning
+pub const V3_TARGET_INDEX_DIM: usize = 2 * V3_MAX_NORMAL_PLANETS;  // 88
+pub const V3_ACTION_CHANNELS: usize = 3;  // [launch_mode, target, ship_bucket]
+pub const V3_ACTION_DIM: usize = V3_MAX_NORMAL_PLANETS * V3_ACTION_CHANNELS; // 44 × 3 = 132
+pub const V3_ACTION_LOGITS_PER_PLANET: usize = V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM + V3_SHIP_BUCKETS; // 96
+
+// Ship bucket definitions (used in compile)
+pub const V3_SOURCE_MODE_PCTS: [f64; 5] = [0.10, 0.25, 0.50, 0.75, 1.00];
+pub const V3_TARGET_MODE_PCTS: [f64; 5] = [0.33, 0.60, -1.0, 1.50, 2.00];
+// -1.0 sentinel for "tgt" = exact capture amount
 ```
 
-### 2B: Replace lines 711-814 (planet rotation + sweep + comet movement + sweep)
+**Exact feature counts will be finalized during implementation** — the constants above are starting estimates based on INCOMING-UPDATES.md priorities. The important thing is that they are completely separate from v2 constants.
 
-Insert a **pre-compute phase** before the fleet movement loop (before line 652):
+### 1b. V3 StepCaches Extension
+
+Add a `V3StepCaches` struct (or extend `StepCaches` with v3-only fields) computed once per step:
 
 ```rust
-// 2. Pre-compute planet end-of-tick positions
-let step_num = self.step_count + 1;
-let angular_velocity = self.angular_velocity;
+pub struct V3StepCaches {
+    pub base: StepCaches,  // reuse all v2 cached data
 
-// (old_x, old_y, new_x, new_y, check_collision) indexed by planet array index
-let mut planet_paths: Vec<(f64, f64, f64, f64, bool)> = Vec::with_capacity(self.planets.len());
-for planet in &self.planets {
-    if planet.is_comet {
-        planet_paths.push((planet.x, planet.y, planet.x, planet.y, false)); // placeholder
-        continue;
-    }
-    let dx = planet.init_x - CENTER;
-    let dy = planet.init_y - CENTER;
-    let r = (dx * dx + dy * dy).sqrt();
-    if r + planet.radius >= ROTATION_RADIUS_LIMIT {
-        planet_paths.push((planet.x, planet.y, planet.x, planet.y, true));
-    } else {
-        let init_angle = dy.atan2(dx);
-        let cur_angle = init_angle + angular_velocity * step_num as f64;
-        let nx = CENTER + r * cur_angle.cos();
-        let ny = CENTER + r * cur_angle.sin();
-        planet_paths.push((planet.x, planet.y, nx, ny, true));
-    }
-}
+    // --- per-player aggregates (4 players) ---
+    pub controlled_ships: [f64; 4],      // planet_ships + fleet_ships (no neutrals)
+    pub centroid: [(f64, f64, f64); 4],  // (cx, cy, radius) per player
+    pub rank_by_ships: [u8; 4],          // 0=strongest .. 3=weakest
+    pub rank_by_prod: [u8; 4],
 
-// Pre-compute comet paths
-let mut expired_comet_pids: Vec<usize> = Vec::new();
-for gi in 0..self.comets.len() {
-    self.comets[gi].path_index += 1;
-    let idx = self.comets[gi].path_index;
-    let pids = self.comets[gi].planet_ids.clone();
-    for (i, pid) in pids.iter().enumerate() {
-        let path_len = self.comets[gi].paths[i].len() as i64;
-        let planet_idx = match self.planets.iter().position(|p| p.id == *pid) {
-            Some(x) => x,
-            None => continue,
-        };
-        let old_x = self.planets[planet_idx].x;
-        let old_y = self.planets[planet_idx].y;
-        if idx >= path_len {
-            expired_comet_pids.push(*pid);
-            planet_paths[planet_idx] = (old_x, old_y, old_x, old_y, true);
-        } else {
-            let (npx, npy) = self.comets[gi].paths[i][idx as usize];
-            let check = old_x >= 0.0;
-            planet_paths[planet_idx] = (old_x, old_y, npx, npy, check);
-        }
-    }
+    // --- quadrant aggregates (4 quadrants per player) ---
+    // quadrants defined by seat-canonical transform: home, cw, ccw, diag
+    pub quadrant_my_ships: [[f64; 4]; 4],    // [player][quadrant]
+    pub quadrant_my_prod: [[f64; 4]; 4],
+    pub quadrant_enemy_ships: [[[f64; 4]; 4]; 4], // [player][quadrant][opponent_relation]
+    // ... additional quadrant features
+
+    // --- board-spec (computed once per episode, cached) ---
+    pub economy_cluster: u8,
+    pub orbit_cluster: u8,
+    pub spatial_cluster: u8,
+    pub economy_distances: [f64; 4],
+    pub orbit_distances: [f64; 4],
+    pub spatial_distances: [f64; 4],
+    pub board_raw_features: [f64; 10],  // neutral_prod_ship_ratio, near8_value, etc.
+
+    // --- expansion candidates (top K neutral/weak targets) ---
+    pub expansion_candidates: Vec<ExpansionCandidate>,
 }
 ```
 
-### 2C: Replace fleet-planet collision check (lines 682-688)
+### 1c. V3 Observation Writer
 
-**Old:**
-```rust
-for p in &self.planets {
-    let d2 = point_segment_dist_sq(p.x, p.y, old_x, old_y, nx, ny);
-    if d2 < p.radius * p.radius {
-        hit_planet_id = Some(p.id);
-        break;
-    }
-}
-```
-
-**New:**
-```rust
-for (pi, p) in self.planets.iter().enumerate() {
-    let (p0x, p0y, p1x, p1y, check) = planet_paths[pi];
-    if !check { continue; }
-    if swept_pair_hit(old_x, old_y, nx, ny, p0x, p0y, p1x, p1y, p.radius) {
-        hit_planet_id = Some(p.id);
-        break;
-    }
-}
-```
-
-### 2D: Remove old sweep sections (lines 711-814)
-
-Delete:
-- Fleet snapshot creation (lines 715-721)
-- Planet rotation + sweep loop (lines 724-764)
-- Comet movement + sweep loop (lines 766-814)
-
-### 2E: Add "Apply planet positions" section
-
-Insert after fleet removal, before combat resolution (before the line that starts "Remove expired comets"):
+New function `write_v3_observation()` on `OrbitEnv`:
 
 ```rust
-// Apply pre-computed planet positions
-for (i, planet) in self.planets.iter_mut().enumerate() {
-    let (old_x, old_y, nx, ny, _) = planet_paths[i];
-    planet.vx = nx - old_x;
-    planet.vy = ny - old_y;
-    if planet.is_comet && old_x < 0.0 {
-        planet.vx = 0.0;
-        planet.vy = 0.0;
+impl OrbitEnv {
+    pub fn write_v3_observation(
+        &self,
+        player_id: i32,
+        out: &mut [f32],
+        caches: &V3StepCaches,
+    ) {
+        // 1. Mine planet block (44 × V3_PLANET_FEATS)
+        // 2. Enemy planet block (44 × V3_PLANET_FEATS)
+        // 3. Player/opponent block (4 × V3_PLAYER_FEATS)
+        // 4. Quadrant block (4 × V3_QUADRANT_FEATS)
+        // 5. BoardSpec block (V3_BOARDSPEC_FEATS)
+        // 6. Expansion candidate block (8 × V3_EXPANSION_FEATS)
+        // 7. Global block (V3_GLOBAL_FEATS)
     }
-    planet.x = nx;
-    planet.y = ny;
 }
 ```
 
-Keep existing expired-comet cleanup (lines 816+) intact.
+**Per-planet features (v3, ~45 features)** — adds to the existing 33:
+- `owner_ship_concentration` (S)
+- `signed_power_or_capture_burden` (S)
+- `capture_cost_vs_my_power` (S)
+- `controlled_ship_share` (A)
+- `target_future_cost` (S)
+- `target_roi` (A)
+- `my_eta_to_nearest_source` (S)
+- `nearest_opponent_eta` (S)
+- `my_eta_advantage` (S)
+- `planet_vulnerability` (S) — for mine planets
+- `quadrant_id` (A) — 0/1/2/3 normalized
+- Owner relation as numeric (for Python embedding lookup)
+
+### 1d. V3 Action Compiler
+
+New function `compile_v3_action_row()`:
+
+```rust
+impl OrbitEnv {
+    pub fn compile_v3_action_row_with_caches(
+        &self,
+        player_id: i32,
+        nn_row: &[f32],    // 44 × 3 flat
+        out_buf: &mut [f64], // ACTION_DIM output
+        caches: &V3StepCaches,
+    ) -> u32 {
+        // For each source slot:
+        //   launch_mode = nn_row[slot*3 + 0] as usize  (0, 1, or 2)
+        //   target_idx  = nn_row[slot*3 + 1] as usize
+        //   ship_bucket = nn_row[slot*3 + 2] as usize
+        //
+        //   if launch_mode == 0: no-op
+        //   if launch_mode == 1 (target-mode):
+        //     bucket 0 → 33% of source ships
+        //     bucket 1 → 60% of source ships
+        //     bucket 2 → tgt = exact capture amount
+        //       neutral: target.ships + 1
+        //       enemy:   target.ships + target.prod * eta + min(target.prod, 2)
+        //     bucket 3 → 150% of exact capture
+        //     bucket 4 → 200% of exact capture
+        //   if launch_mode == 2 (source-mode):
+        //     bucket 0 → 10%, 1 → 25%, 2 → 50%, 3 → 75%, 4 → 100%
+    }
+}
+```
+
+**Key implementation detail for target-mode bucket 2 ("tgt"):** The exact capture cost depends on ETA, which requires computing the distance from source to target planet (accounting for orbiting positions) and dividing by SHIP_SPEED. This is already available from the obs writer's ETA calculations.
+
+### Files to create/modify:
+- **Create**: `src/env_v3.rs`
+- **Modify**: `src/lib.rs` — add `mod env_v3;`
 
 ---
 
-## Step 3: Rule Agents (`rule-agents/lib/physics.py`)
+## Phase 2: V3 StepCaches — Board Spec & Cluster Model
 
-### 3A: Add `_swept_pair_hit()` helper
+### 2a. Extract Cluster Centroids
 
-Insert after `_point_segment_dist_sq()` (around line 272):
+Read the trained cluster model from `board_analysis/orbit_cluster_model_1m.joblib` and hardcode the centroids as Rust `const` arrays. The cluster model uses KMeans with 4 clusters on each of 3 axes, with these input features:
+
+- **Economy** (10 features): num_groups, total_prod, mean_prod, high_prod_frac, prod_gini, total_neutral_ships, ship_prod_ratio, near8_mean_ships, near8_mean_prod, near8_value
+- **Orbit** (8 features): angular_velocity, rotation_period, rotating_frac, static_frac, orbiting_prod_share, mean_orbital_radius_rotating, mean_tangential_speed, min_static_rot_clearance
+- **Spatial** (8 features): nearest_neutral_dist, median_neutral_dist, near4_dist, near8_dist, home_enemy_dist, sun_blocked_frac, accessible_neutral_count, planet_density_mean_nearest
+
+Write a Python extraction script (`board_analysis/export_centroids.py`) to dump centroids as JSON, then hardcode into Rust.
+
+### 2b. Board Feature Computation in Rust
+
+Add `compute_board_spec()` to `OrbitEnv` or `V3StepCaches`:
+
+```rust
+fn compute_board_spec(env: &OrbitEnv) -> BoardSpec {
+    // Compute the 26 raw board features from env.planets
+    // Classify against hardcoded centroids (euclidean distance)
+    // Return cluster IDs + distances + raw features
+}
+```
+
+This is computed **once per episode** at reset, not every step.
+
+### Files:
+- **Create**: `board_analysis/export_centroids.py`
+- **Modify**: `src/env_v3.rs` — add cluster centroids and board spec computation
+
+---
+
+## Phase 3: V3 StepCaches — Player, Quadrant, Expansion Blocks
+
+### 3a. Player/Opponent Aggregates
+
+For each of the 4 player slots, compute:
+- controlled_ships (planet + fleet, excluding neutral)
+- planet_ships, fleet_ships, fleet_count
+- owned_production, owned_planet_count
+- centroid (x, y, radius)
+- rank by ships and production
+- weakest/strongest flags
+- pressure features: inbound ships to player's planets from each opponent, ships near frontier
+
+Much of this data already partially exists in `StepCaches` (`ships_per`, `prod_per`, `planet_count_per`, `fleet_count_per`). Extend with controlled ships (subtract neutral) and centroid computation.
+
+### 3b. Quadrant Computation
+
+Define quadrants relative to acting player's canonical frame:
+- **Home quadrant**: the quadrant containing the player's starting position
+- **CW/CCW/Diag**: rotated 90°/270°/180° from home
+
+For each quadrant, aggregate:
+- Ships, production, planet count per owner
+- Frontier planets (owned planets adjacent to enemy territory)
+- Vulnerability scores per horizon (10, 25, 50 steps)
+- Expansion opportunity scores
+
+### 3c. Expansion Candidates
+
+Score all non-mine planets by:
+```
+score = production / (capture_cost + eta_penalty + risk_penalty + sun_penalty)
+```
+Take top K=8. For each candidate, store: target index, best source index, production, ships, future cost, ETA, opponent ETA, eta advantage, source vulnerability after launch, sun crossing flag, ROI.
+
+### Files:
+- **Modify**: `src/env_v3.rs` — add player/quadrant/expansion computation to V3StepCaches
+
+---
+
+## Phase 4: V3 PyO3 Bindings (`src/lib.rs`)
+
+### 4a. VectorizedOrbitWarsV3 PyClass
+
+Add a new `#[pyclass]` that mirrors `VectorizedOrbitWars` but uses v3 obs/action:
+
+```rust
+#[pyclass]
+pub struct VectorizedOrbitWarsV3 {
+    envs: Vec<OrbitEnv>,       // same game engine
+    num_envs: usize,
+    num_agents: usize,
+    auto_reset: bool,
+    next_seed: u64,
+    initial_episode_pending: bool,
+    shaping_scale: f32,
+    // v3 additions:
+    board_specs: Vec<BoardSpec>,  // cached per episode
+}
+```
+
+Methods mirror v2 but call `write_v3_observation` and `compile_v3_action_row`:
+- `reset_learners()` → obs shape `(num_envs, num_agents, V3_OBS_DIM)`
+- `step_compile_train_seated()` → uses v3 action compiler
+- `sample_random_opponent_actions_seated()` → random within v3 action space
+
+### 4b. Export V3 Constants
+
+```rust
+m.add("V3_OBS_DIM", V3_OBS_DIM)?;
+m.add("V3_MAX_NORMAL_PLANETS", V3_MAX_NORMAL_PLANETS)?;
+m.add("V3_PLANET_FEATS", V3_PLANET_FEATS)?;
+m.add("V3_GLOBAL_FEATS", V3_GLOBAL_FEATS)?;
+m.add("V3_LAUNCH_CHOICES", V3_LAUNCH_CHOICES)?;
+m.add("V3_SHIP_BUCKETS", V3_SHIP_BUCKETS)?;
+m.add("V3_TARGET_INDEX_DIM", V3_TARGET_INDEX_DIM)?;
+m.add("V3_ACTION_DIM", V3_ACTION_DIM)?;
+m.add("V3_ACTION_LOGITS_PER_PLANET", V3_ACTION_LOGITS_PER_PLANET)?;
+m.add("V3_PLAYER_FEATS", V3_PLAYER_FEATS)?;
+m.add("V3_QUADRANT_FEATS", V3_QUADRANT_FEATS)?;
+m.add("V3_BOARDSPEC_FEATS", V3_BOARDSPEC_FEATS)?;
+m.add("V3_EXPANSION_FEATS", V3_EXPANSION_FEATS)?;
+// ... etc
+```
+
+### 4c. Cross-Version Bridging
+
+Add a method to `VectorizedOrbitWarsV3` that produces **v2-shaped observations** alongside v3 obs, so v2 opponents can act in a v3 training loop:
+
+```rust
+/// Returns both v3 obs (for learner) and v2 obs (for v2 opponents)
+fn step_compile_train_seated_with_v2_opp_obs(...)
+```
+
+This avoids modifying the v2 `VectorizedOrbitWars` class at all.
+
+### Files:
+- **Modify**: `src/lib.rs` — add `mod env_v3;`, register `VectorizedOrbitWarsV3`, export v3 constants
+
+---
+
+## Phase 5: Rust Rule Agents (`src/rule_agents/`)
+
+### 5a. Module Structure
+
+```
+src/
+  rule_agents/
+    mod.rs           -- RuleAgent trait + registry
+    bleed_basic.rs   -- Port of bleed_001 core logic
+    bleed_advanced.rs-- Port of bleed_03h (latest/strongest)
+    greedy_expand.rs -- Fast greedy neutral grabber
+    pressure.rs      -- Pressure/aggression agent
+```
+
+### 5b. RuleAgent Trait
+
+```rust
+pub trait RuleAgent: Send + Sync {
+    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)>;
+    // Returns Vec<(source_planet_id, angle_radians, num_ships)>
+    // NOT bound by ship buckets — computes exact amounts
+}
+```
+
+Key advantage: these agents operate on `OrbitEnv` directly, using exact game state (planet positions, fleet trajectories, ship counts) without discretization through the NN action space. They compute precise angles and ship amounts.
+
+### 5c. Integration with VectorizedOrbitWars(V3)
+
+Add opponent mode "rust_rule_agent:bleed_basic" etc:
+
+```rust
+impl VectorizedOrbitWarsV3 {
+    fn fill_rule_agent_actions(
+        &self,
+        agent_name: &str,
+        env: &OrbitEnv,
+        player_id: i32,
+        out_buf: &mut [f64],
+    ) {
+        let agent = get_rule_agent(agent_name);
+        let actions = agent.act(env, player_id, &caches);
+        // Write directly to out_buf as (planet_id, angle, ships) triples
+        // No bucket discretization needed
+    }
+}
+```
+
+### 5d. Porting Strategy
+
+Port **bleed_001** first (simpler, well-documented) then **bleed_03h** (strongest). Key logic to port:
+1. Safety projection (incoming fleet tracking, loss-turn prediction)
+2. Candidate generation (neutral capture, enemy attack, defense, staging)
+3. Scoring model (production gain, ship swing, exposure penalty, etc.)
+4. Budget-constrained selection (locked/elastic/free ship pools)
+
+The Rust ports should be **well-optimized**: avoid allocations in hot paths, use stack arrays for small fixed-size data, vectorize distance computations.
+
+### 5e. PyO3 Exposure
+
+Expose rule agents as callable opponents from Python:
 
 ```python
-def _swept_pair_hit(ax, ay, bx, by, p0x, p0y, p1x, p1y, r):
-    d0x, d0y = ax - p0x, ay - p0y
-    dvx = (bx - ax) - (p1x - p0x)
-    dvy = (by - ay) - (p1y - p0y)
-    a = dvx * dvx + dvy * dvy
-    b = 2.0 * (d0x * dvx + d0y * dvy)
-    c = d0x * d0x + d0y * d0y - r * r
-    if a < 1e-12:
-        return c <= 0.0
-    disc = b * b - 4.0 * a * c
-    if disc < 0.0:
-        return False
-    sq = math.sqrt(disc)
-    t1 = (-b - sq) / (2.0 * a)
-    t2 = (-b + sq) / (2.0 * a)
-    return t2 >= 0.0 and t1 <= 1.0
+# In training:
+opponent_fn = "rust_rule:bleed_basic"  # resolved by VectorizedOrbitWarsV3
+
+# In tournament:
+# Export a Python-callable wrapper for arena_core
+orbit_wars_rs.rule_agent_act(env_state, player_id, agent_name) -> actions
 ```
 
-### 3B: Replace two-phase collision in `_simulate_from_point()` (lines 416-468)
+### Files:
+- **Create**: `src/rule_agents/mod.rs`, `src/rule_agents/bleed_basic.rs`, `src/rule_agents/bleed_advanced.rs`, `src/rule_agents/greedy_expand.rs`, `src/rule_agents/pressure.rs`
+- **Modify**: `src/lib.rs` — add `mod rule_agents;`, expose rule agent functions
 
-Replace the two separate loops (lines 423-442 static check + lines 450-468 sweep check) with one unified swept-pair loop:
+---
+
+## Phase 6: Python V3 Environment Wrapper (`python_version/orbit_env_v3.py` — new file)
+
+### 6a. V3 Constants (Python side)
 
 ```python
-for turn in range(1, max_turns + 1):
-    old_x, old_y = x, y
-    x += dx_step
-    y += dy_step
-    dt_before = turn - 1
+import orbit_wars_rs
 
-    for pid, radius, s_x, s_y, fps, fps_len in planet_data:
-        if fps is None:
-            p0x, p0y = s_x, s_y
-            p1x, p1y = s_x, s_y
-        else:
-            if dt_before >= fps_len:
-                continue
-            p0x, p0y = fps[dt_before]
-            if turn >= fps_len:
-                continue
-            p1x, p1y = fps[turn]
-        if _swept_pair_hit(old_x, old_y, x, y, p0x, p0y, p1x, p1y, radius):
-            return SendPlan(
-                ok=(target_id is None or pid == target_id),
-                angle=angle,
-                eta_turns=float(turn),
-                impact_point=(x, y),
-                target_position=(p1x, p1y),
-                hit_kind="planet",
-                hit_id=pid,
-                blocked_by=None if target_id is None or pid == target_id else "planet",
-                diagnostics=_diagnostics(debug, path + [(x, y)] if debug else None, speed),
-            )
-
-    # bounds/sun checks unchanged...
+V3_OBS_DIM = orbit_wars_rs.V3_OBS_DIM
+V3_MAX_NORMAL_PLANETS = orbit_wars_rs.V3_MAX_NORMAL_PLANETS
+V3_PLANET_FEATS = orbit_wars_rs.V3_PLANET_FEATS
+V3_LAUNCH_CHOICES = orbit_wars_rs.V3_LAUNCH_CHOICES  # 3
+V3_SHIP_BUCKETS = orbit_wars_rs.V3_SHIP_BUCKETS      # 5
+V3_TARGET_INDEX_DIM = orbit_wars_rs.V3_TARGET_INDEX_DIM  # 88
+V3_ACTION_CHANNELS = 3
+V3_ACTION_DIM = orbit_wars_rs.V3_ACTION_DIM  # 132
+V3_ACTION_LOGITS_PER_PLANET = orbit_wars_rs.V3_ACTION_LOGITS_PER_PLANET  # 96
 ```
 
-This removes `hit_kind="planet_sweep"` — all planet hits are now just `"planet"`.
+### 6b. RustOrbitWarsVecEnvV3
 
-### 3C: Audit callers of `hit_kind == "planet_sweep"`
+Mirrors `RustOrbitWarsVecEnv` but uses `VectorizedOrbitWarsV3`:
 
-Grep for `"planet_sweep"` in `rule-agents/` and update any conditional checks to just use `"planet"`.
+```python
+class RustOrbitWarsVecEnvV3(VecEnv):
+    def __init__(self, num_envs, num_players=2, opponent_fn=None, ...):
+        self._rust_env = orbit_wars_rs.VectorizedOrbitWarsV3(num_envs, num_players, ...)
+        # observation_space shape = (V3_OBS_DIM,)
+        # action_space = MultiDiscrete([V3_LAUNCH_CHOICES, V3_TARGET_INDEX_DIM, V3_SHIP_BUCKETS] * V3_MAX_NORMAL_PLANETS)
+```
+
+### 6c. V3 Action Masking
+
+```python
+def apply_action_masks_torch_v3(logits, obs):
+    # Same structure as v2 but:
+    # - launch logits have 3 choices (noop, target-mode, source-mode)
+    # - ship buckets have 5 choices
+    # - target masking unchanged (88-wide)
+```
+
+### 6d. V3 Action Distribution
+
+```python
+class OrbitWarsActionDistributionV3(Distribution):
+    # launch_logits: (B, 44, 3)  — 3-way categorical
+    # target_logits: (B, 44, 88) — unchanged
+    # pct_logits:    (B, 44, 5)  — 5-way categorical
+```
+
+### 6e. Cross-Version Opponent Adapters
+
+```python
+class V2AsV3Opponent:
+    """Wraps a v2 SB3Opponent to act in a v3 environment.
+    
+    Takes v2 obs (produced by the v3 env's bridging method),
+    gets v2 actions, maps them to v3 action space:
+      v2 launch 0 → v3 launch 0 (noop)
+      v2 launch 1 → v3 launch 2 (source-mode)
+      v2 bucket 0-3 → v3 bucket 1-4 (25%→25%, 50%→50%, 75%→75%, 100%→100%)
+    """
+
+class V3AsV2Opponent:
+    """Wraps a v3 model to act in a v2 environment (for tournament cross-eval)."""
+```
+
+### Files:
+- **Create**: `python_version/orbit_env_v3.py`
 
 ---
 
-## Step 4: Tests
+## Phase 7: V3 Policy Architecture (`python_version/orbit_env_v3.py`)
 
-### 4A: `python_version/test_orbit_wars.py`
+### 7a. EntityTransformerExtractorV3
 
-Add `test_fleet_does_not_tunnel_through_rotating_planet()` (copy from `updated_source_code_test_orbit_wars.py` lines 302-341).
+Token layout:
 
-### 4B: Parity test in `tests/`
+```
+[CLS (1) | mine planets (44) | enemy planets (44) | players (4) | quadrants (4) | board (1) | expansion (8)]
+Total: 106 tokens
+```
 
-Add a test in the existing parity test file that:
-1. Sets up the same tunneling scenario in both Rust and Python engines
-2. Steps one tick
-3. Asserts both produce identical results (fleet removed, planet captured)
+```python
+class EntityTransformerExtractorV3(BaseFeaturesExtractor):
+    def __init__(self, observation_space, d_model=64, nhead=4, num_layers=3, dropout=0.0):
+        # Projections for each token type:
+        self.planet_proj = nn.Linear(V3_PLANET_FEATS, d_model)
+        self.player_proj = nn.Linear(V3_PLAYER_FEATS, d_model)
+        self.quadrant_proj = nn.Linear(V3_QUADRANT_FEATS, d_model)
+        self.board_proj = nn.Linear(V3_BOARDSPEC_FEATS, d_model)
+        self.expansion_proj = nn.Linear(V3_EXPANSION_FEATS, d_model)
+        self.globals_proj = nn.Linear(V3_GLOBAL_FEATS, d_model)
+
+        # Embeddings:
+        self.side_embed = nn.Embedding(2, d_model)           # mine vs enemy
+        self.token_type_embed = nn.Embedding(6, d_model)     # planet/player/quadrant/board/expansion/cls
+        self.owner_relation_embed = nn.Embedding(5, d_model) # self/neutral/cw/ccw/diag
+        self.quadrant_embed = nn.Embedding(4, d_model)       # home/cw/ccw/diag
+
+        # Optional cluster embeddings for BoardSpec:
+        self.economy_cluster_embed = nn.Embedding(4, d_model)
+        self.orbit_cluster_embed = nn.Embedding(4, d_model)
+        self.spatial_cluster_embed = nn.Embedding(4, d_model)
+
+        # Transformer
+        self.transformer = TransformerEncoder(...)
+
+    def forward(self, obs):
+        # Parse obs into blocks by offset
+        # Build tokens with type-specific projections + embeddings
+        # Build padding mask (active flags for planets, expansion candidates)
+        # Run transformer
+        # Return [all_planet_tokens (88*d) | cls_token (d)]
+```
+
+### 7b. _PerPlanetActionNetV3
+
+```python
+class _PerPlanetActionNetV3(nn.Module):
+    def __init__(self, d_model):
+        # launch_net: Linear → ReLU → Linear(d_model → 3)  # 3-way
+        # ship_pct_net: Linear → ReLU → Linear(d_model → 5)  # 5-way
+        # q_proj, k_proj for target attention (unchanged structure)
+
+    def forward(self, x):
+        # mine tokens → launch_logits (B, 44, 3)
+        # mine tokens → ship_pct_logits (B, 44, 5)
+        # q(mine) @ k(all)^T → target_logits (B, 44, 88)
+        # cat → (B, 44, 96) → flatten
+```
+
+### 7c. OrbitWarsTransformerPolicyV3
+
+```python
+class OrbitWarsTransformerPolicyV3(ActorCriticPolicy):
+    # Same structure as v2, but references V3 extractor, V3 action net, V3 distribution
+    # Completely separate class — no inheritance from v2 policy
+```
+
+### 7d. SB3OpponentV3
+
+```python
+class SB3OpponentV3:
+    """Loads v3 PPO checkpoints. Uses OrbitWarsTransformerPolicyV3 as policy_class."""
+    def _lazy_load(self):
+        self._model = PPO.load(
+            self.model_path,
+            custom_objects={"policy_class": OrbitWarsTransformerPolicyV3, ...}
+        )
+```
+
+### Files:
+- **Modify**: `python_version/orbit_env_v3.py` — add all v3 policy classes
 
 ---
 
-## Step 5: Verification
+## Phase 8: V3 Training Script (`python_version/train_v3.py` — new file)
 
-1. `python -m pytest python_version/test_orbit_wars.py -v` — all pass including new tunnel test
-2. `cargo build` — Rust compiles
-3. `python -m pytest tests/ -v` — parity tests pass (Rust == Python)
-4. `python test_agents_v1/smoke_test.py` — v1 arena works with updated Rust
-5. `python test_agents_v2/smoke_test.py` — v2 arena works with updated Python
-6. Run a short tournament with rule agents to confirm no regressions
+### 8a. Checkpoint Directory Structure
+
+```
+checkpoints/
+  v2/          # symlink or copy of rl/checkpoints/training_stage_1/
+  v3/          # all v3 checkpoints go here
+    smoke_v3_01__0.zip
+    smoke_v3_01__1.zip
+    ...
+```
+
+### 8b. Training Script
+
+```python
+# train_v3.py — v3 self-play with v2 opponent bootstrapping
+
+PHASES = [
+    {
+        "name": "Phase 1 — Bootstrap vs v2 + rules",
+        "gen_count": 8,
+        "opponents": [
+            {"type": "v2_checkpoint", "path": "checkpoints/v2/smoke10a__20.zip", "weight": 0.4},
+            {"type": "rust_rule", "name": "bleed_basic", "weight": 0.3},
+            {"type": "rust_rule", "name": "bleed_advanced", "weight": 0.3},
+        ],
+        "num_players": 2,
+    },
+    # ... progressive phases mixing v2 opponents, rust rule agents, and v3 self-play
+]
+```
+
+### 8c. Opponent Resolution for V3
+
+```python
+def resolve_v3_opponent(spec):
+    if spec["type"] == "v2_checkpoint":
+        return V2AsV3Opponent(spec["path"])
+    elif spec["type"] == "v3_checkpoint":
+        return SB3OpponentV3(spec["path"])
+    elif spec["type"] == "rust_rule":
+        return RustRuleOpponent(spec["name"])  # calls into orbit_wars_rs
+    ...
+```
+
+### Files:
+- **Create**: `python_version/train_v3.py`
 
 ---
 
-## Execution Order
+## Phase 9: Tournament Integration
 
+### 9a. V3 Support in Arena
+
+The existing `test_agents_v2/arena_core.py` uses the pure-Python game engine. For v3 models to participate:
+
+Option A: Add v3 competitor resolution to arena_core that loads v3 checkpoints with `OrbitWarsTransformerPolicyV3`.
+
+Option B: Create `test_agents_v3/` that can run v2-vs-v3 cross-matches using the Rust engine.
+
+**Recommended**: Option A (extend arena_core) since the arena already handles different agent types via the `Competitor` class.
+
+```python
+# In arena_core.py resolve_competitor():
+if spec.endswith(".v3.zip"):
+    return Competitor(agent=V3PolicyAgent(spec), kind="v3_model", ...)
 ```
-1. python_version/orbit_wars.py     (reference implementation)
-2. python_version/test_orbit_wars.py (validate Python)
-3. src/env.rs                        (Rust must match Python)
-4. tests/ parity test                (validate Rust==Python)
-5. rule-agents/lib/physics.py        (agent prediction accuracy)
+
+### 9b. Rust Rule Agents in Tournament
+
+```python
+# New competitor type for Rust rule agents
+class RustRuleCompetitor:
+    def act(self, obs, game_seed, turn):
+        # Convert Python game obs → Rust env state
+        # Call orbit_wars_rs.rule_agent_act(state, player_id, agent_name)
+        # Return actions
 ```
 
-## Pitfalls to Watch
+### Files:
+- **Modify**: `test_agents_v2/arena_core.py` — add v3 and rust-rule competitor types
 
-- **Comet first-placement**: `old_pos[0] < 0` → `check_collision = False` (don't test swept distance from -99,-99)
-- **Static planets**: `P0 == P1` makes swept_pair_hit degenerate to point-in-segment-circle — correct by math
-- **Planet vx/vy**: Must still be computed after applying positions (used in observation normalization)
-- **Step counter**: Python uses `get(obs0, "step", 1)`, Rust uses `self.step_count + 1` — must stay aligned
-- **`point_to_segment_distance` retained**: Still needed for sun collision (static center point)
+---
+
+## Phase 10: Documentation — SPACES-V3.md
+
+Create `SPACES-V3.md` at the repo root documenting:
+1. V3 observation layout (all blocks, all features, all normalization rules)
+2. V3 action space (target-mode vs source-mode, all bucket definitions)
+3. Token layout for transformer
+4. Cross-version compatibility notes
+5. Checkpoint versioning scheme
+
+### Files:
+- **Create**: `SPACES-V3.md`
+
+---
+
+## Phase 11: Build & Verification
+
+### 11a. Rust compilation
+```bash
+cargo build --release
+```
+Verify that v2 functionality is completely unaffected (run existing tests).
+
+### 11b. Python import test
+```python
+import orbit_wars_rs
+print(orbit_wars_rs.V3_OBS_DIM)
+env = orbit_wars_rs.VectorizedOrbitWarsV3(4, 2)
+# verify obs shapes, action shapes
+```
+
+### 11c. V3 environment smoke test
+```python
+from orbit_env_v3 import RustOrbitWarsVecEnvV3
+env = RustOrbitWarsVecEnvV3(4, num_players=2)
+obs = env.reset()
+assert obs["obs"].shape == (4, V3_OBS_DIM)
+# random actions, step, verify shapes
+```
+
+### 11d. V3 policy smoke test
+```python
+from orbit_env_v3 import OrbitWarsTransformerPolicyV3
+# create policy, forward pass with random obs, verify output shapes
+```
+
+### 11e. Cross-version opponent test
+```python
+# Load v2 checkpoint as v3 opponent
+opp = V2AsV3Opponent("checkpoints/v2/smoke10a__20.zip")
+# Run 10 episodes, verify no crashes
+```
+
+### 11f. Rust rule agent test
+```python
+# Call rust rule agent, verify it produces valid actions
+actions = orbit_wars_rs.rule_agent_act(env_state, 0, "bleed_basic")
+# Verify actions are legal
+```
+
+### 11g. V2 regression test
+```python
+# Load v2 env, v2 policy, run existing training for 100 steps
+# Verify identical behavior to before any changes
+```
+
+---
+
+## Implementation Order Summary
+
+| Order | Phase | Effort | Dependencies |
+|------:|-------|--------|-------------|
+| 1 | Phase 1: V3 Rust constants & types | Medium | None |
+| 2 | Phase 2: Board spec & cluster model | Medium | Phase 1 |
+| 3 | Phase 3: Player/quadrant/expansion caches | Large | Phase 1 |
+| 4 | Phase 4: V3 PyO3 bindings | Medium | Phases 1-3 |
+| 5 | Phase 5: Rust rule agents | Large | Phase 1 (parallel with 2-3) |
+| 6 | Phase 6: Python V3 env wrapper | Medium | Phase 4 |
+| 7 | Phase 7: V3 policy architecture | Large | Phase 6 |
+| 8 | Phase 8: V3 training script | Medium | Phases 6-7 |
+| 9 | Phase 9: Tournament integration | Small | Phases 6-7 |
+| 10 | Phase 10: SPACES-V3.md | Small | All above |
+| 11 | Phase 11: Build & verification | Medium | All above |
+
+Phases 2, 3, and 5 can be worked in parallel since they're independent Rust modules.
+
+---
+
+## Critical Files Summary
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/env_v3.rs` | **Create** | V3 constants, obs writer, action compiler, V3StepCaches |
+| `src/rule_agents/mod.rs` | **Create** | RuleAgent trait, registry, common utils |
+| `src/rule_agents/bleed_basic.rs` | **Create** | Port of bleed_001 |
+| `src/rule_agents/bleed_advanced.rs` | **Create** | Port of bleed_03h |
+| `src/rule_agents/greedy_expand.rs` | **Create** | Fast greedy neutral grabber |
+| `src/rule_agents/pressure.rs` | **Create** | Aggression-focused agent |
+| `src/lib.rs` | **Modify** | Add mod declarations, VectorizedOrbitWarsV3, v3 constants |
+| `python_version/orbit_env_v3.py` | **Create** | V3 env wrapper, policy, distribution, opponents |
+| `python_version/train_v3.py` | **Create** | V3 training script |
+| `board_analysis/export_centroids.py` | **Create** | Extract cluster centroids for Rust |
+| `test_agents_v2/arena_core.py` | **Modify** | Add v3 + rust-rule competitor types |
+| `SPACES-V3.md` | **Create** | V3 spec documentation |
+| `src/env.rs` | **Read-only** | V2 engine — never modified |
+| `python_version/orbit_env.py` | **Read-only** | V2 Python — never modified |
