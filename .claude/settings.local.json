@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python .\\\\test_agents_v2\\\\run_match.py .\\\\rule-agents\\\\bleed_004.py .\\\\rule-agents\\\\lb-001.py --policy-mode deterministic --players 2 --seed 100 --n 5)"
+      "Bash(python .\\\\test_agents_v2\\\\run_match.py .\\\\rule-agents\\\\bleed_004.py .\\\\rule-agents\\\\lb-001.py --policy-mode deterministic --players 2 --seed 100 --n 5)",
+      "Bash(python .\\\\test_agents_v2\\\\run_match_with_info.py .\\\\rule-agents\\\\bleed_02.py .\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke2_6.zip --policy-mode deterministic --players 2 --seed 150 --n 10 --verbosity 1)"
     ]
   }
 }

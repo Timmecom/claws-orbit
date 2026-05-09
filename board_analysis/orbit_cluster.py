@@ -72,28 +72,22 @@ AXIS_FEATURES = {
 
 AXIS_LABELS = {
     "economy": {
-        0: "economy_cluster_0",
-        1: "economy_cluster_1",
-        2: "economy_cluster_2",
-        3: "economy_cluster_3",
+        0: "fortified_medium",
+        1: "rich_compact",
+        2: "wide_efficient",
+        3: "starved_hightax",
     },
     "orbit": {
-        0: "orbit_cluster_0",
-        1: "orbit_cluster_1",
-        2: "orbit_cluster_2",
-        3: "orbit_cluster_3",
+        0: "slow_orbit_heavy",
+        1: "fast_static_leaning",
+        2: "fast_orbit_heavy",
+        3: "slow_static_dominant",
     },
     "spatial": {
-        0: "spatial_cluster_0",
-        1: "spatial_cluster_1",
-        2: "spatial_cluster_2",
-        3: "spatial_cluster_3",
-    },
-    "comet": {
-        0: "comet_cluster_0",
-        1: "comet_cluster_1",
-        2: "comet_cluster_2",
-        3: "comet_cluster_3",
+        0: "remote_constrained",
+        1: "wide_open_expansion",
+        2: "compact_contested",
+        3: "isolated_sparse_start",
     },
 }
 
@@ -394,12 +388,249 @@ def make_feature_frame(seeds, include_comets, num_agents):
     return pd.DataFrame(rows)
 
 
+def active_axes_for(include_comets):
+    axes = ["economy", "orbit", "spatial"]
+    if include_comets:
+        axes.append("comet")
+    return axes
+
+
+def strided_seed_count(start, stop, stride):
+    total = stop - start
+    if total <= 0:
+        return 0
+    return math.ceil(total / max(1, stride))
+
+
+def stratified_seed_sample(start, stop, sample_size, random_state, stride=1):
+    total = stop - start
+    stride = max(1, int(stride))
+    eligible_count = strided_seed_count(start, stop, stride)
+    if total <= 0 or eligible_count <= 0:
+        return []
+    sample_size = min(int(sample_size), eligible_count)
+    if sample_size <= 0:
+        return []
+
+    rng = np.random.default_rng(random_state)
+    edges = np.linspace(0, eligible_count, sample_size + 1, dtype=np.int64)
+    indexes = np.empty(sample_size, dtype=np.int64)
+
+    for i in range(sample_size):
+        lo = int(edges[i])
+        hi = int(edges[i + 1])
+        if hi <= lo:
+            indexes[i] = min(lo, eligible_count - 1)
+        else:
+            indexes[i] = rng.integers(lo, hi)
+
+    return (int(start) + indexes * stride).tolist()
+
+
+def iter_list_batches(values, batch_size):
+    for i in range(0, len(values), batch_size):
+        yield values[i : i + batch_size]
+
+
+def new_aggregators(active_axes, k):
+    return {
+        axis: {
+            c: {
+                "count": 0,
+                "sum": defaultdict(float),
+                "sum_sq": defaultdict(float),
+            }
+            for c in range(k)
+        }
+        for axis in active_axes
+    }
+
+
+def update_aggregators(aggregators, axis, labels, df, features, k):
+    X = df[features].to_numpy(dtype=float)
+    counts = np.bincount(labels, minlength=k)
+    sums = np.zeros((k, len(features)), dtype=float)
+    sum_sqs = np.zeros((k, len(features)), dtype=float)
+
+    for j in range(len(features)):
+        values = X[:, j]
+        sums[:, j] = np.bincount(labels, weights=values, minlength=k)
+        sum_sqs[:, j] = np.bincount(labels, weights=values * values, minlength=k)
+
+    for c in range(k):
+        agg = aggregators[axis][c]
+        agg["count"] += int(counts[c])
+        for j, f in enumerate(features):
+            agg["sum"][f] += float(sums[c, j])
+            agg["sum_sq"][f] += float(sum_sqs[c, j])
+
+
+def build_profiles(active_axes, aggregators, args, sample_count=None, represented_count=None):
+    profiles = []
+    scale = None
+    if sample_count and represented_count:
+        scale = represented_count / sample_count
+
+    for axis in active_axes:
+        for label in range(args.k):
+            agg = aggregators[axis][label]
+            count = agg["count"]
+            row = {
+                "axis": axis,
+                "cluster": int(label),
+                "label": AXIS_LABELS.get(axis, {}).get(label, f"{axis}_cluster_{label}"),
+                "count": int(round(count * scale)) if scale else int(count),
+            }
+
+            if scale:
+                row["sample_count"] = int(count)
+                row["estimated_share"] = count / sample_count if sample_count else np.nan
+                row["estimated_count"] = int(round(count * scale))
+
+            for f in AXIS_FEATURES[axis]:
+                if count:
+                    mean = agg["sum"][f] / count
+                    row[f] = mean
+                    if scale:
+                        variance = max(0.0, (agg["sum_sq"][f] / count) - mean * mean)
+                        row[f"{f}_stderr"] = math.sqrt(variance / count)
+                else:
+                    row[f] = np.nan
+                    if scale:
+                        row[f"{f}_stderr"] = np.nan
+
+            profiles.append(row)
+
+    return pd.DataFrame(profiles)
+
+
+def make_clusterers(args, active_axes):
+    return {
+        axis: MiniBatchKMeans(
+            n_clusters=args.k,
+            batch_size=args.kmeans_batch_size,
+            random_state=args.random_state,
+            n_init="auto",
+            reassignment_ratio=0.01,
+        )
+        for axis in active_axes
+    }
+
+
+def train_model_estimation(args):
+    include_comets = args.include_comets
+    active_axes = active_axes_for(include_comets)
+    total = args.stop - args.start
+    train_population = strided_seed_count(args.start, args.stop, args.train_every)
+    profile_population = strided_seed_count(args.start, args.stop, args.profile_every)
+
+    train_count = min(args.estimation_train_samples, train_population)
+    profile_count = min(args.estimation_profile_samples, profile_population)
+
+    train_seeds = stratified_seed_sample(
+        args.start,
+        args.stop,
+        train_count,
+        args.estimation_seed,
+        stride=args.train_every,
+    )
+    profile_seeds = stratified_seed_sample(
+        args.start,
+        args.stop,
+        profile_count,
+        args.estimation_seed + 1,
+        stride=args.profile_every,
+    )
+
+    print(
+        "Estimation mode: "
+        f"{len(train_seeds)} training seeds, {len(profile_seeds)} profile seeds "
+        f"representing {profile_population} profiled seeds from {total} seeds"
+    )
+
+    scalers = {axis: StandardScaler() for axis in active_axes}
+    train_batches = []
+
+    print("Pass 1/3: fitting scalers from estimated sample")
+    for seeds in tqdm(
+        iter_list_batches(train_seeds, args.batch_size),
+        total=math.ceil(len(train_seeds) / args.batch_size),
+    ):
+        df = make_feature_frame(seeds, include_comets=include_comets, num_agents=args.num_agents)
+        train_batches.append(df)
+        for axis in active_axes:
+            X = df[AXIS_FEATURES[axis]].to_numpy(dtype=float)
+            scalers[axis].partial_fit(X)
+
+    clusterers = make_clusterers(args, active_axes)
+
+    print("Pass 2/3: fitting MiniBatchKMeans from estimated sample")
+    for df in tqdm(train_batches, total=len(train_batches)):
+        for axis in active_axes:
+            X = df[AXIS_FEATURES[axis]].to_numpy(dtype=float)
+            Z = scalers[axis].transform(X)
+            clusterers[axis].partial_fit(Z)
+
+    aggregators = new_aggregators(active_axes, args.k)
+
+    print("Pass 3/3: estimating profiles")
+    for seeds in tqdm(
+        iter_list_batches(profile_seeds, args.batch_size),
+        total=math.ceil(len(profile_seeds) / args.batch_size),
+    ):
+        df = make_feature_frame(seeds, include_comets=include_comets, num_agents=args.num_agents)
+
+        for axis in active_axes:
+            features = AXIS_FEATURES[axis]
+            X = df[features].to_numpy(dtype=float)
+            Z = scalers[axis].transform(X)
+            labels = clusterers[axis].predict(Z)
+            update_aggregators(aggregators, axis, labels, df, features, args.k)
+
+    profiles_df = build_profiles(
+        active_axes,
+        aggregators,
+        args,
+        sample_count=len(profile_seeds),
+        represented_count=profile_population,
+    )
+
+    model = {
+        "k": args.k,
+        "num_agents": args.num_agents,
+        "include_comets": include_comets,
+        "axis_features": AXIS_FEATURES,
+        "axis_labels": AXIS_LABELS,
+        "scalers": scalers,
+        "clusterers": clusterers,
+        "profiles": profiles_df,
+        "fit_config": vars(args),
+        "estimation": {
+            "enabled": True,
+            "strategy": "stratified",
+            "range_count": int(total),
+            "train_population_count": int(train_population),
+            "profile_population_count": int(profile_population),
+            "train_sample_count": int(len(train_seeds)),
+            "profile_sample_count": int(len(profile_seeds)),
+            "estimation_seed": int(args.estimation_seed),
+        },
+    }
+
+    joblib.dump(model, args.model_out)
+    profiles_df.to_csv(args.profiles_out, index=False)
+
+    print(f"Saved estimated model: {args.model_out}")
+    print(f"Saved estimated profiles: {args.profiles_out}")
+
+
 def train_model(args):
     include_comets = args.include_comets
 
-    active_axes = ["economy", "orbit", "spatial"]
-    if include_comets:
-        active_axes.append("comet")
+    if args.estimation:
+        return train_model_estimation(args)
+
+    active_axes = active_axes_for(include_comets)
 
     scalers = {axis: StandardScaler() for axis in active_axes}
 
@@ -422,16 +653,7 @@ def train_model(args):
             X = df[AXIS_FEATURES[axis]].to_numpy(dtype=float)
             scalers[axis].partial_fit(X)
 
-    clusterers = {
-        axis: MiniBatchKMeans(
-            n_clusters=args.k,
-            batch_size=args.kmeans_batch_size,
-            random_state=args.random_state,
-            n_init="auto",
-            reassignment_ratio=0.01,
-        )
-        for axis in active_axes
-    }
+    clusterers = make_clusterers(args, active_axes)
 
     print("Pass 2/3: fitting MiniBatchKMeans")
     for seeds in tqdm(
@@ -451,16 +673,7 @@ def train_model(args):
             Z = scalers[axis].transform(X)
             clusterers[axis].partial_fit(Z)
 
-    aggregators = {
-        axis: {
-            c: {
-                "count": 0,
-                "sum": defaultdict(float),
-            }
-            for c in range(args.k)
-        }
-        for axis in active_axes
-    }
+    aggregators = new_aggregators(active_axes, args.k)
 
     print("Pass 3/3: assigning seeds and building profiles")
     for seeds in tqdm(
@@ -480,32 +693,9 @@ def train_model(args):
             X = df[features].to_numpy(dtype=float)
             Z = scalers[axis].transform(X)
             labels = clusterers[axis].predict(Z)
+            update_aggregators(aggregators, axis, labels, df, features, args.k)
 
-            for label, (_, row) in zip(labels, df.iterrows()):
-                agg = aggregators[axis][int(label)]
-                agg["count"] += 1
-                for f in features:
-                    agg["sum"][f] += float(row[f])
-
-    profiles = []
-    for axis in active_axes:
-        for label in range(args.k):
-            agg = aggregators[axis][label]
-            count = agg["count"]
-
-            row = {
-                "axis": axis,
-                "cluster": int(label),
-                "label": AXIS_LABELS.get(axis, {}).get(label, f"{axis}_cluster_{label}"),
-                "count": int(count),
-            }
-
-            for f in AXIS_FEATURES[axis]:
-                row[f] = agg["sum"][f] / count if count else np.nan
-
-            profiles.append(row)
-
-    profiles_df = pd.DataFrame(profiles)
+    profiles_df = build_profiles(active_axes, aggregators, args)
 
     model = {
         "k": args.k,
@@ -557,13 +747,25 @@ def classify_seed(args):
 
         result["clusters"][axis] = {
             "cluster": label,
-            "label": model["axis_labels"].get(axis, {}).get(label, f"{axis}_cluster_{label}"),
+            "label": AXIS_LABELS.get(axis, {}).get(label, f"{axis}_cluster_{label}"),
         }
         result["distances"][axis] = {
             str(i): float(d) for i, d in enumerate(squared_distances)
         }
 
-    print(json.dumps(result, indent=2, sort_keys=True))
+    if getattr(args, "format", "table") == "json":
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return
+
+    axes = sorted(result["clusters"].keys())
+    print(f"Seed: {result['seed']}")
+    print()
+    print(f"{'Axis':<10} {'Cluster':<8} {'Label'}")
+    print(f"{'-' * 10} {'-' * 8} {'-' * 24}")
+    for axis in axes:
+        cluster = result["clusters"][axis]["cluster"]
+        label = result["clusters"][axis]["label"]
+        print(f"{axis:<10} {cluster:<8} {label}")
 
 
 def export_features(args):
@@ -598,6 +800,10 @@ def main():
     fit.add_argument("--include-comets", action="store_true")
     fit.add_argument("--train-every", type=int, default=1)
     fit.add_argument("--profile-every", type=int, default=1)
+    fit.add_argument("--estimation", action="store_true")
+    fit.add_argument("--estimation-train-samples", type=int, default=100000)
+    fit.add_argument("--estimation-profile-samples", type=int, default=200000)
+    fit.add_argument("--estimation-seed", type=int, default=12345)
     fit.add_argument("--random-state", type=int, default=12345)
     fit.add_argument("--model-out", default="orbit_cluster_model.joblib")
     fit.add_argument("--profiles-out", default="orbit_cluster_profiles.csv")
@@ -606,6 +812,7 @@ def main():
     classify = sub.add_parser("classify")
     classify.add_argument("--model", required=True)
     classify.add_argument("--seed", type=int, required=True)
+    classify.add_argument("--format", choices=["table", "json"], default="table")
     classify.set_defaults(func=classify_seed)
 
     export = sub.add_parser("export-features")

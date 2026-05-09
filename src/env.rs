@@ -139,14 +139,14 @@ impl StepCaches {
 }
 
 // Reward-shaping constants (potential-based, Ng et al. 1999).
-pub const SHAPING_SCALE: f32 = 0.20;
+pub const SHAPING_SCALE: f32 = 0.002; // Changed from 0.2
 // Discount factor used by the potential-based shaping term `F = γΦ' − Φ`.
 // MUST equal the PPO discount applied by the Python trainer (currently
 // 0.995 in `train_self_play_aut.py`) so the Ng/Harada/Russell (1999)
 // policy-invariance guarantee holds exactly. If you change one, change both.
 pub const SHAPING_GAMMA: f32 = 0.995;
-pub const INVALID_PENALTY: f32 = 0.01;
-pub const REWARD_CLIP: f32 = 1.2;
+pub const INVALID_PENALTY: f32 = 0.001; // Changed from 0.01
+pub const REWARD_CLIP: f32 = 1.05; // Changed from 1.2
 pub const TERMINAL_WIN: f32 = 1.0;
 pub const TERMINAL_LOSS: f32 = -1.0;
 

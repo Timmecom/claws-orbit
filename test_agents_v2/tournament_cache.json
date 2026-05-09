@@ -71,6 +71,1366 @@
         "wins_b": 1
       },
       "updated_at": "2026-05-07T04:53:14.809173+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:01:43.966853+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "right_label": "smoke7__16",
+      "right_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 11.0,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 969.1,
+        "avg_steps": 101.3,
+        "games": 10,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-08T23:01:43.966853+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "right_label": "bleed_03",
+      "right_spec": ".\\rule-agents\\bleed_03.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 15.2,
+        "avg_planets_b": 4.8,
+        "avg_ships_a": 1953.9,
+        "avg_ships_b": 886.5,
+        "avg_steps": 150.4,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 0.2,
+        "ties": 0,
+        "wins_a": 8,
+        "wins_b": 2
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "right_label": "bleed_03d",
+      "right_spec": ".\\rule-agents\\bleed_03d.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 5.3,
+        "avg_planets_b": 16.3,
+        "avg_ships_a": 609.3,
+        "avg_ships_b": 1325.1,
+        "avg_steps": 137.5,
+        "games": 10,
+        "survival_a": 0.3,
+        "survival_b": 0.7,
+        "ties": 0,
+        "wins_a": 3,
+        "wins_b": 7
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "right_label": "bleed_03e",
+      "right_spec": ".\\rule-agents\\bleed_03e.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 3.9,
+        "avg_planets_b": 18.8,
+        "avg_ships_a": 488.0,
+        "avg_ships_b": 1568.4,
+        "avg_steps": 150.6,
+        "games": 10,
+        "survival_a": 0.2,
+        "survival_b": 0.8,
+        "ties": 0,
+        "wins_a": 2,
+        "wins_b": 8
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 5.7,
+        "avg_planets_b": 16.4,
+        "avg_ships_a": 736.4,
+        "avg_ships_b": 1508.7,
+        "avg_steps": 158.0,
+        "games": 10,
+        "survival_a": 0.3,
+        "survival_b": 0.7,
+        "ties": 0,
+        "wins_a": 3,
+        "wins_b": 7
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:25:19.427430+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 4.2,
+        "avg_planets_b": 18.1,
+        "avg_ships_a": 473.8,
+        "avg_ships_b": 1277.9,
+        "avg_steps": 134.9,
+        "games": 10,
+        "survival_a": 0.2,
+        "survival_b": 0.8,
+        "ties": 0,
+        "wins_a": 2,
+        "wins_b": 8
+      },
+      "updated_at": "2026-05-08T23:25:19.427430+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\",\"sha256\":\"230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke5__12.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+        "sha256": "230a35a256d64a9324c7b16f348c72cff014edc060af73cb793dfe8361cab7e2",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip"
+      },
+      "left_label": "smoke5__12",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke5__12.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 5.9,
+        "avg_planets_b": 16.7,
+        "avg_ships_a": 644.4,
+        "avg_ships_b": 1734.8,
+        "avg_steps": 152.0,
+        "games": 10,
+        "survival_a": 0.3,
+        "survival_b": 0.7,
+        "ties": 0,
+        "wins_a": 3,
+        "wins_b": 7
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "right_label": "bleed_03",
+      "right_spec": ".\\rule-agents\\bleed_03.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 17.8,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 1817.7,
+        "avg_ships_b": 0.0,
+        "avg_steps": 110.5,
+        "games": 10,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 10,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:01:43.966853+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "right_label": "bleed_03d",
+      "right_spec": ".\\rule-agents\\bleed_03d.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 12.6,
+        "avg_planets_b": 8.8,
+        "avg_ships_a": 1367.4,
+        "avg_ships_b": 2068.2,
+        "avg_steps": 171.8,
+        "games": 10,
+        "survival_a": 0.7,
+        "survival_b": 0.3,
+        "ties": 0,
+        "wins_a": 7,
+        "wins_b": 3
+      },
+      "updated_at": "2026-05-08T23:01:43.966853+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:01:43.966853+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "right_label": "bleed_03e",
+      "right_spec": ".\\rule-agents\\bleed_03e.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 13.7,
+        "avg_planets_b": 10.4,
+        "avg_ships_a": 1971.2,
+        "avg_ships_b": 2470.6,
+        "avg_steps": 177.2,
+        "games": 10,
+        "survival_a": 0.6,
+        "survival_b": 0.4,
+        "ties": 0,
+        "wins_a": 6,
+        "wins_b": 4
+      },
+      "updated_at": "2026-05-08T23:01:43.966853+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:01:43.966853+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 11.6,
+        "avg_planets_b": 8.4,
+        "avg_ships_a": 1056.7,
+        "avg_ships_b": 2021.0,
+        "avg_steps": 163.9,
+        "games": 10,
+        "survival_a": 0.7,
+        "survival_b": 0.3,
+        "ties": 0,
+        "wins_a": 7,
+        "wins_b": 3
+      },
+      "updated_at": "2026-05-08T23:01:43.966853+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:25:19.427430+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 15.8,
+        "avg_planets_b": 5.6,
+        "avg_ships_a": 1530.6,
+        "avg_ships_b": 1290.9,
+        "avg_steps": 150.8,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 0.2,
+        "ties": 0,
+        "wins_a": 8,
+        "wins_b": 2
+      },
+      "updated_at": "2026-05-08T23:25:19.427430+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\",\"sha256\":\"804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b\",\"spec\":\".\\\\rl\\\\checkpoints\\\\training_stage_1\\\\smoke7__16.zip\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+        "sha256": "804534d662fb52e72f3e69a93711c52efc7ad676c4498793e22c9ec1d664161b",
+        "spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip"
+      },
+      "left_label": "smoke7__16",
+      "left_spec": ".\\rl\\checkpoints\\training_stage_1\\smoke7__16.zip",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 14.6,
+        "avg_planets_b": 5.6,
+        "avg_ships_a": 1312.0,
+        "avg_ships_b": 1759.2,
+        "avg_steps": 149.1,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 0.2,
+        "ties": 0,
+        "wins_a": 8,
+        "wins_b": 2
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03b.py\",\"sha256\":\"cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d\",\"spec\":\".\\\\rule-agents\\\\bleed_03b.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03b.py",
+        "sha256": "cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d",
+        "spec": ".\\rule-agents\\bleed_03b.py"
+      },
+      "right_label": "bleed_03b",
+      "right_spec": ".\\rule-agents\\bleed_03b.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 25.6,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 4197.9,
+        "avg_steps": 193.7,
+        "games": 10,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03c.py\",\"sha256\":\"f9df22976ddad55ba53ad7483370c1f2369564eae2bba2bcdb79000915bd443c\",\"spec\":\".\\\\rule-agents\\\\bleed_03c.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03c.py",
+        "sha256": "f9df22976ddad55ba53ad7483370c1f2369564eae2bba2bcdb79000915bd443c",
+        "spec": ".\\rule-agents\\bleed_03c.py"
+      },
+      "right_label": "bleed_03c",
+      "right_spec": ".\\rule-agents\\bleed_03c.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.7,
+        "avg_planets_b": 23.8,
+        "avg_ships_a": 264.1,
+        "avg_ships_b": 2936.3,
+        "avg_steps": 190.1,
+        "games": 10,
+        "survival_a": 0.1,
+        "survival_b": 0.9,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 9
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "right_label": "bleed_03d",
+      "right_spec": ".\\rule-agents\\bleed_03d.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 25.8,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 2731.9,
+        "avg_steps": 148.4,
+        "games": 10,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "right_label": "bleed_03e",
+      "right_spec": ".\\rule-agents\\bleed_03e.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 2.5,
+        "avg_planets_b": 23.6,
+        "avg_ships_a": 198.8,
+        "avg_ships_b": 2877.8,
+        "avg_steps": 162.6,
+        "games": 10,
+        "survival_a": 0.1,
+        "survival_b": 0.9,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 9
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 4.6,
+        "avg_planets_b": 21.1,
+        "avg_ships_a": 3064.0,
+        "avg_ships_b": 3552.7,
+        "avg_steps": 207.7,
+        "games": 10,
+        "survival_a": 0.2,
+        "survival_b": 0.9,
+        "ties": 0,
+        "wins_a": 2,
+        "wins_b": 8
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 25.4,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 3287.1,
+        "avg_steps": 188.7,
+        "games": 10,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03.py\",\"sha256\":\"c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10\",\"spec\":\".\\\\rule-agents\\\\bleed_03.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03.py",
+        "sha256": "c896ae2a2711955aa977a13445407e1b4272c9621c310c14c34e72198ea3ef10",
+        "spec": ".\\rule-agents\\bleed_03.py"
+      },
+      "left_label": "bleed_03",
+      "left_spec": ".\\rule-agents\\bleed_03.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 25.7,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 2542.6,
+        "avg_steps": 158.2,
+        "games": 10,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03b.py\",\"sha256\":\"cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d\",\"spec\":\".\\\\rule-agents\\\\bleed_03b.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03c.py\",\"sha256\":\"f9df22976ddad55ba53ad7483370c1f2369564eae2bba2bcdb79000915bd443c\",\"spec\":\".\\\\rule-agents\\\\bleed_03c.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03b.py",
+        "sha256": "cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d",
+        "spec": ".\\rule-agents\\bleed_03b.py"
+      },
+      "left_label": "bleed_03b",
+      "left_spec": ".\\rule-agents\\bleed_03b.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03c.py",
+        "sha256": "f9df22976ddad55ba53ad7483370c1f2369564eae2bba2bcdb79000915bd443c",
+        "spec": ".\\rule-agents\\bleed_03c.py"
+      },
+      "right_label": "bleed_03c",
+      "right_spec": ".\\rule-agents\\bleed_03c.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 11.4,
+        "avg_planets_b": 13.4,
+        "avg_ships_a": 13632.5,
+        "avg_ships_b": 16026.6,
+        "avg_steps": 498.0,
+        "games": 10,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 1,
+        "wins_a": 3,
+        "wins_b": 6
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03b.py\",\"sha256\":\"cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d\",\"spec\":\".\\\\rule-agents\\\\bleed_03b.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03b.py",
+        "sha256": "cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d",
+        "spec": ".\\rule-agents\\bleed_03b.py"
+      },
+      "left_label": "bleed_03b",
+      "left_spec": ".\\rule-agents\\bleed_03b.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "right_label": "bleed_03d",
+      "right_spec": ".\\rule-agents\\bleed_03d.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 13.1,
+        "avg_planets_b": 12.4,
+        "avg_ships_a": 5354.6,
+        "avg_ships_b": 10481.7,
+        "avg_steps": 369.3,
+        "games": 10,
+        "survival_a": 0.9,
+        "survival_b": 0.7,
+        "ties": 0,
+        "wins_a": 4,
+        "wins_b": 6
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03b.py\",\"sha256\":\"cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d\",\"spec\":\".\\\\rule-agents\\\\bleed_03b.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03b.py",
+        "sha256": "cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d",
+        "spec": ".\\rule-agents\\bleed_03b.py"
+      },
+      "left_label": "bleed_03b",
+      "left_spec": ".\\rule-agents\\bleed_03b.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "right_label": "bleed_03e",
+      "right_spec": ".\\rule-agents\\bleed_03e.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 7.8,
+        "avg_planets_b": 16.9,
+        "avg_ships_a": 10310.6,
+        "avg_ships_b": 18767.8,
+        "avg_steps": 498.0,
+        "games": 10,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 10
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03b.py\",\"sha256\":\"cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d\",\"spec\":\".\\\\rule-agents\\\\bleed_03b.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T01:15:08.313015+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03b.py",
+        "sha256": "cb1925cab8cad58115aff4bfd5bd3a4cad9a32381d16bfba8c121e020296517d",
+        "spec": ".\\rule-agents\\bleed_03b.py"
+      },
+      "left_label": "bleed_03b",
+      "left_spec": ".\\rule-agents\\bleed_03b.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 13.3,
+        "avg_planets_b": 10.4,
+        "avg_ships_a": 15498.6,
+        "avg_ships_b": 12839.2,
+        "avg_steps": 498.0,
+        "games": 10,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 7,
+        "wins_b": 3
+      },
+      "updated_at": "2026-05-09T01:15:08.313015+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "left_label": "bleed_03d",
+      "left_spec": ".\\rule-agents\\bleed_03d.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "right_label": "bleed_03e",
+      "right_spec": ".\\rule-agents\\bleed_03e.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 17.4,
+        "avg_planets_b": 8.3,
+        "avg_ships_a": 8432.2,
+        "avg_ships_b": 3611.0,
+        "avg_steps": 303.1,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 0.6,
+        "ties": 0,
+        "wins_a": 8,
+        "wins_b": 2
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "left_label": "bleed_03d",
+      "left_spec": ".\\rule-agents\\bleed_03d.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 16.7,
+        "avg_planets_b": 8.1,
+        "avg_ships_a": 18755.6,
+        "avg_ships_b": 6805.7,
+        "avg_steps": 464.5,
+        "games": 10,
+        "survival_a": 0.9,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 9,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:25:19.427430+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "left_label": "bleed_03d",
+      "left_spec": ".\\rule-agents\\bleed_03d.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 13.8,
+        "avg_planets_b": 12.1,
+        "avg_ships_a": 4296.0,
+        "avg_ships_b": 1997.2,
+        "avg_steps": 226.9,
+        "games": 10,
+        "survival_a": 0.5,
+        "survival_b": 0.7,
+        "ties": 0,
+        "wins_a": 5,
+        "wins_b": 5
+      },
+      "updated_at": "2026-05-08T23:25:19.427430+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03d.py\",\"sha256\":\"59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631\",\"spec\":\".\\\\rule-agents\\\\bleed_03d.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03d.py",
+        "sha256": "59ff77e36c40ef2428efbb89234fce5b5b6c9fcf4fde8462cd97d4414af39631",
+        "spec": ".\\rule-agents\\bleed_03d.py"
+      },
+      "left_label": "bleed_03d",
+      "left_spec": ".\\rule-agents\\bleed_03d.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 13.9,
+        "avg_planets_b": 11.9,
+        "avg_ships_a": 1692.3,
+        "avg_ships_b": 2867.2,
+        "avg_steps": 229.1,
+        "games": 10,
+        "survival_a": 0.6,
+        "survival_b": 0.5,
+        "ties": 0,
+        "wins_a": 5,
+        "wins_b": 5
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T22:14:46.350418+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "left_label": "bleed_03e",
+      "left_spec": ".\\rule-agents\\bleed_03e.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "right_label": "bleed_03f",
+      "right_spec": ".\\rule-agents\\bleed_03f.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 16.2,
+        "avg_planets_b": 8.4,
+        "avg_ships_a": 17793.3,
+        "avg_ships_b": 11076.9,
+        "avg_steps": 498.0,
+        "games": 10,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 9,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-08T22:14:46.350418+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:25:19.427430+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "left_label": "bleed_03e",
+      "left_spec": ".\\rule-agents\\bleed_03e.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 14.0,
+        "avg_planets_b": 11.5,
+        "avg_ships_a": 8702.7,
+        "avg_ships_b": 6241.0,
+        "avg_steps": 364.4,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 0.8,
+        "ties": 0,
+        "wins_a": 6,
+        "wins_b": 4
+      },
+      "updated_at": "2026-05-08T23:25:19.427430+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03e.py\",\"sha256\":\"e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140\",\"spec\":\".\\\\rule-agents\\\\bleed_03e.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03e.py",
+        "sha256": "e7cdcf5b1f124011f6290cf0e65673dd8871ac4d1ccbe50a7fdcdc474f4a0140",
+        "spec": ".\\rule-agents\\bleed_03e.py"
+      },
+      "left_label": "bleed_03e",
+      "left_spec": ".\\rule-agents\\bleed_03e.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 10.3,
+        "avg_planets_b": 16.0,
+        "avg_ships_a": 1518.3,
+        "avg_ships_b": 4054.7,
+        "avg_steps": 245.1,
+        "games": 10,
+        "survival_a": 0.6,
+        "survival_b": 0.6,
+        "ties": 0,
+        "wins_a": 4,
+        "wins_b": 6
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-08T23:25:19.427430+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "left_label": "bleed_03f",
+      "left_spec": ".\\rule-agents\\bleed_03f.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "right_label": "bleed_03g",
+      "right_spec": ".\\rule-agents\\bleed_03g.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 4.3,
+        "avg_planets_b": 20.1,
+        "avg_ships_a": 4657.5,
+        "avg_ships_b": 11769.0,
+        "avg_steps": 387.3,
+        "games": 10,
+        "survival_a": 0.6,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 9
+      },
+      "updated_at": "2026-05-08T23:25:19.427430+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03f.py\",\"sha256\":\"d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c\",\"spec\":\".\\\\rule-agents\\\\bleed_03f.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03f.py",
+        "sha256": "d02c6f1945160940b2aa17129cc91d75ad6c749f8db1756caa69f83e0be4849c",
+        "spec": ".\\rule-agents\\bleed_03f.py"
+      },
+      "left_label": "bleed_03f",
+      "left_spec": ".\\rule-agents\\bleed_03f.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 3.9,
+        "avg_planets_b": 21.3,
+        "avg_ships_a": 2880.9,
+        "avg_ships_b": 14704.6,
+        "avg_steps": 432.2,
+        "games": 10,
+        "survival_a": 0.8,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 9
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
+    },
+    "{\"backend\":\"python_orbit_wars_v2\",\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03g.py\",\"sha256\":\"df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14\",\"spec\":\".\\\\rule-agents\\\\bleed_03g.py\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rule-agents\\\\bleed_03h.py\",\"sha256\":\"cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7\",\"spec\":\".\\\\rule-agents\\\\bleed_03h.py\"},\"schema_version\":1,\"settings\":{\"fill\":null,\"n\":10,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-09T00:17:05.034420+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03g.py",
+        "sha256": "df054002a8bf745d71ac06b27922d33b0e2b55b3e7948a7daf1ae780736dcc14",
+        "spec": ".\\rule-agents\\bleed_03g.py"
+      },
+      "left_label": "bleed_03g",
+      "left_spec": ".\\rule-agents\\bleed_03g.py",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rule-agents\\bleed_03h.py",
+        "sha256": "cba07dcc81b58083970c446d931b01521c093efc627840cea94655f271f298e7",
+        "spec": ".\\rule-agents\\bleed_03h.py"
+      },
+      "right_label": "bleed_03h",
+      "right_spec": ".\\rule-agents\\bleed_03h.py",
+      "settings": {
+        "fill": null,
+        "n": 10,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 14.4,
+        "avg_planets_b": 12.3,
+        "avg_ships_a": 1993.0,
+        "avg_ships_b": 4110.4,
+        "avg_steps": 307.7,
+        "games": 10,
+        "survival_a": 0.7,
+        "survival_b": 0.5,
+        "ties": 0,
+        "wins_a": 5,
+        "wins_b": 5
+      },
+      "updated_at": "2026-05-09T00:17:05.034420+00:00"
     }
   },
   "schema_version": 1

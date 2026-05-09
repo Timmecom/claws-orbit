@@ -1,8 +1,10 @@
-python .\python_version\train_self_play_aut_updated.py --run-name smoke9__ --load-model .\rl\checkpoints\training_stage_1\smoke7__13.zip --learning-rate 0.00003
+python .\python_version\train_self_play_aut_updated.py --run-name smoke10a__ --load-model .\rl\checkpoints\training_stage_1\smoke10a__16.zip --learning-rate 0.00002 --start-gen 17
 
 python test_agents_v1\tournament.py --config test_agents_v1\tournament_ranked_rounds.json
 
-python .\test_agents_v1\watch.py .\rl\checkpoints\training_stage_1\smoke9__8.zip .\rl\checkpoints\training_stage_1\smoke7__16.zip --players 2 --open --policy-mode deterministic --seed 19
+python .\test_agents_v2\watch.py .\rl\checkpoints\training_stage_1\smoke10a__14.zip .\rl\checkpoints\training_stage_1\smoke9__16.zip .\rl\checkpoints\training_stage_1\smoke9__13.zip .\rl\checkpoints\training_stage_1\smoke10a__13.zip --policy-mode deterministic --players 4 --open --seed 11
+
+python orbit_cluster.py classify --model .\orbit_cluster_model_1m.joblib --seed 11
 
 
 ####
