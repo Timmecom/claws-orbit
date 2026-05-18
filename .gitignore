@@ -28,6 +28,7 @@ SPACES.md
 test_agents_v1/*cache*.json
 test_agents_v1/sample*/
 test_agents_v1/*results/
+test_agents_v2/.package_cache/
 
 test_agents_v2/
 

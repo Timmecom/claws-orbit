@@ -62,10 +62,21 @@ _SO_NAME = "orbit_wars_rs.cpython-311-x86_64-linux-gnu.so"
 def _find_orbit_wars_so() -> Path | None:
     """Locate the compiled orbit_wars_rs .so for Python 3.11 / Linux x86_64."""
     so_name = _SO_NAME
+    # 1. Check inside the installed orbit_wars_rs package directory
+    try:
+        import orbit_wars_rs as _m
+        pkg_dir = Path(_m.__file__).parent
+        p = pkg_dir / so_name
+        if p.exists():
+            return p
+    except Exception:
+        pass
+    # 2. Scan sys.path entries directly
     for sp in sys.path:
         p = Path(sp) / so_name
         if p.exists():
             return p
+    # 3. maturin build output
     for p in (REPO_ROOT / "target").rglob(so_name):
         return p
     return None

@@ -552,7 +552,7 @@ def _build_obs(obs, player_id, num_agents):
         if len(where) == 0:
             continue
         pi = int(where[0])
-        comet_path_for_planet[pi] = path
+        comet_path_for_planet[pi] = [tuple(pt) for pt in path]
         comet_idx_for_planet[pi] = base_idx
 
     planet_pos = _ors.rs_predict_planet_positions(
