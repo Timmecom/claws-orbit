@@ -184,6 +184,7 @@ pub struct CometGroup {
     pub path_index: i64, // starts at -1
 }
 
+#[derive(Clone)]
 pub struct OrbitEnv {
     pub planets: Vec<Planet>,
     pub initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)>,
@@ -2159,5 +2160,165 @@ impl OrbitEnv {
             slot += 1;
         }
         invalid
+    }
+
+    /// Reconstruct a playable `OrbitEnv` from raw Kaggle observation data.
+    /// Used by `rs_mcts_rollout` to rebuild game state without the training harness.
+    pub fn from_rollout_state(
+        planets: &[(usize, i32, f64, f64, f64, f64, f64)], // (id,owner,x,y,radius,ships,prod)
+        init_xy: &[[f64; 2]],                               // init (x,y) parallel to planets
+        fleets: &[(usize, i32, f64, f64, f64, usize, f64)], // (id,owner,x,y,angle,from_pid,ships)
+        comet_groups: &[(Vec<usize>, Vec<Vec<(f64, f64)>>, i64)], // (planet_ids,paths,path_index)
+        step_count: usize,
+        angular_velocity: f64,
+        num_agents: usize,
+        seed: u64,
+    ) -> OrbitEnv {
+        let comet_planet_ids: std::collections::HashSet<usize> = comet_groups
+            .iter()
+            .flat_map(|(pids, _, _)| pids.iter().copied())
+            .collect();
+
+        let env_planets: Vec<Planet> = planets
+            .iter()
+            .zip(init_xy.iter())
+            .map(|(&(id, owner, x, y, radius, ships, production), &[ix, iy])| Planet {
+                id,
+                owner,
+                x,
+                y,
+                radius,
+                ships,
+                production,
+                init_x: ix,
+                init_y: iy,
+                is_comet: comet_planet_ids.contains(&id),
+                vx: 0.0,
+                vy: 0.0,
+            })
+            .collect();
+
+        let env_fleets: Vec<Fleet> = fleets
+            .iter()
+            .map(|&(id, owner, x, y, angle, from_planet_id, ships)| Fleet {
+                id,
+                owner,
+                x,
+                y,
+                angle,
+                from_planet_id,
+                ships,
+            })
+            .collect();
+
+        let env_comets: Vec<CometGroup> = comet_groups
+            .iter()
+            .map(|(pids, paths, path_index)| CometGroup {
+                planet_ids: pids.clone(),
+                paths: paths.clone(),
+                path_index: *path_index,
+            })
+            .collect();
+
+        let next_fleet_id = env_fleets.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        let next_planet_id = env_planets.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+
+        // initial_planets: same format as OrbitEnv field, using init_xy
+        let initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)> = planets
+            .iter()
+            .zip(init_xy.iter())
+            .map(|(&(id, owner, _x, _y, radius, ships, production), &[ix, iy])| {
+                (id, owner, ix, iy, radius, ships, production)
+            })
+            .collect();
+
+        OrbitEnv {
+            planets: env_planets,
+            initial_planets,
+            fleets: env_fleets,
+            comets: env_comets,
+            next_fleet_id,
+            next_planet_id,
+            step_count,
+            angular_velocity,
+            num_agents,
+            episode_seed: seed,
+            next_reset_seed: seed.wrapping_add(1),
+            opp_rng: ChaCha8Rng::seed_from_u64(seed),
+            done: false,
+            rewards: vec![0.0f32; num_agents],
+            phi_prev: vec![0.0f64; num_agents],
+            prod_per_planet_initial: 0.0,
+        }
+    }
+}
+
+/// Generate raw `(planet_id, angle, ships)` actions for one player without StepCaches.
+/// Output slice must have length `ACTION_DIM`. Planets without ships or not owned are skipped.
+pub(crate) fn fill_random_raw_actions(
+    env: &OrbitEnv,
+    player_id: usize,
+    rng: &mut impl Rng,
+    out: &mut [f64],
+) {
+    debug_assert_eq!(out.len(), ACTION_DIM);
+    out.chunks_exact_mut(3).for_each(|c| {
+        c[0] = -1.0;
+        c[1] = 0.0;
+        c[2] = 0.0;
+    });
+    let n = env.planets.len();
+    if n < 2 {
+        return;
+    }
+    let mut slot = 0usize;
+    for pi in 0..n {
+        if slot >= MAX_ACTIONS {
+            break;
+        }
+        let src = &env.planets[pi];
+        if src.owner != player_id as i32 || src.ships < 1.0 {
+            continue;
+        }
+        if !rng.gen_bool(0.5) {
+            continue;
+        }
+        let t_raw = rng.gen_range(0..n - 1);
+        let tgt_idx = if t_raw >= pi { t_raw + 1 } else { t_raw };
+        let tgt = &env.planets[tgt_idx];
+        const FRACS: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
+        let ships = (src.ships * FRACS[rng.gen_range(0..4)]).max(1.0);
+        let angle = (tgt.y - src.y).atan2(tgt.x - src.x);
+        out[slot * 3] = src.id as f64;
+        out[slot * 3 + 1] = angle;
+        out[slot * 3 + 2] = ships;
+        slot += 1;
+    }
+}
+
+/// Binary 1/0 score: 1.0 if `player_id` has strictly more total ships than every opponent.
+pub(crate) fn binary_score(env: &OrbitEnv, player_id: usize) -> f64 {
+    let mut per = vec![0.0f64; env.num_agents];
+    for p in &env.planets {
+        if p.owner >= 0 && (p.owner as usize) < env.num_agents {
+            per[p.owner as usize] += p.ships;
+        }
+    }
+    for f in &env.fleets {
+        if (f.owner as usize) < env.num_agents {
+            per[f.owner as usize] += f.ships;
+        }
+    }
+    let mine = per[player_id];
+    let best_enemy = per
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != player_id)
+        .map(|(_, &s)| s)
+        .fold(0.0f64, f64::max);
+    if mine > best_enemy {
+        1.0
+    } else {
+        0.0
     }
 }

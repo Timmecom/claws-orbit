@@ -13,6 +13,8 @@ use numpy::{
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 
 /// Free-standing point-to-segment distance function mirroring
@@ -2153,12 +2155,236 @@ fn rs_inbound_counts<'py>(
         .unwrap())
 }
 
+/// Run `n_steps` random-action steps from `base` and return the rollout score.
+/// `check1` and `check2` are absolute simulation-step indices (1-indexed, step 1 =
+/// the candidate-action step that was already applied before this call).
+fn run_random_rollout(
+    base: &OrbitEnv,
+    player_id: usize,
+    n_steps: usize,
+    weighted: bool,
+    check1: usize,
+    check2: usize,
+    rng: &mut ChaCha8Rng,
+) -> f64 {
+    let mut env = base.clone();
+    let n_agents = env.num_agents;
+    let mut bufs: Vec<Vec<f64>> = (0..n_agents).map(|_| vec![0.0f64; ACTION_DIM]).collect();
+    let mut v1 = -1.0f64;
+    let mut v2 = -1.0f64;
+    // Score after the candidate step (sim-step 1) is the starting state of this fn
+    let mut v3 = env::binary_score(&env, player_id);
+
+    for step in 1..=n_steps {
+        if env.done {
+            break;
+        }
+        for pid in 0..n_agents {
+            env::fill_random_raw_actions(&env, pid, rng, &mut bufs[pid]);
+        }
+        let refs: Vec<&[f64]> = bufs.iter().map(|v| v.as_slice()).collect();
+        env.step(&refs);
+
+        let score = if env.done {
+            if env.rewards[player_id] > 0.0 {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            env::binary_score(&env, player_id)
+        };
+
+        if weighted {
+            // step here is 1-indexed relative to this random phase; absolute sim-step = step + 1
+            let abs_step = step + 1;
+            if abs_step == check1 && v1 < 0.0 {
+                v1 = score;
+            }
+            if abs_step == check2 && v2 < 0.0 {
+                v2 = score;
+            }
+        }
+        v3 = score;
+
+        if env.done {
+            break;
+        }
+    }
+
+    // Fill unset checkpoints with last score
+    if v1 < 0.0 {
+        v1 = v3;
+    }
+    if v2 < 0.0 {
+        v2 = v3;
+    }
+
+    if weighted {
+        0.2 * v1 + 0.3 * v2 + 0.4 * v3
+    } else {
+        v3
+    }
+}
+
+/// MCTS-style rollout evaluation for packaged Kaggle submissions.
+///
+/// For each of `my_candidates` actions (M actions for `player_id`):
+///   1. Apply the candidate action + `opponent_actions` simultaneously (one step).
+///   2. Run `n_rollouts` independent random-play continuations for `horizon - 1` more steps.
+///   3. Return the mean rollout score across all `n_rollouts`.
+///
+/// Scoring (per rollout): binary win/loss (1.0/0.0) at step `horizon` unless
+/// `weighted_scoring` is set, in which case `0.2·V(Y/3) + 0.3·V(2Y/3) + 0.4·V(Y)`.
+///
+/// All M×X rollouts run in parallel via Rayon (GIL released for the full computation).
+#[pyfunction]
+#[pyo3(signature = (
+    planets, init_xy, fleets, comet_groups,
+    step_count, angular_velocity, num_agents, player_id,
+    my_candidates, opponent_actions,
+    n_rollouts, horizon, weighted_scoring, base_seed
+))]
+#[allow(clippy::too_many_arguments)]
+fn rs_mcts_rollout(
+    py: Python<'_>,
+    planets: Vec<(usize, i32, f64, f64, f64, f64, f64)>,
+    init_xy: PyReadonlyArray2<f64>,
+    fleets: Vec<(usize, i32, f64, f64, f64, usize, f64)>,
+    comet_groups: Vec<(Vec<usize>, Vec<Vec<(f64, f64)>>, i64)>,
+    step_count: usize,
+    angular_velocity: f64,
+    num_agents: usize,
+    player_id: usize,
+    my_candidates: Vec<Vec<(f64, f64, f64)>>,
+    opponent_actions: Vec<(usize, Vec<(f64, f64, f64)>)>,
+    n_rollouts: usize,
+    horizon: usize,
+    weighted_scoring: bool,
+    base_seed: u64,
+) -> PyResult<Py<PyArray1<f64>>> {
+    let init_xy_s = init_xy.as_slice()?;
+    // Safety: reshape raw f64 slice into &[[f64; 2]] view
+    let n_planets = planets.len();
+    if init_xy_s.len() != n_planets * 2 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "init_xy must have shape (n_planets, 2)",
+        ));
+    }
+    let init_xy_pairs: Vec<[f64; 2]> = init_xy_s
+        .chunks_exact(2)
+        .map(|c| [c[0], c[1]])
+        .collect();
+
+    let m = my_candidates.len();
+    if m == 0 {
+        let scores: Vec<f64> = vec![];
+        return Ok(Python::with_gil(|py| scores.into_pyarray(py).into()));
+    }
+
+    let horizon = horizon.max(1);
+    let check1 = horizon / 3;
+    let check2 = 2 * horizon / 3;
+
+    let scores: Vec<f64> = py.allow_threads(|| {
+        // Reconstruct base game state once
+        let env_start = OrbitEnv::from_rollout_state(
+            &planets,
+            &init_xy_pairs,
+            &fleets,
+            &comet_groups,
+            step_count,
+            angular_velocity,
+            num_agents,
+            base_seed,
+        );
+
+        // Pre-build flat action buffers for each opponent (raw planet_id/angle/ships format)
+        let opp_bufs: Vec<(usize, Vec<f64>)> = opponent_actions
+            .iter()
+            .map(|(opp_pid, moves)| {
+                let mut buf = vec![-1.0f64; ACTION_DIM];
+                for (k, &(planet_id, angle, ships)) in moves.iter().take(MAX_ACTIONS).enumerate() {
+                    buf[k * 3] = planet_id;
+                    buf[k * 3 + 1] = angle;
+                    buf[k * 3 + 2] = ships;
+                }
+                (*opp_pid, buf)
+            })
+            .collect();
+
+        // Step 1 per candidate: apply candidate + opponent actions → M post-step-1 states
+        let after_step1: Vec<OrbitEnv> = my_candidates
+            .par_iter()
+            .map(|cand| {
+                let mut env = env_start.clone();
+                // Build per-player action arrays (all no-op sentinel to start)
+                let mut all_actions: Vec<Vec<f64>> =
+                    (0..num_agents).map(|_| vec![-1.0f64; ACTION_DIM]).collect();
+                // Our candidate
+                for (k, &(planet_id, angle, ships)) in cand.iter().take(MAX_ACTIONS).enumerate() {
+                    all_actions[player_id][k * 3] = planet_id;
+                    all_actions[player_id][k * 3 + 1] = angle;
+                    all_actions[player_id][k * 3 + 2] = ships;
+                }
+                // Opponents
+                for (opp_pid, buf) in &opp_bufs {
+                    if *opp_pid < num_agents {
+                        all_actions[*opp_pid].copy_from_slice(buf);
+                    }
+                }
+                let refs: Vec<&[f64]> = all_actions.iter().map(|v| v.as_slice()).collect();
+                env.step(&refs);
+                env
+            })
+            .collect();
+
+        // M × X rollout tasks in parallel
+        let tasks: Vec<(usize, usize)> = (0..m)
+            .flat_map(|ci| (0..n_rollouts).map(move |ri| (ci, ri)))
+            .collect();
+
+        let results: Vec<(usize, f64)> = tasks
+            .par_iter()
+            .map(|&(ci, ri)| {
+                let seed = base_seed.wrapping_add(ci as u64 * 100_000 + ri as u64 + 1);
+                let mut rng = ChaCha8Rng::seed_from_u64(seed);
+                let score = run_random_rollout(
+                    &after_step1[ci],
+                    player_id,
+                    horizon.saturating_sub(1),
+                    weighted_scoring,
+                    check1,
+                    check2,
+                    &mut rng,
+                );
+                (ci, score)
+            })
+            .collect();
+
+        // Average scores per candidate
+        let mut sums = vec![0.0f64; m];
+        let mut counts = vec![0usize; m];
+        for (ci, score) in results {
+            sums[ci] += score;
+            counts[ci] += 1;
+        }
+        sums.iter()
+            .zip(counts.iter())
+            .map(|(&s, &c)| if c > 0 { s / c as f64 } else { 0.0 })
+            .collect()
+    });
+
+    Ok(Python::with_gil(|py| scores.into_pyarray(py).into()))
+}
+
 #[pymodule]
 fn orbit_wars_rs(_py: Python, m: &PyModule) -> PyResult<()> {
     m.add_class::<VectorizedOrbitWars>()?;
     m.add_function(wrap_pyfunction!(point_to_segment_distance, m)?)?;
     m.add_function(wrap_pyfunction!(rs_predict_planet_positions, m)?)?;
     m.add_function(wrap_pyfunction!(rs_inbound_counts, m)?)?;
+    m.add_function(wrap_pyfunction!(rs_mcts_rollout, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("ACTION_DIM", ACTION_DIM)?;
     m.add("MAX_PLANETS", MAX_PLANETS)?;
