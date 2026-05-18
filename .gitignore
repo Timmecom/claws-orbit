@@ -20,6 +20,7 @@ dist/
 
 out*.txt
 dummy_bench.onnx
+submissions/*.tar.gz
 
 rule-agents/
 SPACES.md
