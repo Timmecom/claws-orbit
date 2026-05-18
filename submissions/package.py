@@ -55,6 +55,21 @@ MID_RADIUS = 25.0
 INBOUND_HORIZON = 120
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
 
+# Compiled Rust extension for Kaggle's Python 3.11 / Linux x86_64 environment.
+_SO_NAME = "orbit_wars_rs.cpython-311-x86_64-linux-gnu.so"
+
+
+def _find_orbit_wars_so() -> Path | None:
+    """Locate the compiled orbit_wars_rs .so for Python 3.11 / Linux x86_64."""
+    so_name = _SO_NAME
+    for sp in sys.path:
+        p = Path(sp) / so_name
+        if p.exists():
+            return p
+    for p in (REPO_ROOT / "target").rglob(so_name):
+        return p
+    return None
+
 # Constants captured from `orbit_wars_rs` at packaging time. Substituted into
 # the bundled envs/orbit_env.py and into the generated main.py.
 RUST_SCALAR_CONSTS = (
@@ -774,6 +789,16 @@ def main() -> None:
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package] generated main.py ({len(main_src):,} chars)")
 
+        # 5b. Bundle orbit_wars_rs .so for Rust-accelerated physics
+        so_path = _find_orbit_wars_so()
+        if so_path is None:
+            raise SystemExit(
+                f"Cannot find {_SO_NAME}. "
+                f"Run `maturin build --release` or `maturin develop` first."
+            )
+        shutil.copy2(so_path, stage / so_path.name)
+        print(f"[package] bundled {so_path.name} ({so_path.stat().st_size:,} bytes)")
+
         # 6. sanity import (catches AST-stripping mistakes before we tar)
         if not args.no_sanity:
             _import_sanity_check(stage)
@@ -798,7 +823,7 @@ def main() -> None:
                     top.add(parts[0])
             top.discard("")
             top.discard(".")
-        expected = {"main.py", "policy.pth", "envs", "gymnasium", "sb4"}
+        expected = {"main.py", "policy.pth", "envs", "gymnasium", "sb4", _SO_NAME}
         missing = expected - top
         extra = top - expected
         if missing:

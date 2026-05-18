@@ -1970,10 +1970,195 @@ impl VectorizedOrbitWars {
     }
 }
 
+/// Compute predicted planet positions for each timestep in [0, horizon].
+///
+/// Returns a (horizon+1, P, 2) C-contiguous float64 array.
+/// Mirrors `_predict_planet_positions` in submissions/_main_template.py exactly.
+#[pyfunction]
+fn rs_predict_planet_positions<'py>(
+    py: Python<'py>,
+    p_x: PyReadonlyArray1<f64>,
+    p_y: PyReadonlyArray1<f64>,
+    init_xy: PyReadonlyArray2<f64>,
+    is_comet: PyReadonlyArray1<bool>,
+    p_radius: PyReadonlyArray1<f64>,
+    comet_paths: Vec<Option<Vec<(f64, f64)>>>,
+    comet_base_indices: Vec<i64>,
+    angular_velocity: f64,
+    horizon: usize,
+) -> PyResult<&'py PyArray3<f64>> {
+    use env::{CENTER, ROTATION_RADIUS_LIMIT};
+
+    let px = p_x.as_array();
+    let py_arr = p_y.as_array();
+    let init = init_xy.as_array();
+    let comet = is_comet.as_array();
+    let radius = p_radius.as_array();
+    let n_planets = px.len();
+
+    // Precompute per-planet rotation state (matches Python's vectorised check)
+    let mut rotates = vec![false; n_planets];
+    let mut cur_angle = vec![0.0f64; n_planets];
+    let mut orbit_r = vec![0.0f64; n_planets];
+
+    for i in 0..n_planets {
+        if comet[i] {
+            continue;
+        }
+        let init_dx = init[[i, 0]] - CENTER;
+        let init_dy = init[[i, 1]] - CENTER;
+        let init_r = (init_dx * init_dx + init_dy * init_dy).sqrt();
+        if init_r + radius[i] < ROTATION_RADIUS_LIMIT {
+            let cx_now = px[i] - CENTER;
+            let cy_now = py_arr[i] - CENTER;
+            let r_now = (cx_now * cx_now + cy_now * cy_now).sqrt();
+            if r_now > 1e-6 {
+                rotates[i] = true;
+                cur_angle[i] = cy_now.atan2(cx_now);
+                orbit_r[i] = r_now;
+            }
+        }
+    }
+
+    // Output in C-contiguous order: out[t, i, coord] = out[t*n*2 + i*2 + coord]
+    let mut out = vec![0.0f64; (horizon + 1) * n_planets * 2];
+
+    for t in 0..=(horizon) {
+        let t_base = t * n_planets * 2;
+        for i in 0..n_planets {
+            let base = t_base + i * 2;
+            if comet[i] {
+                match comet_paths.get(i).and_then(|opt| opt.as_deref()) {
+                    Some(path) if !path.is_empty() => {
+                        let bi = comet_base_indices.get(i).copied().unwrap_or(0);
+                        let future_idx =
+                            (bi + t as i64).clamp(0, path.len() as i64 - 1) as usize;
+                        out[base] = path[future_idx].0;
+                        out[base + 1] = path[future_idx].1;
+                    }
+                    _ => {
+                        out[base] = px[i];
+                        out[base + 1] = py_arr[i];
+                    }
+                }
+            } else if rotates[i] {
+                let angle_t = cur_angle[i] + angular_velocity * t as f64;
+                out[base] = CENTER + orbit_r[i] * angle_t.cos();
+                out[base + 1] = CENTER + orbit_r[i] * angle_t.sin();
+            } else {
+                out[base] = px[i];
+                out[base + 1] = py_arr[i];
+            }
+        }
+    }
+
+    Ok(out
+        .into_pyarray(py)
+        .reshape([(horizon + 1), n_planets, 2])
+        .unwrap())
+}
+
+/// Compute per-planet inbound fleet counts for each owner slot [0..5].
+///
+/// `planet_pos` must be the C-contiguous (horizon+1, P, 2) array returned by
+/// `rs_predict_planet_positions`. Returns (P, 5) int64 inbound counts.
+/// Mirrors the inbound fleet simulation loop in submissions/_main_template.py.
+#[pyfunction]
+fn rs_inbound_counts<'py>(
+    py: Python<'py>,
+    f_x: PyReadonlyArray1<f64>,
+    f_y: PyReadonlyArray1<f64>,
+    f_angle: PyReadonlyArray1<f64>,
+    f_ships: PyReadonlyArray1<f64>,
+    f_owner: PyReadonlyArray1<i64>,
+    planet_pos: PyReadonlyArray3<f64>,
+    p_radius: PyReadonlyArray1<f64>,
+    horizon: usize,
+) -> PyResult<&'py PyArray2<i64>> {
+    let fx_s = f_x.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("f_x must be C-contiguous")
+    })?;
+    let fy_s = f_y.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("f_y must be C-contiguous")
+    })?;
+    let fa_s = f_angle.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("f_angle must be C-contiguous")
+    })?;
+    let fs_s = f_ships.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("f_ships must be C-contiguous")
+    })?;
+    let fo_s = f_owner.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("f_owner must be C-contiguous")
+    })?;
+    let pos_s = planet_pos.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("planet_pos must be C-contiguous")
+    })?;
+    let rad_s = p_radius.as_slice().map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("p_radius must be C-contiguous")
+    })?;
+
+    let n_fleets = fx_s.len();
+    let n_planets = rad_s.len();
+    let sun_r2 = env::SUN_RADIUS * env::SUN_RADIUS;
+
+    // Output: inbound[pi * 5 + o_i]
+    let mut inbound = vec![0i64; n_planets * 5];
+
+    for fi in 0..n_fleets {
+        let sp = env::fleet_speed(fs_s[fi]);
+        let mut fx = fx_s[fi];
+        let mut fy = fy_s[fi];
+        let dx_step = fa_s[fi].cos() * sp;
+        let dy_step = fa_s[fi].sin() * sp;
+        let o_i = fo_s[fi].clamp(0, 4) as usize;
+        let mut seen = vec![false; n_planets];
+
+        for t in 1..=horizon {
+            let nx = fx + dx_step;
+            let ny = fy + dy_step;
+
+            if nx < 0.0 || nx > env::BOARD_SIZE || ny < 0.0 || ny > env::BOARD_SIZE {
+                break;
+            }
+            if env::point_segment_dist_sq(env::CENTER, env::CENTER, fx, fy, nx, ny) < sun_r2 {
+                break;
+            }
+
+            // pos_s layout: (horizon+1, n_planets, 2) C-contiguous
+            let prev_t = t - 1;
+            for pi in 0..n_planets {
+                if seen[pi] {
+                    continue;
+                }
+                let p0_base = prev_t * n_planets * 2 + pi * 2;
+                let p1_base = t * n_planets * 2 + pi * 2;
+                let p0x = pos_s[p0_base];
+                let p0y = pos_s[p0_base + 1];
+                let p1x = pos_s[p1_base];
+                let p1y = pos_s[p1_base + 1];
+                if env::swept_pair_hit(fx, fy, nx, ny, p0x, p0y, p1x, p1y, rad_s[pi]) {
+                    seen[pi] = true;
+                    inbound[pi * 5 + o_i] += 1;
+                }
+            }
+
+            fx = nx;
+            fy = ny;
+        }
+    }
+
+    Ok(inbound
+        .into_pyarray(py)
+        .reshape([n_planets, 5])
+        .unwrap())
+}
+
 #[pymodule]
 fn orbit_wars_rs(_py: Python, m: &PyModule) -> PyResult<()> {
     m.add_class::<VectorizedOrbitWars>()?;
     m.add_function(wrap_pyfunction!(point_to_segment_distance, m)?)?;
+    m.add_function(wrap_pyfunction!(rs_predict_planet_positions, m)?)?;
+    m.add_function(wrap_pyfunction!(rs_inbound_counts, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("ACTION_DIM", ACTION_DIM)?;
     m.add("MAX_PLANETS", MAX_PLANETS)?;

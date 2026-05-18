@@ -292,7 +292,15 @@ fn rot_norm(p: f64, c: f64, board_half: f64) -> f32 {
 }
 
 #[inline(always)]
-fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+pub(crate) fn fleet_speed(ships: f64) -> f64 {
+    let s = ships.max(1.0);
+    (1.0 + (SHIP_SPEED - 1.0) * (s.ln() / 1000f64.ln()).powf(1.5))
+        .min(SHIP_SPEED)
+        .max(1.0)
+}
+
+#[inline(always)]
+pub(crate) fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax;
     let dy = by - ay;
     let l2 = dx * dx + dy * dy;
@@ -315,7 +323,7 @@ fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -
 }
 
 #[inline(always)]
-fn swept_pair_hit(
+pub(crate) fn swept_pair_hit(
     ax: f64,
     ay: f64,
     bx: f64,
