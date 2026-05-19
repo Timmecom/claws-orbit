@@ -2200,11 +2200,7 @@ fn run_random_rollout(
         env.step_fast(&refs[..n_agents], scratch);
 
         let score = if env.done {
-            if env.rewards[player_id] > 0.0 {
-                1.0
-            } else {
-                0.0
-            }
+            if env.rewards[player_id] > 0.0 { 1.0 } else { 0.0 }
         } else {
             env::binary_score(&env, player_id)
         };

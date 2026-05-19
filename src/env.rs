@@ -2651,14 +2651,14 @@ pub(crate) fn fill_random_raw_actions(
 
 /// Binary 1/0 score: 1.0 if `player_id` has strictly more total ships than every opponent.
 pub(crate) fn binary_score(env: &OrbitEnv, player_id: usize) -> f64 {
-    let mut per = vec![0.0f64; env.num_agents];
+    let mut per = [0.0f64; 4];
     for p in &env.planets {
-        if p.owner >= 0 && (p.owner as usize) < env.num_agents {
+        if p.owner >= 0 && (p.owner as usize) < 4 {
             per[p.owner as usize] += p.ships;
         }
     }
     for f in &env.fleets {
-        if (f.owner as usize) < env.num_agents {
+        if f.owner >= 0 && (f.owner as usize) < 4 {
             per[f.owner as usize] += f.ships;
         }
     }
@@ -2669,9 +2669,5 @@ pub(crate) fn binary_score(env: &OrbitEnv, player_id: usize) -> f64 {
         .filter(|(i, _)| *i != player_id)
         .map(|(_, &s)| s)
         .fold(0.0f64, f64::max);
-    if mine > best_enemy {
-        1.0
-    } else {
-        0.0
-    }
+    if mine > best_enemy { 1.0 } else { 0.0 }
 }

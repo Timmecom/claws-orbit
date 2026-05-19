@@ -12,8 +12,8 @@ rollouts of horizon min(steps_remaining, S).
 
 Extra CLI flags vs package.py:
     --mcts-m              N candidate actions to evaluate (default 5)
-    --mcts-x              rollouts per candidate (default 10)
-    --mcts-s              max rollout horizon S (default 300)
+    --mcts-x              rollouts per candidate (default 30)
+    --mcts-s              max rollout horizon S (default 50)
     --mcts-weighted-value use 0.2V1+0.3V2+0.4V3 scoring (default: binary at Y)
 """
 from __future__ import annotations
@@ -644,10 +644,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                    help="Source of the bundled gymnasium stub.")
     p.add_argument("--mcts-m", type=int, default=5,
                    help="Number of candidate actions to evaluate (default 5)")
-    p.add_argument("--mcts-x", type=int, default=10,
-                   help="Rollouts per candidate (default 10)")
-    p.add_argument("--mcts-s", type=int, default=300,
-                   help="Max rollout horizon S (default 300)")
+    p.add_argument("--mcts-x", type=int, default=30,
+                   help="Rollouts per candidate (default 30)")
+    p.add_argument("--mcts-s", type=int, default=50,
+                   help="Max rollout horizon S (default 50). Shorter horizons give "
+                        "more signal since 300-step random play washes out action quality.")
     p.add_argument("--mcts-weighted-value", action="store_true",
                    help="Use 0.2V1+0.3V2+0.4V3 scoring instead of terminal binary")
     return p
