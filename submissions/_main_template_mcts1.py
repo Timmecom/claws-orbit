@@ -1004,14 +1004,15 @@ def agent(obs):
             player_id = int(getattr(obs, "player", 0))
             _overage = float(getattr(obs, "remainingOverageTime", 60.0) or 60.0)
 
-        # Per-step time budget based on remaining overage.
-        # Always leave 0.9s even when overage is nearly gone so we never miss a move.
+        # Per-step time budget. Tighter than Kaggle's 1s hard limit to leave
+        # headroom. The adaptive predictor below ensures we never START a call
+        # that we predict will exceed the remaining budget.
         if _overage > 5.0:
-            _time_limit = 1.1
+            _time_limit = 1.0     # normal: aim to stay under 1s
         elif _overage >= 1.0:
-            _time_limit = 1.0
+            _time_limit = 0.9     # low overage: be more conservative
         else:
-            _time_limit = 0.9
+            _time_limit = 0.8     # critical: minimum work, always make a move
         _deadline = _step_t0 + _time_limit
 
         num_agents = _infer_num_agents(obs)
@@ -1077,24 +1078,39 @@ def agent(obs):
         steps_remaining = max(1, EPISODE_STEPS - step_count)
         horizon = min(steps_remaining, MCTS_S)
 
-        # Adaptive rollout count: as horizon shrinks keep total work ≈ MCTS_X * MCTS_S.
-        # Minimum is always MCTS_X (never fewer rollouts than the base config).
+        # Rollout count: base X scaled down for multi-player games because each
+        # rollout step processes ~num_agents× more fleets (O(F×P) collision work).
+        # Adaptive mode additionally scales X up as horizon shrinks.
+        _player_scale = max(1, (num_agents * (num_agents - 1)) // 2)  # 1,3,6 for 2,3,4p
         if MCTS_ADAPTIVE:
-            _X = max(MCTS_X, 1500 // max(1, horizon))
+            _X = max(2, max(MCTS_X, 1500 // max(1, horizon)) // _player_scale)
         else:
-            _X = MCTS_X
+            _X = max(2, MCTS_X * 2 // max(2, num_agents))   # 20→20 2p, 13 3p, 10 4p
 
         _base_seed = step_count * 7919 + player_id
 
-        # 5. Sequential candidate evaluation with deadline check.
-        # Common random numbers (same base_seed per candidate) reduce variance
-        # when comparing candidates — same rollout scenarios, different starting state.
+        # 5. Sequential candidate evaluation with adaptive time prediction.
+        # Before starting each call we check whether the estimated duration of
+        # that call fits inside the remaining budget. The estimate is an EMA of
+        # previous calls within this step — it adapts to the current game state
+        # (fleet density, map size) and to Kaggle's actual CPU speed.
+        # This prevents the "start a call at t=960ms, deadline 1000ms, it finishes
+        # at t=1200ms" failure mode that caused 200ms overage per step.
         _best_score = -2.0
         _best_cand = candidates[0]   # safe fallback = deterministic action
+        _ema_call_secs = 0.0         # running estimate of per-candidate call time
+        _calls_done = 0
 
         for _cand in candidates:
-            if time.perf_counter() >= _deadline:
+            _now = time.perf_counter()
+            _remaining = _deadline - _now
+            if _remaining <= 0.0:
                 break
+            # Skip if predicted duration would exceed remaining budget.
+            # First call always runs (no estimate yet); subsequent calls use EMA.
+            if _calls_done > 0 and _ema_call_secs > _remaining:
+                break
+            _t0 = _now
             _sc = _ors.rs_mcts_rollout(
                 planets, init_xy, fleets, comet_groups,
                 step_count, ang_vel, num_agents, player_id,
@@ -1102,6 +1118,10 @@ def agent(obs):
                 _X, horizon, MCTS_WEIGHTED,
                 base_seed=_base_seed,
             )
+            _dt = time.perf_counter() - _t0
+            # EMA with α=0.4 — adapts within a few candidates while not being too noisy.
+            _ema_call_secs = _dt if _calls_done == 0 else 0.6 * _ema_call_secs + 0.4 * _dt
+            _calls_done += 1
             if _sc[0] > _best_score:
                 _best_score = _sc[0]
                 _best_cand = _cand
