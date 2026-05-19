@@ -2,9 +2,9 @@ mod env;
 mod gen;
 
 use env::{
-    CometGroup, Fleet, OrbitEnv, Planet, ACTION_DIM, ENEMY_PLANET_BLOCK, GLOBAL_FEATS,
-    INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM, PLANET_FEATS, REWARD_CLIP,
-    SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
+    CometGroup, Fleet, OrbitEnv, Planet, RolloutScratch, ACTION_DIM, ENEMY_PLANET_BLOCK,
+    GLOBAL_FEATS, INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM,
+    PLANET_FEATS, REWARD_CLIP, SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2,
@@ -16,6 +16,12 @@ use pyo3::types::{PyList, PyTuple};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
+use std::cell::RefCell;
+
+// One `RolloutScratch` per Rayon worker thread — allocated once, reused forever.
+thread_local! {
+    static ROLLOUT_SCRATCH: RefCell<RolloutScratch> = RefCell::new(RolloutScratch::new());
+}
 
 /// Free-standing point-to-segment distance function mirroring
 /// orbit_wars.py::point_to_segment_distance (returns the *distance*, not squared).
@@ -2166,13 +2172,14 @@ fn run_random_rollout(
     check1: usize,
     check2: usize,
     rng: &mut ChaCha8Rng,
+    scratch: &mut RolloutScratch,
 ) -> f64 {
     let mut env = base.clone();
     let n_agents = env.num_agents;
+    // Action buffers: heap-allocated once per rollout, not per step.
     let mut bufs: Vec<Vec<f64>> = (0..n_agents).map(|_| vec![0.0f64; ACTION_DIM]).collect();
     let mut v1 = -1.0f64;
     let mut v2 = -1.0f64;
-    // Score after the candidate step (sim-step 1) is the starting state of this fn
     let mut v3 = env::binary_score(&env, player_id);
 
     for step in 1..=n_steps {
@@ -2182,8 +2189,15 @@ fn run_random_rollout(
         for pid in 0..n_agents {
             env::fill_random_raw_actions(&env, pid, rng, &mut bufs[pid]);
         }
-        let refs: Vec<&[f64]> = bufs.iter().map(|v| v.as_slice()).collect();
-        env.step(&refs);
+        // Stack-allocated array of slice refs — zero heap allocation.
+        // All mutable borrows of bufs ended above; immutable borrows here are valid.
+        let refs: [&[f64]; 4] = [
+            bufs.get(0).map(|v| v.as_slice()).unwrap_or(&[]),
+            bufs.get(1).map(|v| v.as_slice()).unwrap_or(&[]),
+            bufs.get(2).map(|v| v.as_slice()).unwrap_or(&[]),
+            bufs.get(3).map(|v| v.as_slice()).unwrap_or(&[]),
+        ];
+        env.step_fast(&refs[..n_agents], scratch);
 
         let score = if env.done {
             if env.rewards[player_id] > 0.0 {
@@ -2349,15 +2363,20 @@ fn rs_mcts_rollout(
             .map(|&(ci, ri)| {
                 let seed = base_seed.wrapping_add(ci as u64 * 100_000 + ri as u64 + 1);
                 let mut rng = ChaCha8Rng::seed_from_u64(seed);
-                let score = run_random_rollout(
-                    &after_step1[ci],
-                    player_id,
-                    horizon.saturating_sub(1),
-                    weighted_scoring,
-                    check1,
-                    check2,
-                    &mut rng,
-                );
+                // Use the per-thread pre-allocated scratch — zero heap alloc per rollout.
+                let score = ROLLOUT_SCRATCH.with(|s| {
+                    let mut scratch = s.borrow_mut();
+                    run_random_rollout(
+                        &after_step1[ci],
+                        player_id,
+                        horizon.saturating_sub(1),
+                        weighted_scoring,
+                        check1,
+                        check2,
+                        &mut rng,
+                        &mut scratch,
+                    )
+                });
                 (ci, score)
             })
             .collect();
