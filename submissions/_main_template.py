@@ -22,6 +22,7 @@ import sys
 import math
 import traceback
 import numpy as np
+import orbit_wars_rs as _ors
 
 # Trap 6: line-buffer stdout/stderr so any traceback emitted just before
 # SIGKILL actually reaches the runner's log.
@@ -218,22 +219,6 @@ def _point_segment_dist_sq(px, py, ax, ay, bx, by):
     return ddx * ddx + ddy * ddy
 
 
-def _swept_pair_hit_vec(ax, ay, bx, by, p0x, p0y, p1x, p1y, radius):
-    d0x = ax - p0x
-    d0y = ay - p0y
-    dvx = (bx - ax) - (p1x - p0x)
-    dvy = (by - ay) - (p1y - p0y)
-    a = dvx * dvx + dvy * dvy
-    b = 2.0 * (d0x * dvx + d0y * dvy)
-    c = d0x * d0x + d0y * d0y - radius * radius
-    degenerate = a < 1e-12
-    disc = b * b - 4.0 * a * c
-    safe_disc = np.maximum(disc, 0.0)
-    sq = np.sqrt(safe_disc)
-    denom = 2.0 * np.where(degenerate, 1.0, a)
-    t1 = (-b - sq) / denom
-    t2 = (-b + sq) / denom
-    return np.where(degenerate, c <= 0.0, (disc >= 0.0) & (t2 >= 0.0) & (t1 <= 1.0))
 
 
 def _infer_num_agents(obs):
@@ -375,53 +360,8 @@ def _planet_velocity_fields(
 # ===========================================================================
 # Observation builder
 # Port of src/env.rs::compute_step_caches + write_normalized_observation.
-# Heavy parts (per-fleet trajectory sweep, density matrix) are NumPy-vectorised.
+# Planet position prediction and inbound fleet simulation delegate to Rust.
 # ===========================================================================
-
-def _predict_planet_positions(p_x, p_y, init_xy, is_comet, p_radius,
-                              comet_path_for_planet, comet_idx_for_planet,
-                              angular_velocity, horizon):
-    """For each timestep t in 0..=horizon, compute every planet's predicted
-    (x, y) position. Returns (horizon + 1, P, 2) float64.
-
-    Static planets (non-comet, init+radius >= ROTATION_RADIUS_LIMIT) stay put.
-    Rotating planets advance by `angular_velocity * t` radians from their
-    current orbit angle. Comets index into their precomputed path table.
-    """
-    P = p_x.shape[0]
-    out = np.empty((horizon + 1, P, 2), dtype=np.float64)
-
-    cx_now = p_x - CENTER
-    cy_now = p_y - CENTER
-    r_now = np.hypot(cx_now, cy_now)
-    init_dx = init_xy[:, 0] - CENTER
-    init_dy = init_xy[:, 1] - CENTER
-    init_r = np.hypot(init_dx, init_dy)
-
-    rotates = (~is_comet) & (init_r + p_radius < ROTATION_RADIUS_LIMIT) & (r_now > 1e-6)
-    cur_angle = np.arctan2(cy_now, cx_now)
-
-    for t in range(0, horizon + 1):
-        future_t = t
-        future_angle = cur_angle + angular_velocity * future_t
-        rx = CENTER + r_now * np.cos(future_angle)
-        ry = CENTER + r_now * np.sin(future_angle)
-        x_out = p_x.copy()
-        y_out = p_y.copy()
-        x_out[rotates] = rx[rotates]
-        y_out[rotates] = ry[rotates]
-        for pi in range(P):
-            if not is_comet[pi]:
-                continue
-            path = comet_path_for_planet[pi]
-            base = comet_idx_for_planet[pi]
-            if path is None or len(path) == 0:
-                continue
-            f_clamped = max(0, min(len(path) - 1, base + future_t))
-            x_out[pi], y_out[pi] = path[f_clamped]
-        out[t, :, 0] = x_out
-        out[t, :, 1] = y_out
-    return out
 
 
 def _build_comet_lookup(comets_data):
@@ -604,69 +544,29 @@ def _build_obs(obs, player_id, num_agents):
                     best_idx = qi
             nearest_mine[pi, player] = best_idx
 
-    # ---- Inbound counts ----------------------------------------------------
-    inbound = np.zeros((n_planets, 5), dtype=np.int64)
+    # ---- Inbound counts (Rust) ---------------------------------------------
+    comet_path_for_planet = [None] * n_planets
+    comet_idx_for_planet = [0] * n_planets
+    for pid, (path, base_idx) in comet_lookup.items():
+        where = np.where(p_ids == pid)[0]
+        if len(where) == 0:
+            continue
+        pi = int(where[0])
+        comet_path_for_planet[pi] = [tuple(pt) for pt in path]
+        comet_idx_for_planet[pi] = base_idx
+
+    planet_pos = _ors.rs_predict_planet_positions(
+        p_x, p_y, init_xy, is_comet, p_radius,
+        comet_path_for_planet, comet_idx_for_planet,
+        ang_vel, INBOUND_HORIZON,
+    )
     if n_fleets > 0:
-        comet_path_for_planet = [None] * n_planets
-        comet_idx_for_planet = [0] * n_planets
-        for pid, (path, base_idx) in comet_lookup.items():
-            where = np.where(p_ids == pid)[0]
-            if len(where) == 0:
-                continue
-            pi = int(where[0])
-            comet_path_for_planet[pi] = path
-            comet_idx_for_planet[pi] = base_idx
-
-        planet_pos = _predict_planet_positions(
-            p_x, p_y, init_xy, is_comet, p_radius,
-            comet_path_for_planet, comet_idx_for_planet,
-            ang_vel, INBOUND_HORIZON,
+        inbound = _ors.rs_inbound_counts(
+            f_x, f_y, f_angle, f_ships, f_owner,
+            planet_pos, p_radius, INBOUND_HORIZON,
         )
-        # Per-fleet speed (matches Rust formula).
-        f_ships_safe = np.maximum(f_ships, 1.0)
-        speed = 1.0 + (SHIP_SPEED - 1.0) * np.power(
-            np.log(f_ships_safe) / LOG_1000, 1.5,
-        )
-        speed = np.clip(speed, 1.0, SHIP_SPEED)
-        dirx = np.cos(f_angle)
-        diry = np.sin(f_angle)
-        owner_idx = np.where(
-            (f_owner >= 0) & (f_owner < 4), f_owner, 4,
-        ).astype(np.int64)
-
-        for fi in range(n_fleets):
-            fx = float(f_x[fi])
-            fy = float(f_y[fi])
-            sp = float(speed[fi])
-            dx_step = float(dirx[fi]) * sp
-            dy_step = float(diry[fi]) * sp
-            o_i = int(owner_idx[fi])
-            seen = np.zeros(n_planets, dtype=bool)
-            for t in range(1, INBOUND_HORIZON + 1):
-                nx = fx + dx_step
-                ny = fy + dy_step
-                # Off-board terminates the sweep.
-                if nx < 0.0 or nx > BOARD_SIZE or ny < 0.0 or ny > BOARD_SIZE:
-                    break
-                # Sun-collision terminates the sweep.
-                if _point_segment_dist_sq(CENTER, CENTER, fx, fy, nx, ny) < SUN_R2:
-                    break
-                p0 = planet_pos[t - 1]
-                p1 = planet_pos[t]
-                hits = (
-                    _swept_pair_hit_vec(
-                        fx, fy, nx, ny,
-                        p0[:, 0], p0[:, 1],
-                        p1[:, 0], p1[:, 1],
-                        p_radius,
-                    )
-                    & (~seen)
-                )
-                if hits.any():
-                    seen |= hits
-                    inbound[hits, o_i] += 1
-                fx = nx
-                fy = ny
+    else:
+        inbound = np.zeros((n_planets, 5), dtype=np.int64)
 
     # ---- Write planet blocks -----------------------------------------------
     def _write_block(block_off, ordered):

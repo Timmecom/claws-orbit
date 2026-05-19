@@ -6,6 +6,45 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
 
+// ---------------------------------------------------------------------------
+// Pre-allocated scratch buffers for allocation-free rollout stepping.
+// One `RolloutScratch` per Rayon worker thread (held in thread_local storage).
+// ---------------------------------------------------------------------------
+pub struct RolloutScratch {
+    /// (old_x, old_y, new_x, new_y, check) per planet slot
+    pub planet_paths: Vec<(f64, f64, f64, f64, bool)>,
+    /// (old_x, old_y, new_x, new_y) per fleet — reused every step
+    pub new_positions: Vec<(f64, f64, f64, f64)>,
+    /// Removal flags per fleet — reused every step
+    pub removed: Vec<bool>,
+    /// combat_arrivals[planet_slot] = (owner, ships) pairs that arrived this step
+    /// Inner Vecs are cleared (not freed) each step — capacity accumulates.
+    pub combat_arrivals: Vec<Vec<(i32, f64)>>,
+    /// Reusable buffer for expired-comet planet IDs (usually empty)
+    pub expired_pids: Vec<usize>,
+}
+
+impl RolloutScratch {
+    pub fn new() -> Self {
+        let cap = MAX_PLANETS + 12; // extra room for spawned comets
+        RolloutScratch {
+            planet_paths: Vec::with_capacity(cap),
+            new_positions: Vec::with_capacity(MAX_FLEETS),
+            removed: vec![false; MAX_FLEETS],
+            combat_arrivals: (0..cap).map(|_| Vec::with_capacity(4)).collect(),
+            expired_pids: Vec::new(),
+        }
+    }
+
+    /// Grow `combat_arrivals` if more planet slots are needed (rare: comet spawn).
+    #[inline]
+    fn ensure_combat_slots(&mut self, n: usize) {
+        while self.combat_arrivals.len() < n {
+            self.combat_arrivals.push(Vec::with_capacity(4));
+        }
+    }
+}
+
 pub const BOARD_SIZE: f64 = 100.0;
 pub const CENTER: f64 = 50.0;
 pub const SUN_RADIUS: f64 = 10.0;
@@ -184,6 +223,7 @@ pub struct CometGroup {
     pub path_index: i64, // starts at -1
 }
 
+#[derive(Clone)]
 pub struct OrbitEnv {
     pub planets: Vec<Planet>,
     pub initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)>,
@@ -292,7 +332,15 @@ fn rot_norm(p: f64, c: f64, board_half: f64) -> f32 {
 }
 
 #[inline(always)]
-fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+pub(crate) fn fleet_speed(ships: f64) -> f64 {
+    let s = ships.max(1.0);
+    (1.0 + (SHIP_SPEED - 1.0) * (s.ln() / 1000f64.ln()).powf(1.5))
+        .min(SHIP_SPEED)
+        .max(1.0)
+}
+
+#[inline(always)]
+pub(crate) fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax;
     let dy = by - ay;
     let l2 = dx * dx + dy * dy;
@@ -315,7 +363,7 @@ fn point_segment_dist_sq(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -
 }
 
 #[inline(always)]
-fn swept_pair_hit(
+pub(crate) fn swept_pair_hit(
     ax: f64,
     ay: f64,
     bx: f64,
@@ -906,6 +954,310 @@ impl OrbitEnv {
             let max_score = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             // ±1.0 terminal reward — magnitude matches the post-clip range
             // [-1.2, +1.2] used by the shaping pipeline.
+            for i in 0..self.num_agents {
+                self.rewards[i] = if scores[i] == max_score && max_score > 0.0 {
+                    TERMINAL_WIN
+                } else {
+                    TERMINAL_LOSS
+                };
+            }
+        }
+    }
+
+    /// Allocation-free physics step for rollouts. Identical physics to `step()` but
+    /// reuses pre-allocated buffers in `scratch` instead of allocating per step.
+    /// Combat uses `[f64; 4]` stack arrays; termination uses `[bool; 4]` — no HashMaps.
+    pub fn step_fast(&mut self, actions_by_player: &[&[f64]], scratch: &mut RolloutScratch) {
+        if self.done {
+            return;
+        }
+
+        // ---- Inline remove_expired_comets (no HashSet allocation) ----------
+        scratch.expired_pids.clear();
+        for g in &self.comets {
+            let idx = g.path_index;
+            for (i, pid) in g.planet_ids.iter().enumerate() {
+                if idx >= g.paths[i].len() as i64 {
+                    scratch.expired_pids.push(*pid);
+                }
+            }
+        }
+        if !scratch.expired_pids.is_empty() {
+            let ep = &scratch.expired_pids;
+            self.planets.retain(|p| !ep.contains(&p.id));
+            self.initial_planets.retain(|p| !ep.contains(&p.0));
+            for g in self.comets.iter_mut() {
+                g.planet_ids.retain(|pid| !ep.contains(pid));
+            }
+            self.comets.retain(|g| !g.planet_ids.is_empty());
+        }
+
+        // Spawn comets
+        let spawn_step = self.step_count + 2;
+        if COMET_SPAWN_STEPS.contains(&spawn_step) {
+            self.spawn_comets(spawn_step);
+        }
+
+        // Apply actions
+        for i in 0..self.num_agents.min(actions_by_player.len()) {
+            self.apply_action(i as i32, actions_by_player[i]);
+        }
+
+        // Production
+        for p in self.planets.iter_mut() {
+            if p.owner != -1 {
+                p.ships += p.production;
+            }
+        }
+
+        // ---- Build planet_paths (reuse scratch buffer) ----------------------
+        let n_planets = self.planets.len();
+        scratch.ensure_combat_slots(n_planets);
+        scratch.planet_paths.clear();
+
+        let step_num = self.step_count + 1;
+        let angular_velocity = self.angular_velocity;
+        for planet in &self.planets {
+            if planet.is_comet {
+                scratch
+                    .planet_paths
+                    .push((planet.x, planet.y, planet.x, planet.y, false));
+                continue;
+            }
+            let dx = planet.init_x - CENTER;
+            let dy = planet.init_y - CENTER;
+            let r = (dx * dx + dy * dy).sqrt();
+            if r + planet.radius >= ROTATION_RADIUS_LIMIT {
+                scratch
+                    .planet_paths
+                    .push((planet.x, planet.y, planet.x, planet.y, true));
+            } else {
+                let init_angle = dy.atan2(dx);
+                let cur_angle = init_angle + angular_velocity * step_num as f64;
+                let nx = CENTER + r * cur_angle.cos();
+                let ny = CENTER + r * cur_angle.sin();
+                scratch.planet_paths.push((planet.x, planet.y, nx, ny, true));
+            }
+        }
+
+        // ---- Comet path updates (no clone of planet_ids) -------------------
+        scratch.expired_pids.clear();
+        for gi in 0..self.comets.len() {
+            self.comets[gi].path_index += 1;
+            let idx = self.comets[gi].path_index;
+            for ci in 0..self.comets[gi].planet_ids.len() {
+                let pid = self.comets[gi].planet_ids[ci];
+                let path_len = self.comets[gi].paths[ci].len() as i64;
+                let planet_slot = match self.planets.iter().position(|p| p.id == pid) {
+                    Some(x) => x,
+                    None => continue,
+                };
+                let old_x = self.planets[planet_slot].x;
+                let old_y = self.planets[planet_slot].y;
+                if idx >= path_len {
+                    scratch.expired_pids.push(pid);
+                    scratch.planet_paths[planet_slot] = (old_x, old_y, old_x, old_y, true);
+                } else {
+                    let (npx, npy) = self.comets[gi].paths[ci][idx as usize];
+                    scratch.planet_paths[planet_slot] = (old_x, old_y, npx, npy, old_x >= 0.0);
+                }
+            }
+        }
+
+        // Clear per-planet combat slots for this step
+        for slot in 0..n_planets {
+            scratch.combat_arrivals[slot].clear();
+        }
+
+        // ---- Fleet movement + collision (reuse scratch buffers) ------------
+        let max_speed = SHIP_SPEED;
+        let log_1000 = 1000f64.ln();
+        let n_fleets = self.fleets.len();
+
+        if n_fleets > 0 {
+            // Grow removed buffer if needed (rare: started small then fleet count grew)
+            if scratch.removed.len() < n_fleets {
+                scratch.removed.resize(n_fleets, false);
+            }
+            for r in scratch.removed[..n_fleets].iter_mut() {
+                *r = false;
+            }
+            scratch.new_positions.clear();
+
+            // Move fleets and record new positions
+            for f in self.fleets.iter_mut() {
+                let speed_raw =
+                    1.0 + (max_speed - 1.0) * (f.ships.ln() / log_1000).powf(1.5);
+                let speed = speed_raw.min(max_speed).max(1.0);
+                let old_x = f.x;
+                let old_y = f.y;
+                f.x += f.angle.cos() * speed;
+                f.y += f.angle.sin() * speed;
+                scratch.new_positions.push((old_x, old_y, f.x, f.y));
+            }
+
+            for i in 0..n_fleets {
+                let (old_x, old_y, nx, ny) = scratch.new_positions[i];
+                let (f_owner, f_ships) = {
+                    let f = &self.fleets[i];
+                    (f.owner, f.ships)
+                };
+
+                // Planet collision → record (owner, ships) in combat slot; no Fleet clone
+                let mut hit_slot: Option<usize> = None;
+                for (pi, p) in self.planets.iter().enumerate() {
+                    let (p0x, p0y, p1x, p1y, check) = scratch.planet_paths[pi];
+                    if !check {
+                        continue;
+                    }
+                    if swept_pair_hit(old_x, old_y, nx, ny, p0x, p0y, p1x, p1y, p.radius) {
+                        hit_slot = Some(pi);
+                        break;
+                    }
+                }
+                if let Some(slot) = hit_slot {
+                    scratch.combat_arrivals[slot].push((f_owner, f_ships));
+                    scratch.removed[i] = true;
+                    continue;
+                }
+
+                // Out of bounds
+                if nx < 0.0 || nx > BOARD_SIZE || ny < 0.0 || ny > BOARD_SIZE {
+                    scratch.removed[i] = true;
+                    continue;
+                }
+
+                // Sun collision
+                if point_segment_dist_sq(CENTER, CENTER, old_x, old_y, nx, ny)
+                    < SUN_RADIUS * SUN_RADIUS
+                {
+                    scratch.removed[i] = true;
+                }
+            }
+        }
+
+        // Apply planet positions
+        for (i, planet) in self.planets.iter_mut().enumerate() {
+            let (old_x, old_y, nx, ny, _) = scratch.planet_paths[i];
+            planet.vx = nx - old_x;
+            planet.vy = ny - old_y;
+            if planet.is_comet && old_x < 0.0 {
+                planet.vx = 0.0;
+                planet.vy = 0.0;
+            }
+            planet.x = nx;
+            planet.y = ny;
+        }
+
+        // Remove hit/oob/sun fleets
+        if n_fleets > 0 {
+            let removed = &scratch.removed[..n_fleets];
+            let mut i = 0usize;
+            self.fleets.retain(|_| {
+                let keep = !removed[i];
+                i += 1;
+                keep
+            });
+        }
+
+        // ---- Combat resolution (stack arrays, no HashMap) ------------------
+        // NOTE: expired-comet removal is deferred to AFTER this loop so that
+        // slot indices (0..n_planets) remain valid throughout combat.
+        for slot in 0..n_planets {
+            let arrivals = &scratch.combat_arrivals[slot];
+            if arrivals.is_empty() {
+                continue;
+            }
+            // Accumulate ships per owner (max 4 players)
+            let mut player_ships = [0.0f64; 4];
+            for &(owner, ships) in arrivals {
+                if owner >= 0 && (owner as usize) < 4 {
+                    player_ships[owner as usize] += ships;
+                }
+            }
+            // Find top-2 by ships
+            let mut best_idx = 4usize; // sentinel
+            let mut best = 0.0f64;
+            let mut second = 0.0f64;
+            for p in 0..4usize {
+                if player_ships[p] > best {
+                    second = best;
+                    best = player_ships[p];
+                    best_idx = p;
+                } else if player_ships[p] > second {
+                    second = player_ships[p];
+                }
+            }
+            if best_idx == 4 {
+                continue;
+            }
+            let diff = best - second;
+            let (survivor_owner, survivor_ships) = if diff > f64::EPSILON {
+                (best_idx as i32, diff)
+            } else {
+                (-1i32, 0.0f64)
+            };
+            if survivor_ships > 0.0 {
+                let planet = &mut self.planets[slot];
+                if planet.owner == survivor_owner {
+                    planet.ships += survivor_ships;
+                } else {
+                    planet.ships -= survivor_ships;
+                    if planet.ships < 0.0 {
+                        planet.owner = survivor_owner;
+                        planet.ships = -planet.ships;
+                    }
+                }
+            }
+        }
+
+        // Remove expired comets from this step's comet-advance pass (deferred
+        // from before combat so slot indices stay valid during combat loop above).
+        if !scratch.expired_pids.is_empty() {
+            let ep = &scratch.expired_pids;
+            self.planets.retain(|p| !ep.contains(&p.id));
+            self.initial_planets.retain(|p| !ep.contains(&p.0));
+            for g in self.comets.iter_mut() {
+                g.planet_ids.retain(|pid| !ep.contains(pid));
+            }
+            self.comets.retain(|g| !g.planet_ids.is_empty());
+        }
+
+        self.step_count += 1;
+
+        // ---- Termination (stack array, no HashSet) -------------------------
+        let mut terminated = self.step_count >= EPISODE_STEPS.saturating_sub(2);
+        if !terminated {
+            let mut alive = [false; 4];
+            for p in &self.planets {
+                if p.owner >= 0 && (p.owner as usize) < 4 {
+                    alive[p.owner as usize] = true;
+                }
+            }
+            for f in &self.fleets {
+                if f.owner >= 0 && (f.owner as usize) < 4 {
+                    alive[f.owner as usize] = true;
+                }
+            }
+            if alive.iter().filter(|&&b| b).count() <= 1 {
+                terminated = true;
+            }
+        }
+
+        if terminated {
+            self.done = true;
+            let mut scores = [0.0f64; 4];
+            for p in &self.planets {
+                if p.owner >= 0 && (p.owner as usize) < 4 {
+                    scores[p.owner as usize] += p.ships;
+                }
+            }
+            for f in &self.fleets {
+                if f.owner >= 0 && (f.owner as usize) < 4 {
+                    scores[f.owner as usize] += f.ships;
+                }
+            }
+            let max_score = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             for i in 0..self.num_agents {
                 self.rewards[i] = if scores[i] == max_score && max_score > 0.0 {
                     TERMINAL_WIN
@@ -2152,4 +2504,170 @@ impl OrbitEnv {
         }
         invalid
     }
+
+    /// Reconstruct a playable `OrbitEnv` from raw Kaggle observation data.
+    /// Used by `rs_mcts_rollout` to rebuild game state without the training harness.
+    pub fn from_rollout_state(
+        planets: &[(usize, i32, f64, f64, f64, f64, f64)], // (id,owner,x,y,radius,ships,prod)
+        init_xy: &[[f64; 2]],                               // init (x,y) parallel to planets
+        fleets: &[(usize, i32, f64, f64, f64, usize, f64)], // (id,owner,x,y,angle,from_pid,ships)
+        comet_groups: &[(Vec<usize>, Vec<Vec<(f64, f64)>>, i64)], // (planet_ids,paths,path_index)
+        step_count: usize,
+        angular_velocity: f64,
+        num_agents: usize,
+        seed: u64,
+    ) -> OrbitEnv {
+        let comet_planet_ids: std::collections::HashSet<usize> = comet_groups
+            .iter()
+            .flat_map(|(pids, _, _)| pids.iter().copied())
+            .collect();
+
+        let env_planets: Vec<Planet> = planets
+            .iter()
+            .zip(init_xy.iter())
+            .map(|(&(id, owner, x, y, radius, ships, production), &[ix, iy])| Planet {
+                id,
+                owner,
+                x,
+                y,
+                radius,
+                ships,
+                production,
+                init_x: ix,
+                init_y: iy,
+                is_comet: comet_planet_ids.contains(&id),
+                vx: 0.0,
+                vy: 0.0,
+            })
+            .collect();
+
+        let env_fleets: Vec<Fleet> = fleets
+            .iter()
+            .map(|&(id, owner, x, y, angle, from_planet_id, ships)| Fleet {
+                id,
+                owner,
+                x,
+                y,
+                angle,
+                from_planet_id,
+                ships,
+            })
+            .collect();
+
+        let env_comets: Vec<CometGroup> = comet_groups
+            .iter()
+            .map(|(pids, paths, path_index)| CometGroup {
+                planet_ids: pids.clone(),
+                paths: paths.clone(),
+                path_index: *path_index,
+            })
+            .collect();
+
+        let next_fleet_id = env_fleets.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        let next_planet_id = env_planets.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+
+        // initial_planets: same format as OrbitEnv field, using init_xy
+        let initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)> = planets
+            .iter()
+            .zip(init_xy.iter())
+            .map(|(&(id, owner, _x, _y, radius, ships, production), &[ix, iy])| {
+                (id, owner, ix, iy, radius, ships, production)
+            })
+            .collect();
+
+        OrbitEnv {
+            planets: env_planets,
+            initial_planets,
+            fleets: env_fleets,
+            comets: env_comets,
+            next_fleet_id,
+            next_planet_id,
+            step_count,
+            angular_velocity,
+            num_agents,
+            episode_seed: seed,
+            next_reset_seed: seed.wrapping_add(1),
+            opp_rng: ChaCha8Rng::seed_from_u64(seed),
+            done: false,
+            rewards: vec![0.0f32; num_agents],
+            phi_prev: vec![0.0f64; num_agents],
+            prod_per_planet_initial: 0.0,
+        }
+    }
+}
+
+/// Generate raw `(planet_id, angle, ships)` actions for one player without StepCaches.
+/// Output slice must have length `ACTION_DIM`. Planets without ships or not owned are skipped.
+pub(crate) fn fill_random_raw_actions(
+    env: &OrbitEnv,
+    player_id: usize,
+    rng: &mut impl Rng,
+    out: &mut [f64],
+) {
+    debug_assert_eq!(out.len(), ACTION_DIM);
+    out.chunks_exact_mut(3).for_each(|c| {
+        c[0] = -1.0;
+        c[1] = 0.0;
+        c[2] = 0.0;
+    });
+    let n = env.planets.len();
+    if n < 2 {
+        return;
+    }
+    let mut slot = 0usize;
+    for pi in 0..n {
+        if slot >= MAX_ACTIONS {
+            break;
+        }
+        let src = &env.planets[pi];
+        if src.owner != player_id as i32 || src.ships < 1.0 {
+            continue;
+        }
+        if !rng.gen_bool(0.5) {
+            continue;
+        }
+        let t_raw = rng.gen_range(0..n - 1);
+        let tgt_idx = if t_raw >= pi { t_raw + 1 } else { t_raw };
+        let tgt = &env.planets[tgt_idx];
+        let angle = (tgt.y - src.y).atan2(tgt.x - src.x);
+        // Reject launches that travel through the sun
+        let dirx = angle.cos();
+        let diry = angle.sin();
+        let spawn_x = src.x + dirx * (src.radius + 0.1);
+        let spawn_y = src.y + diry * (src.radius + 0.1);
+        if point_segment_dist_sq(CENTER, CENTER, spawn_x, spawn_y, tgt.x, tgt.y)
+            < SUN_RADIUS * SUN_RADIUS
+        {
+            continue;
+        }
+        const FRACS: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
+        let ships = (src.ships * FRACS[rng.gen_range(0..4)]).max(1.0);
+        out[slot * 3] = src.id as f64;
+        out[slot * 3 + 1] = angle;
+        out[slot * 3 + 2] = ships;
+        slot += 1;
+    }
+}
+
+/// Binary 1/0 score: 1.0 if `player_id` has strictly more total ships than every opponent.
+pub(crate) fn binary_score(env: &OrbitEnv, player_id: usize) -> f64 {
+    let mut per = [0.0f64; 4];
+    for p in &env.planets {
+        if p.owner >= 0 && (p.owner as usize) < 4 {
+            per[p.owner as usize] += p.ships;
+        }
+    }
+    for f in &env.fleets {
+        if f.owner >= 0 && (f.owner as usize) < 4 {
+            per[f.owner as usize] += f.ships;
+        }
+    }
+    let mine = per[player_id];
+    let best_enemy = per
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != player_id)
+        .map(|(_, &s)| s)
+        .fold(0.0f64, f64::max);
+    if mine > best_enemy { 1.0 } else { 0.0 }
 }
