@@ -25,6 +25,7 @@ seat perspective; subsequent steps are fully random.
 import os
 import sys
 import math
+import time
 import traceback
 import numpy as np
 import orbit_wars_rs as _ors
@@ -120,9 +121,12 @@ _DETERMINISTIC = {{DETERMINISTIC}}
 
 # MCTS parameters (substituted by packager_mcts1.py at build time).
 MCTS_M        = {{MCTS_M}}
-MCTS_X        = {{MCTS_X}}
-MCTS_S        = {{MCTS_S}}
+MCTS_X        = {{MCTS_X}}   # rollouts per candidate (base value; may be overridden by adaptive)
+MCTS_S        = {{MCTS_S}}   # max rollout horizon S
 MCTS_WEIGHTED = {{MCTS_WEIGHTED}}
+# If True, X scales up as steps_remaining shrinks: X = max(MCTS_X, 1500 // horizon)
+# so that total rollout work stays roughly constant throughout the game.
+MCTS_ADAPTIVE = {{MCTS_ADAPTIVE}}
 
 # ===========================================================================
 # Lazy state — populated on the first agent() call, never at import time.
@@ -990,16 +994,32 @@ def agent(obs):
         model = _load_model()
         if model is None:
             return []
+
+        _step_t0 = time.perf_counter()
+
         if isinstance(obs, dict):
             player_id = int(obs.get("player", 0))
+            _overage = float(obs.get("remainingOverageTime", 60.0) or 60.0)
         else:
             player_id = int(getattr(obs, "player", 0))
+            _overage = float(getattr(obs, "remainingOverageTime", 60.0) or 60.0)
+
+        # Per-step time budget based on remaining overage.
+        # Always leave 0.9s even when overage is nearly gone so we never miss a move.
+        if _overage > 5.0:
+            _time_limit = 1.1
+        elif _overage >= 1.0:
+            _time_limit = 1.0
+        else:
+            _time_limit = 0.9
+        _deadline = _step_t0 + _time_limit
+
         num_agents = _infer_num_agents(obs)
         torch = _torch
 
         features, mine, enemy = _build_obs(obs, player_id, num_agents)
 
-        # Deterministic candidate
+        # 1. Deterministic candidate (always the first; safest fallback)
         with torch.no_grad():
             t = torch.from_numpy(features).unsqueeze(0)
             acts_det, _, _ = model(t, deterministic=True)
@@ -1009,20 +1029,28 @@ def agent(obs):
 
         n_stoch = MCTS_M - 2 if not det_is_noop else MCTS_M - 1
 
-        # Batch stochastic samples in one forward pass
+        # 2. Batch stochastic samples in one forward pass
         with torch.no_grad():
             t_batch = t.repeat(max(n_stoch, 1), 1)
             acts_batch, _, _ = model(t_batch, deterministic=False)
         acts_np = acts_batch.detach().cpu().numpy()
 
-        candidates = [_moves_to_raw(det_moves)]   # always first
-        if not det_is_noop:
-            candidates.append([])                  # no-op candidate
+        stoch_cands = []
         for i in range(n_stoch):
             mat = acts_np[i].reshape(MAX_PLANETS, ACTION_CHANNELS)
-            candidates.append(_moves_to_raw(_decode_actions(mat, obs, player_id, mine, enemy)))
+            stoch_cands.append(_moves_to_raw(_decode_actions(mat, obs, player_id, mine, enemy)))
 
-        # Opponent first-step actions (policy-predicted from their seat)
+        # Candidate order: det → first_stoch → noop → remaining_stoch
+        # Ensures the most valuable candidates are evaluated before a timeout.
+        candidates = [_moves_to_raw(det_moves)]
+        if n_stoch >= 1:
+            candidates.append(stoch_cands[0])
+        if not det_is_noop:
+            candidates.append([])           # no-op
+        for i in range(1, n_stoch):
+            candidates.append(stoch_cands[i])
+
+        # 3. Opponent first-step actions (policy-predicted from their seat)
         opp_pids = [p for p in range(num_agents) if p != player_id]
         opp_first_steps = []
         if opp_pids:
@@ -1042,23 +1070,43 @@ def agent(obs):
                 opp_moves = _decode_actions(opp_mat, obs, opp_pid, om, oe)
                 opp_first_steps.append((opp_pid, _moves_to_raw(opp_moves)))
 
+        # 4. Raw state for Rust rollouts
         planets, init_xy, fleets, comet_groups, ang_vel, step_count = \
             _extract_raw_state(obs)
 
         steps_remaining = max(1, EPISODE_STEPS - step_count)
         horizon = min(steps_remaining, MCTS_S)
 
-        scores = _ors.rs_mcts_rollout(
-            planets, init_xy, fleets, comet_groups,
-            step_count, ang_vel, num_agents, player_id,
-            candidates, opp_first_steps,
-            MCTS_X, horizon, MCTS_WEIGHTED,
-            base_seed=step_count * 7919 + player_id,
-        )
+        # Adaptive rollout count: as horizon shrinks keep total work ≈ MCTS_X * MCTS_S.
+        # Minimum is always MCTS_X (never fewer rollouts than the base config).
+        if MCTS_ADAPTIVE:
+            _X = max(MCTS_X, 1500 // max(1, horizon))
+        else:
+            _X = MCTS_X
 
-        best_idx = int(np.argmax(scores))
-        best = [[int(pid), angle, ships] for pid, angle, ships in candidates[best_idx]]
-        return best
+        _base_seed = step_count * 7919 + player_id
+
+        # 5. Sequential candidate evaluation with deadline check.
+        # Common random numbers (same base_seed per candidate) reduce variance
+        # when comparing candidates — same rollout scenarios, different starting state.
+        _best_score = -2.0
+        _best_cand = candidates[0]   # safe fallback = deterministic action
+
+        for _cand in candidates:
+            if time.perf_counter() >= _deadline:
+                break
+            _sc = _ors.rs_mcts_rollout(
+                planets, init_xy, fleets, comet_groups,
+                step_count, ang_vel, num_agents, player_id,
+                [_cand], opp_first_steps,
+                _X, horizon, MCTS_WEIGHTED,
+                base_seed=_base_seed,
+            )
+            if _sc[0] > _best_score:
+                _best_score = _sc[0]
+                _best_cand = _cand
+
+        return [[int(pid), angle, ships] for pid, angle, ships in _best_cand]
 
     except Exception as exc:
         if not _runtime_error_logged:

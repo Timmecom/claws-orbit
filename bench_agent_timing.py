@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Benchmark per-step wall-clock time for two packaged Kaggle submissions.
+"""Benchmark per-step wall-clock time for N packaged Kaggle submissions.
 
 Usage:
-    python bench_agent_timing.py <agent_a.tar.gz> <agent_b.tar.gz> [--n 10]
+    python bench_agent_timing.py <agent_a.tar.gz> [<agent_b.tar.gz> ...] [--n 10]
+
+With 2 agents: runs N games between them.
+With 3+ agents: runs N games for every pair (round-robin).
 
 Logs wall-clock time for every agent call in every game, then prints:
   - Per-step detail for every game
   - Overall average excluding the first step per game (model load on step 0)
+  - Match result table
 """
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 import time
 from pathlib import Path
@@ -33,7 +38,6 @@ def run_timed_game(
     players = len(competitors)
     state, env = _ac._initialize_game(players, seed)
 
-    # step_timings[step][seat] = wall-clock seconds for that agent call
     step_timings: list[list[float]] = []
 
     max_loops = 600
@@ -82,45 +86,29 @@ def run_timed_game(
         "steps": steps,
         "winner_seats": winner_seats,
         "role_map": role_map,
-        "step_timings": step_timings,  # [step][seat]
+        "step_timings": step_timings,
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Benchmark per-step timing for two packaged Kaggle agents"
-    )
-    parser.add_argument("agent_a", help="First agent tar.gz (labelled A)")
-    parser.add_argument("agent_b", help="Second agent tar.gz (labelled B)")
-    parser.add_argument("--n", type=int, default=10, help="Number of games (default 10)")
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--skip-steps", type=int, default=1,
-                        help="Steps per game excluded from averages (model load on step 0, default 1)")
-    parser.add_argument("--policy-mode", choices=("deterministic", "stochastic"),
-                        default="deterministic")
-    args = parser.parse_args()
-
-    label_a = Path(args.agent_a).stem
-    label_b = Path(args.agent_b).stem
-    policy_mode = args.policy_mode
-
-    print(f"Loading agents (policy_mode={policy_mode})...")
-    print(f"  A: {label_a}")
-    comp_a = _ac.resolve_competitor(args.agent_a, policy_mode)
-    print(f"  B: {label_b}")
-    comp_b = _ac.resolve_competitor(args.agent_b, policy_mode)
-
+def run_matchup(
+    label_a: str, comp_a: Any,
+    label_b: str, comp_b: Any,
+    n_games: int,
+    base_seed: int,
+    skip: int,
+) -> dict[str, Any]:
+    """Run n_games between two competitors, alternating seats."""
     all_warm: dict[str, list[float]] = {label_a: [], label_b: []}
     wins: dict[str, int] = {label_a: 0, label_b: 0}
     ties = 0
 
-    skip = args.skip_steps
-    print(f"\nRunning {args.n} games | skip_steps={skip} | alternating seats\n")
+    print(f"\n{'='*70}")
+    print(f"MATCHUP: {label_a}  vs  {label_b}")
+    print(f"{'='*70}")
 
-    for game_idx in range(args.n):
-        seed = args.seed + game_idx
+    for game_idx in range(n_games):
+        seed = base_seed + game_idx
 
-        # Alternate seat assignment each game
         if game_idx % 2 == 0:
             roster = [comp_a, comp_b]
             role_map = ["A", "B"]
@@ -131,11 +119,10 @@ def main():
             seat_a, seat_b = 1, 0
 
         result = run_timed_game(roster, role_map, seed)
-        step_timings = result["step_timings"]   # [step][seat]
+        step_timings = result["step_timings"]
         steps = result["steps"]
         winner_seats = result["winner_seats"]
 
-        # Extract per-agent columns
         col_a = [row[seat_a] for row in step_timings]
         col_b = [row[seat_b] for row in step_timings]
         warm_a = col_a[skip:]
@@ -155,11 +142,10 @@ def main():
             ties += 1
             winner_str = "TIE"
 
-        print(f"{'='*70}")
-        print(f"Game {game_idx+1}/{args.n}  seed={seed}  seats=[0={roster[0].label}  1={roster[1].label}]")
+        print(f"\nGame {game_idx+1}/{n_games}  seed={seed}  "
+              f"seats=[0={roster[0].label}  1={roster[1].label}]")
         print(f"  winner={winner_str}  steps={steps}")
         print(f"  warm avg: {label_a}={avg_a_ms:.1f}ms  {label_b}={avg_b_ms:.1f}ms")
-        print()
         print(f"  {'step':>4}  {'A (ms)':>10}  {'B (ms)':>10}  note")
         print(f"  {'-'*4}  {'-'*10}  {'-'*10}  ----")
         for step_idx, row in enumerate(step_timings):
@@ -167,34 +153,104 @@ def main():
             b_ms = row[seat_b] * 1000
             note = " <- excluded (model load)" if step_idx < skip else ""
             print(f"  {step_idx:>4}  {a_ms:>10.1f}  {b_ms:>10.1f}{note}")
-        print()
 
-    # ---- Overall summary -------------------------------------------------------
-    print("=" * 70)
+    return {"wins": wins, "ties": ties, "warm": all_warm}
+
+
+def print_timing_summary(label: str, times: list[float]) -> None:
+    if times:
+        avg = mean(times) * 1000
+        sd = stdev(times) * 1000 if len(times) > 1 else 0.0
+        mn = min(times) * 1000
+        mx = max(times) * 1000
+        print(f"  {label}:")
+        print(f"    warm steps  : {len(times)}")
+        print(f"    avg         : {avg:.1f}ms  ±{sd:.1f}ms")
+        print(f"    min / max   : {mn:.1f}ms / {mx:.1f}ms")
+    else:
+        print(f"  {label}: no data")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Benchmark per-step timing for N packaged Kaggle agents (round-robin)"
+    )
+    parser.add_argument("agents", nargs="+", help="Agent tar.gz files")
+    parser.add_argument("--n", type=int, default=10, help="Games per matchup (default 10)")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--skip-steps", type=int, default=1,
+                        help="Steps per game excluded from averages (model load, default 1)")
+    parser.add_argument("--policy-mode", choices=("deterministic", "stochastic"),
+                        default="deterministic")
+    args = parser.parse_args()
+
+    skip = args.skip_steps
+    policy_mode = args.policy_mode
+
+    labels = [Path(p).stem for p in args.agents]
+    print(f"Loading agents (policy_mode={policy_mode})...")
+    competitors = []
+    for lbl, path in zip(labels, args.agents):
+        print(f"  {lbl}")
+        competitors.append(_ac.resolve_competitor(path, policy_mode))
+
+    pairs = list(itertools.combinations(range(len(competitors)), 2))
+    total_games = len(pairs) * args.n
+    print(f"\n{len(pairs)} matchup(s) × {args.n} games = {total_games} total | "
+          f"skip_steps={skip} | alternating seats")
+
+    # Per-label aggregate timing across all matchups
+    all_times: dict[str, list[float]] = {lbl: [] for lbl in labels}
+    # wins[i][j] = wins of agent i against agent j
+    win_matrix: dict[tuple[int, int], int] = {}
+    tie_counts: dict[tuple[int, int], int] = {}
+
+    for i, j in pairs:
+        result = run_matchup(
+            labels[i], competitors[i],
+            labels[j], competitors[j],
+            n_games=args.n,
+            base_seed=args.seed,
+            skip=skip,
+        )
+        all_times[labels[i]].extend(result["warm"][labels[i]])
+        all_times[labels[j]].extend(result["warm"][labels[j]])
+        win_matrix[(i, j)] = result["wins"][labels[i]]
+        win_matrix[(j, i)] = result["wins"][labels[j]]
+        tie_counts[(i, j)] = result["ties"]
+
+    # ---- Overall timing summary -------------------------------------------
+    print(f"\n{'='*70}")
     print("OVERALL TIMING SUMMARY")
     print(f"(first {skip} step(s) per game excluded from averages)")
     print("=" * 70)
-    for lbl in (label_a, label_b):
-        times = all_warm[lbl]
-        if times:
-            avg = mean(times) * 1000
-            sd = stdev(times) * 1000 if len(times) > 1 else 0.0
-            mn = min(times) * 1000
-            mx = max(times) * 1000
-            print(f"  {lbl}:")
-            print(f"    warm steps  : {len(times)}")
-            print(f"    avg         : {avg:.1f}ms  ±{sd:.1f}ms")
-            print(f"    min / max   : {mn:.1f}ms / {mx:.1f}ms")
-        else:
-            print(f"  {lbl}: no data")
+    for lbl in labels:
+        print_timing_summary(lbl, all_times[lbl])
 
-    print()
+    # ---- Match results table -----------------------------------------------
+    n = len(labels)
+    col_w = max(len(lbl) for lbl in labels) + 2
+    print(f"\n{'='*70}")
+    print("MATCH RESULTS  (row = agent, col = opponent, cell = wins)")
     print("=" * 70)
-    print("MATCH RESULTS")
-    print("=" * 70)
-    print(f"  {label_a} wins : {wins[label_a]}")
-    print(f"  {label_b} wins : {wins[label_b]}")
-    print(f"  Ties          : {ties}")
+    header = f"  {'':>{col_w}}" + "".join(f"{lbl:>{col_w}}" for lbl in labels) + f"  {'TOTAL':>7}"
+    print(header)
+    for i, lbl_i in enumerate(labels):
+        total_wins = sum(win_matrix.get((i, j), 0) for j in range(n) if j != i)
+        row = f"  {lbl_i:>{col_w}}"
+        for j in range(n):
+            if i == j:
+                row += f"{'---':>{col_w}}"
+            else:
+                w = win_matrix.get((i, j), 0)
+                row += f"{w:>{col_w}}"
+        row += f"  {total_wins:>7}"
+        print(row)
+
+    for i, j in pairs:
+        t = tie_counts.get((i, j), 0)
+        if t:
+            print(f"\n  Ties ({labels[i]} vs {labels[j]}): {t}")
 
 
 if __name__ == "__main__":

@@ -255,6 +255,7 @@ def _render_main(
     mcts_x: int,
     mcts_s: int,
     mcts_weighted: bool,
+    mcts_adaptive: bool,
 ) -> str:
     """Build the main.py source by substituting constants into the MCTS template."""
     tpl = _read_main_template()
@@ -280,6 +281,7 @@ def _render_main(
         .replace("{{MCTS_X}}", str(mcts_x))
         .replace("{{MCTS_S}}", str(mcts_s))
         .replace("{{MCTS_WEIGHTED}}", "True" if mcts_weighted else "False")
+        .replace("{{MCTS_ADAPTIVE}}", "True" if mcts_adaptive else "False")
     )
 
 
@@ -651,6 +653,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                         "more signal since 300-step random play washes out action quality.")
     p.add_argument("--mcts-weighted-value", action="store_true",
                    help="Use 0.2V1+0.3V2+0.4V3 scoring instead of terminal binary")
+    p.add_argument("--mcts-adaptive", action="store_true",
+                   help="Scale X up as steps_remaining shrinks: X = max(MCTS_X, 1500//horizon). "
+                        "Pair with --mcts-s 500 --mcts-x 3 to simulate full games early "
+                        "and increase rollouts as the horizon naturally shrinks.")
     return p
 
 
@@ -676,12 +682,14 @@ def main() -> None:
     mcts_x = args.mcts_x
     mcts_s = args.mcts_s
     mcts_weighted = args.mcts_weighted_value
+    mcts_adaptive = args.mcts_adaptive
 
     if args.output is not None:
         out_path = args.output.resolve()
     else:
         suffix = "_det" if deterministic else "_stoch"
-        out_path = (repo / "submissions" / f"{ckpt.stem}_mcts1{suffix}.tar.gz").resolve()
+        adaptive_tag = "_adap" if mcts_adaptive else ""
+        out_path = (repo / "submissions" / f"{ckpt.stem}_mcts1{suffix}{adaptive_tag}.tar.gz").resolve()
 
     print(f"[package] checkpoint = {ckpt}")
     print(f"[package] output     = {out_path}")
@@ -689,7 +697,7 @@ def main() -> None:
           f"OBS_DIM={consts['OBS_DIM']} PLANET_FEATS={consts['PLANET_FEATS']} "
           f"GLOBAL_FEATS={consts['GLOBAL_FEATS']}")
     print(f"[package] deterministic = {deterministic} (from {mode_source})")
-    print(f"[package] MCTS: M={mcts_m} X={mcts_x} S={mcts_s} weighted={mcts_weighted}")
+    print(f"[package] MCTS: M={mcts_m} X={mcts_x} S={mcts_s} weighted={mcts_weighted} adaptive={mcts_adaptive}")
 
     stage = Path(tempfile.mkdtemp(prefix="kaggle_pkg_mcts1_"))
     try:
@@ -717,7 +725,7 @@ def main() -> None:
         print(f"[package] extracted gymnasium/ ({gym_files} files)")
 
         # 5. main.py (MCTS variant)
-        main_src = _render_main(consts, deterministic, mcts_m, mcts_x, mcts_s, mcts_weighted)
+        main_src = _render_main(consts, deterministic, mcts_m, mcts_x, mcts_s, mcts_weighted, mcts_adaptive)
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package] generated main.py ({len(main_src):,} chars) [MCTS template]")
 
