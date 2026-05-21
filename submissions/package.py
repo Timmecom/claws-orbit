@@ -615,7 +615,7 @@ import tempfile
 from pathlib import Path
 
 tarball = Path(sys.argv[1])
-with tempfile.TemporaryDirectory(prefix="kaggle_pkg_verify_") as tmp:
+with tempfile.TemporaryDirectory(prefix="kaggle_pkg_verify_", ignore_cleanup_errors=True) as tmp:
     stage = Path(tmp)
     with tarfile.open(tarball, "r:gz") as tf:
         tf.extractall(stage, filter="data")

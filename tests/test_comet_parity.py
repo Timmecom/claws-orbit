@@ -44,7 +44,7 @@ def test_first_comet_spawn_matches_python_reference() -> None:
         comet_ids_py: list[int] = []
         next_fleet_id = 0
 
-        for step in range(1, 50):
+        for step in range(50):
             rs_env.debug_step_one(0, [[], []])
             state = build_py_state(
                 planets=planets_py,

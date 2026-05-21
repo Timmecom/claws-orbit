@@ -1,495 +1,451 @@
-# 1. Critical review of your helper library
+# V3 Training Pipeline — Action Space & Modeling Issues
 
-The direction is good. The current lib already has the right modules: observation parsing, geometry, physics, threat, targeting, and cache. The code is clearly trying to simulate the engine ordering: launch, production, fleet movement, collision, bounds/sun, planet sweep, comet movement/sweep. 
-
-But I would not trust it yet as the backbone of a serious agent. The main issue is not style. It is **abstraction mismatch and repeated expensive simulation**.
-
-## Major issue A: `GameCache` and `PhysicsContext` are split-brain
-
-You have `GameCache`, which caches orbiting status, orbital radius, current angle, initial angle, etc. 
-
-Then you also have `PhysicsContext`, which separately stores angular velocity, initial planets, comet ids, comet paths, and prediction methods. 
-
-But the physics functions mostly call `context_from()`, which only recognizes `PhysicsContext`. If a `GameCache` is passed, it is not actually used as a cache; it gets wrapped as if it were a view-like object. That can silently lose comet data and initial-planet data.
-
-This is a serious design flaw.
-
-### Fix
-
-Collapse them into one object:
-
-```text
-WorldModel / PhysicsCache
-```
-
-It should contain:
-
-```text
-turn
-player
-planets_by_id
-initial_by_id
-regular_planet_ids
-comet_ids
-comet_groups
-owner_by_id
-ships_by_id
-production_by_id
-
-is_orbiting[id]
-radius[id]
-orbit_radius[id]
-initial_angle[id]
-current_angle[id]
-current_position[id]
-
-future_pos[id][dt] for dt = 0..H
-comet_remaining_life[id]
-speed_cache[ships]
-shot_cache
-route_cache
-incoming_cache
-```
-
-There should be only one object passed to all physics, targeting, and threat functions.
+Investigation date: 2026-05-14
+Focus: V3 action space, distribution, policy head, and PPO interaction.
 
 ---
 
-## Major issue B: `plan_send` is computationally too expensive
+## S-TIER — Likely Smoking Guns
 
-Current `plan_send` does this:
+### S1. V3 log_prob zeroes out target/pct gradients on noop planets
 
-1. loop over every future turn up to horizon,
-2. compute angle to target future position,
-3. for each unique angle, run `simulate_route`,
-4. each simulation loops over future turns and planets. 
+**Files:** `python_version/orbit_env_v3.py:161-169` (`OrbitWarsActionDistributionV3.log_prob`)
 
-That is roughly:
-
-```text
-O(candidate_turns × simulation_turns × planets)
+**V3 (broken):**
+```python
+active_launch = (launches > 0).float()
+return (
+    self.launch_dist.log_prob(acts[:, :, 0])
+    + active_launch * self.target_dist.log_prob(acts[:, :, 1])
+    + active_launch * self.pct_dist.log_prob(acts[:, :, 2])
+).sum(dim=1)
 ```
 
-For one source-target-ship query, that can be huge. If many sources and targets call it, it explodes.
-
-This is the biggest performance problem.
-
-### Fix
-
-Do **not** try every future turn.
-
-Use a small candidate set.
-
-For a given source, target, and ship count:
-
-```text
-speed = fleet_speed(ships)
-estimate t0 by fixed-point:
-    t = distance(source_pos, target_pos_now) / speed
-    repeat 3-5 times:
-        target_future = pos(target, round(t))
-        t = distance(launch_point, target_future) / speed
+**V2 (working):**
+```python
+l_lp = self.launch_dist.log_prob(acts[:, :, 0])
+t_lp = self.target_dist.log_prob(acts[:, :, 1])
+p_lp = self.pct_dist.log_prob(acts[:, :, 2])
+return (l_lp + t_lp + p_lp).sum(dim=1)
 ```
 
-Then test only:
+**Why this kills training:**
+In V2, every planet (including noop ones) contributes target and pct log-probs to the
+total. This means the target selection network and ship-percentage network receive gradient
+updates on *every* planet at *every* step — a form of implicit auxiliary training.
 
-```text
-round(t0) + offsets
+In V3, when `launch=0` (noop), `active_launch=0` and target/pct log-probs are multiplied
+to zero. Those networks receive **zero gradient** from noop planets. If 35 out of 44
+planets noop each step (typical early training), the target/pct networks train on only
+~9 samples per step instead of 44. This creates a collapse feedback loop:
+
+1. Agent starts risk-averse, nooping most planets
+2. Target/pct networks are undertrained (few gradient samples)
+3. When agent does launch, targets are poorly calibrated → launches fail
+4. Failed launches reinforce nooping → even fewer gradient samples for target/pct
+5. Training flatlines
+
+**Diagnostic results (`tests/run_v3_diagnostics.py`):**
 ```
+  Target net grad  noop: 0.00000000  launch: 87.853714
+  Ship net grad    noop: 0.00000000  launch: 20.404520
+  ** CONFIRMED: Target/ship networks get ZERO gradient from noop planets **
 
-Example offsets:
+  Noop fraction in rollout: 0.976 (21986/22528 planet-steps)
+  Only 2.4% of planet-steps provide target/pct training signal!
 
-```text
-[-6, -4, -2, -1, 0, 1, 2, 4, 6]
+  V2-style fix noop target grad: 66.861404  ship grad: 21.234055
+  Gradient improvement: inf (V3 was exactly zero)
 ```
-
-For high-value targets, widen the window.
-
-So instead of 160 candidate angles, test maybe 9–15.
-
-That gets you most of the strength at a fraction of the cost.
 
 ---
 
-## Major issue C: `target_value` underestimates X/speed coupling
+### S2. V3 entropy collapses to near-zero as noop dominance grows
 
-Current targeting guesses ships as:
+**Files:** `python_version/orbit_env_v3.py:171-176` (`OrbitWarsActionDistributionV3.entropy`)
 
-```text
-ships_guess = max(10, target.ships + 1)
+**V3 (broken):**
+```python
+launch_probs = self.launch_dist.probs[:, :, 1:].sum(dim=-1)  # P(launch)
+return (
+    self.launch_dist.entropy()
+    + launch_probs * (self.target_dist.entropy() + self.pct_dist.entropy())
+).sum(dim=1)
 ```
 
-Then it computes a plan, gets ETA, then computes ships needed. 
-
-But after computing the needed ships, it does **not re-plan using that ship count**. That violates the key rule we identified:
-
-> X matters twice, actually thrice.
-
-If the needed ship count is 80 instead of 10, speed and arrival timing may change dramatically. That can change whether the shot is possible, what obstacle it hits, and whether enemy production/reinforcement changes.
-
-### Fix
-
-Use fixed-point ship planning:
-
-```text
-ships = initial_capture_need
-repeat 3 times:
-    plan = shot_plan(source, target, ships)
-    if not plan.ok: try larger speed buckets or reject
-    ships_needed = capture_need(target, plan.eta, incoming_events)
-    if ships_needed == ships: break
-    ships = ships_needed + margin
+**V2 (working):**
+```python
+return (self.launch_dist.entropy() + self.target_dist.entropy() + self.pct_dist.entropy()).sum(dim=1)
 ```
 
-Then also test **boosted ship counts**:
+**Why this kills training:**
+V3 weights target+pct entropy by `P(launch)`. As the agent learns to noop more, this
+multiplier shrinks toward zero, and the total entropy reported to PPO drops dramatically:
 
-```text
-needed
-ceil(needed * 1.15)
-ceil(needed * 1.35)
-ceil(needed * 1.75)
-all_available_if_hammer_candidate
+| P(launch) per planet | V3 entropy (per planet) | V2 entropy (per planet) |
+|----------------------|------------------------|------------------------|
+| 0.67 (uniform)       | ~5.2                   | ~6.6                   |
+| 0.10                 | ~1.7                   | ~6.6                   |
+| 0.01                 | ~0.12                  | ~6.6                   |
+
+PPO adds `ent_coef * entropy` to the loss as an exploration bonus. When V3 entropy
+collapses, the exploration incentive vanishes, locking the agent into its current
+(usually noop-heavy) policy. In V2, entropy stays high regardless of launch rate,
+maintaining exploration pressure across the full action space.
+
+This is a **vicious cycle**: noop → low entropy → no exploration → more noop → lower entropy.
+
+**Diagnostic results:**
 ```
-
-Because sometimes a larger shot is better due to speed and obstacle timing.
+   P(launch) |   V3 entropy |     V2-style |    V3/V2
+  -----------+--------------+--------------+---------
+        0.67 |        227.8 |        316.2 |    0.720
+        0.33 |        126.3 |        305.8 |    0.413
+        0.10 |         44.1 |        285.2 |    0.155
+        0.01 |          5.4 |        270.6 |    0.020  ← 50x collapse
+```
 
 ---
 
-## Major issue D: target value should subtract arrival time
+### S3. V3 log_prob magnitude varies wildly with launch count, destabilizing PPO ratios
 
-Current value uses:
+**Files:** `python_version/orbit_env_v3.py:161-169`, `python_version/sb4/ppo/ppo.py:222-226`
 
-```text
-production_value = target.production * remaining_turns
+**The problem:**
+PPO's importance sampling ratio is `exp(new_log_prob - old_log_prob)`. In V3, the
+total log_prob magnitude depends on how many planets are launching:
+
+- **All noop (44 planets):** `log_prob ≈ 44 × log(P_noop) ≈ -10` (if P_noop≈0.8)
+- **All launch (44 planets):** `log_prob ≈ 44 × (log(P_launch) + log(1/88) + log(1/5)) ≈ -370`
+
+When the policy shifts between noop-heavy and launch-heavy actions, the log_prob *scale*
+changes by 30-40x. This means the PPO ratio can be `exp(±300)` for some samples,
+which is why the codebase already needed the `clamp(log_ratio, -60, 60)` band-aid
+(see `ppo.py:225`). Even with clamping, the variance in ratio magnitude across a
+minibatch is enormous, creating noisy gradient estimates.
+
+In V2, every planet always contributes all three distributions to log_prob, so the
+total magnitude is consistently in the same range regardless of launch decisions.
+The ratio stays well-behaved.
+
+**Diagnostic results:**
 ```
-
-But if the fleet arrives in 35 turns, we do not get production during those 35 turns.
-
-It should be:
-
-```text
-production_value = target.production * max(0, remaining_turns - eta)
+  V3 current:
+    log_prob(all_noop):   -0.7   (0 planets launching)
+    log_prob(sampled):    -5.8   (1 planet launching, 8x larger)
+    log_prob(mode):       -0.7   (0 planets launching)
+  With V2-style: noop vs launch magnitude ratio = 43x (constant, predictable)
+  With V3:       noop vs launch magnitude ratio = variable, scales with #launches
 ```
-
-For enemy planets, add denial value. For neutral planets, no denial. For comets, use remaining comet lifetime, not a hard cap of 100. Current code uses `min(remaining_turns, 100)` for comets, but comet life is actually tied to path length and current `path_index`. 
-
-### Fix
-
-Separate target types:
-
-```text
-neutral_value = production * active_turns - capture_cost
-enemy_value = production_swing + ship_swing + positional_swing - attack_cost
-comet_value = mobility_value + evacuation_value + attack_angle_value - capture/load/collapse_risk
-```
-
-Do not score comets mainly by production.
+The scale issue is compounded by masking: when the policy targets an inactive planet
+slot, its target log_prob hits the -1e9 mask fill value, creating catastrophic ratio
+explosions. This is why the codebase already needed `clamp(log_ratio, -60, 60)` in PPO.
 
 ---
 
-## Major issue E: `net_threat` is okay-ish for 2p, wrong for 4p pileups
+## A-TIER — Significant Contributing Factors
 
-The current `net_threat` adds friendly incoming to garrison first, then resolves attackers. 
+### A1. Target-mode (launch=1) silently skips when cost exceeds ships — no penalty, no signal
 
-In pure 2p, this often algebraically works out.
+**Files:** `src/env_v3.rs:2359-2361`
 
-In 4p, it can be wrong because the engine resolves **all incoming fleets against each other first**, by owner, before survivors interact with the planet. The engine groups arriving fleets by player, compares top and second, then applies survivors. 
-
-Example:
-
-```text
-Our friendly fleet: 100
-Enemy A: 90
-Enemy B: 80
+```rust
+if launch_mode == 1 && requested.floor() > src.ships {
+    continue;  // NOT counted as invalid!
+}
 ```
 
-Engine: our 100 beats 90 by 10, so only +10 reaches planet.
+When the agent uses target-mode and the computed ship cost exceeds available ships, the
+launch is silently dropped. It is not counted as an invalid action, so:
+- No invalid-action penalty is applied
+- The step metrics don't flag it
+- The agent receives no feedback distinguishing "chose noop" from "tried to launch but couldn't afford it"
 
-Current model may effectively treat it as +100 defense and then enemy A/B fight separately. That overstates safety.
+Source-mode (launch=2) never has this issue because `src.ships * pct <= src.ships`.
+This makes the learning signal for mode 1 *inconsistent*: sometimes it does something,
+sometimes it silently does nothing, depending on game state the agent can't directly
+observe through its action outcome.
 
-### Fix
-
-Create a shared exact combat resolver:
-
-```text
-resolve_arrivals(planet_owner, planet_ships, incoming_by_owner)
-```
-
-Use it everywhere:
-
-* threat,
-* target capture evaluation,
-* reinforcement evaluation,
-* third-party planning,
-* future rollout.
-
-This function must match the interpreter.
+**Diagnostic:** `tests/test_v3_action_space_diagnostics.py::test_a1_silent_skip_rate`
 
 ---
 
-## Major issue F: diagnostics/path allocation should be off by default
+### A2. V3 shaping scale is 100x larger than V2
 
-`simulate_route` stores path diagnostics. That is useful for debugging, but expensive if used inside evaluation loops. 
+**Files:** `src/env_v3.rs:41` vs `src/env.rs:142`
 
-### Fix
+| Constant        | V2      | V3    | Ratio |
+|-----------------|---------|-------|-------|
+| SHAPING_SCALE   | 0.002   | 0.2   | 100x  |
+| INVALID_PENALTY | 0.001   | 6e-5  | 0.06x |
+| REWARD_CLIP     | 1.05    | 1.2   | 1.14x |
 
-Add:
+The V3 per-step shaping reward can reach `0.2 × ΔΦ`. If the potential changes by ~5
+(e.g., capturing a planet), one step's shaping reward is ~1.0 — matching the magnitude
+of the terminal win/loss signal (±1.0).
 
-```text
-debug=False
-```
+This likely causes the agent to optimize myopically for immediate potential increases
+(capturing nearby planets) rather than learning strategic play that wins games. The
+agent may discover that "capture the nearest planet" maximizes shaping reward, plateauing
+before learning longer-horizon strategies.
 
-Only store paths when debugging a selected plan, not for every candidate.
-
----
-
-## Major issue G: source angle should use launch point, not planet center
-
-`plan_send` computes candidate angles from `source.x, source.y` to target future position, but actual fleet starts at:
-
-```text
-source + direction * (source.radius + 0.1)
-```
-
-The difference is small, but for close targets/comets, it can matter.
-
-### Fix
-
-Candidate angle generation should be based on the launch point, or at least refined once after launch point is known.
+Note: The user mentioned they've looked at the observation space, so the shaping scale
+may have already been examined. Flagging here because it directly affects how the
+action space is learned.
 
 ---
 
-## Major issue H: turn inference is fragile
+### A3. V3_INVALID_PENALTY source change (0.00006) not yet compiled; current binary uses 0.001
 
-The fallback turn counter resets when we own exactly one planet with 10 ships. 
+**Files:** `src/env_v3.rs:43`
 
-That is probably okay in many cases, but it is not robust. It may misbehave across local multi-episode testing, multiple agents in one process, or rare midgame states.
+The source code sets `V3_INVALID_PENALTY = 0.00006` but the installed binary still
+has the old value of `0.001` (same as V2). This means your training runs used 0.001.
 
-### Fix
+**If/when you rebuild**, the new value (0.00006) would be 17x smaller than V2. With
+~44 planets, even if every source selects an invalid target, the total penalty is
+`44 × 0.00006 = 0.0026` — negligible vs shaping (~0.2/step) or terminal (±1.0).
 
-Use a stronger episode signature:
-
-```text
-episode_signature = hash(sorted(initial_planets positions/radii/production))
-```
-
-If signature changes, reset. Otherwise increment. Prefer explicit `step` if available.
+**Current state with 0.001:** same as V2, so not currently a problem. But the pending
+source change would make it one after recompiling.
 
 ---
 
-# 2. Correct/improve plan for the helper library
+## B-TIER — Compounding Factors
 
-This is the plan I would follow before adding more strategy.
+### B1. PPO n_epochs=2 undertrains the policy per rollout
 
-## Step 1 — build one `WorldModel`
-
-Replace `GameCache` + `PhysicsContext` with one object.
-
-High-level shape:
+**Files:** `python_version/train_v3.py:1529`
 
 ```python
-class WorldModel:
-    def __init__(self, view):
-        self.view = view
-        self.turn = view.turn
-        self.player = view.player
-        self.planets = view.planets
-        self.planets_by_id = {p.id: p for p in view.planets}
-        self.initial_by_id = {p.id: p for p in view.initial_planets}
-
-        self.comet_ids = set(view.comet_ids)
-        self.comets = view.comets
-
-        self.owner = {p.id: p.owner for p in view.planets}
-        self.ships = {p.id: p.ships for p in view.planets}
-        self.prod = {p.id: p.production for p in view.planets}
-        self.radius = {p.id: p.radius for p in view.planets}
-
-        self.motion = precompute_motion_params()
-        self.future_pos = precompute_future_positions(H)
-        self.speed_cache = {}
-        self.shot_cache = {}
-        self.incoming_cache = None
+n_epochs=2,# CHANGED from 5
 ```
 
-This object is rebuilt every turn, but it can use persistent episode-level caches.
+Standard PPO uses 3-10 epochs. With the gradient signal already weakened by S1-S3,
+fewer epochs compound the problem. Each rollout's 65K samples get only 2 passes,
+under-utilizing the data and slowing already-impaired learning.
+
+This was likely reduced to work around the log_prob ratio explosion (S3), since more
+epochs with bad ratios could cause divergence. But it treats the symptom, not the cause.
 
 ---
 
-## Step 2 — create an episode cache
+### B2. Three-way launch choice adds complexity without proportional signal
 
-On turn 0, spend extra time.
+**Files:** `src/env_v3.rs:31` (`V3_LAUNCH_CHOICES = 3`)
 
-```python
-class EpisodeCache:
-    initial_signature
-    regular_planet_ids
-    symmetry_groups
-    is_orbiting
-    orbit_radius
-    initial_angle
-    static_position
-    future_regular_pos[pid][absolute_turn]
-    pair_static_distance
-    production_rank
-    planet_type_tags
-```
+V2 has binary launch: `{0=noop, 1=launch}`.
+V3 adds: `{0=noop, 1=target-mode, 2=source-mode}`.
 
-Precompute regular planet positions for all 500 turns. That is cheap:
+Target-mode computes ship count from the *target's* estimated capture cost.
+Source-mode computes ship count from a fraction of the *source's* available ships.
 
-```text
-planets <= about 40
-turns = 500
-positions = 20k coordinate pairs
-```
-
-That is nothing. It removes repeated `sin/cos` from inner loops.
-
-Comets cannot be precomputed before they appear because seed is hidden, but once a comet appears, its future path is directly observed.
+This is a meaningful design improvement, but combined with issues S1 (no gradient on
+noop planets) and A1 (silent mode-1 skips), the agent has a harder time learning
+when to use each mode. With V2's simpler binary launch, there's one clear decision
+boundary. V3's three-way split requires learning two boundaries with weaker signal.
 
 ---
 
-## Step 3 — replace `plan_send` with `shot_plan`
+### B3. clip_range=0.15 is tighter than standard PPO
 
-New signature:
+**Files:** `python_version/train_v3.py:1532`
 
-```python
-shot_plan(world, source_id, target_id, ships, horizon, mode)
-```
-
-Returns:
-
-```python
-ShotPlan(
-    ok,
-    angle,
-    eta,
-    first_hit_id,
-    first_hit_kind,
-    impact_point,
-    target_pos_at_hit,
-    speed,
-    reason
-)
-```
-
-Algorithm:
-
-```python
-def shot_plan(world, source, target, ships):
-    key = (world.turn, source.id, target.id, ship_bucket(ships), world.comet_version)
-    if key in world.shot_cache:
-        return world.shot_cache[key]
-
-    speed = world.speed(ships)
-    launch = launch_point(source, rough_angle_to_target)
-
-    candidate_times = estimate_candidate_times(world, source, target, speed)
-
-    best_blocked = None
-    for t in candidate_times:
-        target_pos = world.position(target.id, dt=t)
-        angle = atan2(target_pos.y - launch.y, target_pos.x - launch.x)
-        plan = simulate_first_hit(world, launch, angle, speed, horizon=t+margin)
-        if plan.hits(target):
-            cache and return plan
-        update best_blocked
-
-    cache and return failure
-```
-
-Candidate time generation:
-
-```python
-def estimate_candidate_times(world, source, target, speed):
-    t = distance(source.now, target.now) / speed
-    for _ in range(4):
-        pos = world.position(target.id, round(t))
-        t = distance(launch_point_est, pos) / speed
-
-    return unique_clamped([
-        round(t) + d for d in [-6,-4,-2,-1,0,1,2,4,6]
-    ])
-```
-
-For high-value moving targets, widen offsets.
-
-For comets, clamp by remaining life.
+Default PPO uses `clip_range=0.2`. The tighter 0.15 clip restricts how much the policy
+can change per update. Combined with S3's high variance in PPO ratios, many useful
+updates may be clipped away, slowing learning further.
 
 ---
 
-## Step 4 — implement exact combat simulation once
+## C-TIER — Minor / Contextual Issues
+
+### C1. V2AsV3Opponent always emits launch_mode=2
+
+**Files:** `python_version/orbit_env_v3.py:771`
 
 ```python
-def resolve_planet_event(owner, garrison, production, incoming_by_owner):
-    # production should be applied before arrivals if simulating a full turn
-    # incoming_by_owner contains only fleets arriving that turn
-
-    if not incoming_by_owner:
-        return owner, garrison
-
-    sorted_players = sorted(incoming_by_owner.items(), key=lambda x: -x[1])
-    top_owner, top_ships = sorted_players[0]
-    second = sorted_players[1][1] if len(sorted_players) > 1 else 0
-
-    if top_ships == second:
-        return owner, garrison
-
-    survivor = top_ships - second
-
-    if top_owner == owner:
-        return owner, garrison + survivor
-
-    garrison -= survivor
-    if garrison < 0:
-        return top_owner, -garrison
-    return owner, garrison
+v3[:, :, 0] = np.where(v2[:, :, 0] >= 0.5, 2.0, 0.0)
 ```
 
-Use this everywhere.
+When training against V2-converted opponents, the learner only observes source-mode
+(launch=2) play. If the learner's policy initialization has any prior over modes,
+this could bias it away from learning target-mode (launch=1) effectively.
+
+### C2. VecNormalize clips reward at 10.0 on top of V3_REWARD_CLIP=1.2
+
+**Files:** `python_version/train_v3.py:1514`
+
+```python
+env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0, gamma=0.9975)
+```
+
+Double reward processing: the Rust env clips at 1.2, then VecNormalize normalizes and
+clips at 10.0. With the shaping scale at 0.2, the effective reward distribution may
+have unusual shape properties that interact poorly with advantage normalization.
 
 ---
 
-## Step 5 — build incoming event calendar
+## Recommended Fix Priority
 
-Each turn:
+### 1. [S1+S2+S3 combined fix — THE SMOKING GUN]
 
-```python
-incoming = defaultdict(list)
+Change V3 `log_prob` and `entropy` to match V2's unconditional formulation.
+This single change addresses all three S-tier issues simultaneously:
+- Target/pct networks go from **zero** gradient to **full** gradient on noop planets
+- Entropy stays ~270 instead of collapsing to ~5 as noop rate rises
+- Log_prob magnitude ratio drops from **variable/unbounded** to **43x** (constant)
 
-for fleet in view.fleets:
-    plan = simulate_existing_fleet(world, fleet)
-    if plan.hits_planet:
-        incoming[plan.hit_id].append((plan.eta, fleet.owner, fleet.ships))
-```
-
-Then convert into:
+**Verified by tests**: gradient improvement from 0.0 to 66.9 (infinite improvement).
 
 ```python
-incoming_by_planet_turn[planet_id][eta][owner] += ships
+# In OrbitWarsActionDistributionV3 (orbit_env_v3.py)
+
+# log_prob fix (line ~161):
+def log_prob(self, actions):
+    acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS).long()
+    return (
+        self.launch_dist.log_prob(acts[:, :, 0])
+        + self.target_dist.log_prob(acts[:, :, 1])
+        + self.pct_dist.log_prob(acts[:, :, 2])
+    ).sum(dim=1)
+
+# entropy fix (line ~171):
+def entropy(self):
+    return (
+        self.launch_dist.entropy()
+        + self.target_dist.entropy()
+        + self.pct_dist.entropy()
+    ).sum(dim=1)
 ```
 
-Cache it once per turn.
+Also remove `_canonicalize` from `sample()` — with V2-style log_prob, the target/pct
+values for noop planets now contribute to the gradient, so they should be left as-is
+(just like V2 does):
+
+```python
+def sample(self):
+    return torch.stack(
+        [self.launch_dist.sample(), self.target_dist.sample(), self.pct_dist.sample()],
+        dim=-1,
+    ).reshape(-1, V3_ACTION_DIM).float()
+```
+
+### 2. [A1] Count mode-1 affordability skips as invalid actions
+
+In `src/env_v3.rs:2359`, change:
+```rust
+// Before:
+if launch_mode == 1 && requested.floor() > src.ships {
+    continue;
+}
+// After:
+if launch_mode == 1 && requested.floor() > src.ships {
+    invalid += 1;
+    continue;
+}
+```
+
+### 3. [A2] Reduce V3_SHAPING_SCALE
+
+Reduce from 0.2 back toward V2's 0.002, or at least 0.02.
+
+### 4. [B1] Restore n_epochs to 4-5
+
+After fixing S1-S3 (which stabilize the ratio), raise `n_epochs` from 2 back to 4-5
+for better sample efficiency.
 
 ---
 
-## Step 6 — replace fixed reserve with soft surplus
+## Diagnostic Test
 
-For each owned planet:
+See `tests/run_v3_diagnostics.py` for automated verification of each issue.
+The tests run without a full training loop — they use a small V3 env and a fresh
+policy to measure gradients, entropy, log_probs, and action compilation behavior
+in isolation.
 
-```python
-def compute_surplus(world, planet):
-    required = required_defense(world, planet)
-    elastic = strategic_margin(world, planet)
-    free = planet.ships - required - elastic
+---
 
-    return LockedElasticFree(
-        locked=max(0, required),
-        elastic=max(0, elastic),
-        free=max(0, free)
-    )
+## Post-Fix Diagnostic Results (2026-05-14)
+
+**Fixes applied:**
+- **S1+S2+S3:** `log_prob` and `entropy` changed to V2-style unconditional formulation
+  in `python_version/orbit_env_v3.py`. Removed `_canonicalize` from `sample()` and `mode()`.
+- **A1:** Added `invalid += 1` before `continue` in `src/env_v3.rs:2359` so mode-1
+  affordability skips are counted as invalid actions.
+
+### S1: Gradient flow — FIXED
+
+```
+  Launch net grad  noop: 0.294494   launch: 10.455275
+  Target net grad  noop: 65.381981  launch: 65.381981
+  Ship net grad    noop: 15.707426  launch: 15.707426
 ```
 
-Required defense uses visible incoming and likely enemy launch threats.
+| Network    | Before (noop) | After (noop) | Before (launch) | After (launch) |
+|------------|---------------|--------------|------------------|----------------|
+| Target net | 0.000000      | 65.381981    | 87.853714        | 65.381981      |
+| Ship net   | 0.000000      | 15.707426    | 20.404520        | 15.707426      |
+| Launch net | (had signal)  | 0.294494     | (had signal)     | 10.455275      |
 
-For first iteration, visible incoming is enough. Then add potential enemy launch threats.
+Target and ship networks now receive **identical gradient** regardless of whether the
+planet noops or launches. The noop gradient went from exactly **0.0** to **65.4** — an
+infinite improvement. Both networks now train on all 44 planets every step, not just
+the ~2% that happen to launch.
+
+### S2: Entropy — FIXED
+
+```
+   P(launch) |   V3 entropy |     V2-style |    V3/V2
+  -----------+--------------+--------------+---------
+        0.67 |        316.2 |        316.2 |    1.000
+        0.33 |        305.8 |        305.8 |    1.000
+        0.10 |        285.2 |        285.2 |    1.000
+        0.01 |        270.6 |        270.6 |    1.000
+```
+
+V3 entropy now matches V2 entropy **exactly** at every P(launch) level. The 50x
+entropy collapse at P(launch)=0.01 (from 270.6 down to 5.4) is eliminated. PPO's
+exploration bonus now remains strong regardless of the agent's noop rate, breaking
+the vicious noop→low-entropy→no-exploration→more-noop cycle.
+
+### S3: Log_prob magnitude — FIXED
+
+```
+  V3 current:
+    log_prob(sampled):    -198.8  (1 planet launching)
+    log_prob(mode):       -170.8  (1 planet launching)
+    Noop vs launch ratio: 43.0x (constant)
+  V2-style comparison:
+    Noop vs launch ratio: 43.0x (constant)
+```
+
+The log_prob magnitude ratio is now a **constant 43x** regardless of how many planets
+launch. Before the fix, this ratio was variable and unbounded, causing PPO importance
+sampling ratios to explode (which required the `clamp(log_ratio, -60, 60)` band-aid
+in `ppo.py:225`). The ratio is now predictable and well-behaved.
+
+Note: The all-noop log_prob shows -1e9 because forcing target_index=0 on all planets
+hits the action mask fill value (-1e9). This is a test artifact — in real rollouts,
+sampled/mode actions always select valid targets.
+
+### A1: Mode-1 silent skip — FIXED
+
+`src/env_v3.rs:2359` now increments `invalid += 1` before `continue`, so mode-1
+affordability skips are counted as invalid actions. The agent now receives the
+`V3_INVALID_PENALTY` signal when it tries to launch via target-mode but can't afford
+the ship cost, giving it feedback to learn the distinction between intentional noops
+and unaffordable launches.
+
+**Note:** This fix is in the Rust source; the binary must be rebuilt with
+`maturin develop --release` for it to take effect in training.
+
+### Overall impact
+
+| Metric                         | Before fix       | After fix        |
+|--------------------------------|------------------|------------------|
+| Target grad on noop            | 0.000000         | 65.381981        |
+| Ship grad on noop              | 0.000000         | 15.707426        |
+| Entropy at P(launch)=0.01     | 5.4 (50x collapse) | 270.6 (stable) |
+| Log_prob ratio noop/launch     | Variable/unbounded | 43x (constant) |
+| Noop planets training signal   | 0% (zeroed out)  | 100% (full grad) |
+| Mode-1 skip feedback           | Silent (no signal) | Invalid penalty |

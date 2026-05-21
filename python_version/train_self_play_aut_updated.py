@@ -1225,7 +1225,7 @@ def main():
             norm_obs=False,
             norm_reward=True,
             clip_reward=10.0,
-            gamma=0.995,
+            gamma=0.9975,
         )
 
         # Apply per-phase reward-shaping coefficient before any rollout starts.
@@ -1245,7 +1245,7 @@ def main():
                 n_steps=auto_n_steps,
                 batch_size=args.batch_size,
                 n_epochs=3,
-                gamma=0.995,
+                gamma=0.9975,
                 gae_lambda=0.95,
                 clip_range=0.15,
                 clip_range_vf=None,

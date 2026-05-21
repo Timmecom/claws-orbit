@@ -1,0 +1,1276 @@
+from __future__ import annotations
+
+from contextlib import nullcontext
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+from typing import Any, Optional
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) in sys.path:
+    sys.path.remove(str(THIS_DIR))
+sys.path.insert(0, str(THIS_DIR))
+
+import numpy as np
+import torch
+import torch.nn as nn
+from gymnasium import spaces
+
+import orbit_wars_rs
+from sb4.common.distributions import Distribution
+from sb4.common.policies import ActorCriticPolicy
+from sb4.common.torch_layers import BaseFeaturesExtractor
+from sb4.common.type_aliases import Schedule
+from sb4.common.vec_env import VecEnv
+from sb4.ppo import PPO
+try:
+    from orbit_env import OrbitWarsTransformerPolicy as OrbitWarsTransformerPolicyV2
+except ImportError:
+    import importlib.util
+
+    orbit_env_path = THIS_DIR / "orbit_env.py"
+    spec = importlib.util.spec_from_file_location("_orbit_env_v2_fallback", orbit_env_path)
+    if spec is None or spec.loader is None:
+        raise
+    orbit_env_v2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(orbit_env_v2)
+    OrbitWarsTransformerPolicyV2 = orbit_env_v2.OrbitWarsTransformerPolicy
+
+try:
+    from torch.amp import autocast
+except ModuleNotFoundError:  # pragma: no cover - exercised via import fallback
+    def autocast(*args, **kwargs):
+        return nullcontext()
+
+V3_OBS_DIM = int(orbit_wars_rs.V3_OBS_DIM)
+V3_MAX_NORMAL_PLANETS = int(orbit_wars_rs.V3_MAX_NORMAL_PLANETS)
+V3_PLANET_FEATS = int(orbit_wars_rs.V3_PLANET_FEATS)
+V3_GLOBAL_FEATS = int(orbit_wars_rs.V3_GLOBAL_FEATS)
+V3_LAUNCH_CHOICES = int(orbit_wars_rs.V3_LAUNCH_CHOICES)
+V3_SHIP_BUCKETS = int(orbit_wars_rs.V3_SHIP_BUCKETS)
+V3_TARGET_INDEX_DIM = int(orbit_wars_rs.V3_TARGET_INDEX_DIM)
+V3_ACTION_CHANNELS = 3
+V3_ACTION_DIM = int(orbit_wars_rs.V3_ACTION_DIM)
+V3_ACTION_LOGITS_PER_PLANET = int(orbit_wars_rs.V3_ACTION_LOGITS_PER_PLANET)
+V3_PLAYER_FEATS = int(orbit_wars_rs.V3_PLAYER_FEATS)
+V3_QUADRANT_FEATS = int(orbit_wars_rs.V3_QUADRANT_FEATS)
+V3_BOARDSPEC_FEATS = int(orbit_wars_rs.V3_BOARDSPEC_FEATS)
+V3_EXPANSION_FEATS = int(orbit_wars_rs.V3_EXPANSION_FEATS)
+V3_MAX_EXPANSION_CANDIDATES = int(orbit_wars_rs.V3_MAX_EXPANSION_CANDIDATES)
+V3_TARGET_MASK_BLOCK = int(orbit_wars_rs.V3_TARGET_MASK_BLOCK)
+V3_INVALID_PENALTY = float(orbit_wars_rs.V3_INVALID_PENALTY)
+V3_REWARD_CLIP = float(orbit_wars_rs.V3_REWARD_CLIP)
+
+V2_OBS_DIM = int(orbit_wars_rs.OBS_DIM)
+V2_MAX_PLANETS = int(orbit_wars_rs.MAX_PLANETS)
+V2_ACTION_DIM = int(orbit_wars_rs.ACTION_DIM)
+MASK_FILL_VALUE = -1e9
+
+# --- V3.1 action-space constants (Python-only, no Rust counterpart) ---
+V3_1_LAUNCH_CHOICES = 2
+V3_1_ACTION_CHANNELS = 2
+V3_1_ACTION_DIM = V3_MAX_NORMAL_PLANETS * V3_1_ACTION_CHANNELS
+V3_1_ACTION_LOGITS_PER_PLANET = V3_1_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM
+
+import os as _os
+_USE_SPLIT_ACTIONS = _os.environ.get("OW_V3_SPLIT_ACTIONS", "1") == "1"
+_FULL_INFOS = _os.environ.get("OW_FULL_INFOS", "0") == "1"
+_RUST_SEATS = _os.environ.get("OW_V3_RUST_SEATS", "1") == "1"
+
+
+def _zero_schedule(_: float) -> float:
+    return 0.0
+
+
+def _load_custom_objects(policy_class: type, learning_rate: float = 0.0) -> dict[str, Any]:
+    return {
+        "policy_class": policy_class,
+        "n_steps": 1,
+        "n_envs": 1,
+        "learning_rate": learning_rate,
+        "lr_schedule": _zero_schedule,
+    }
+
+_MY = V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS
+_ENEMY = _MY
+_PLAYERS = 4 * V3_PLAYER_FEATS
+_QUADS = 4 * V3_QUADRANT_FEATS
+_BOARD = V3_BOARDSPEC_FEATS
+_EXP = V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
+_TARGET_MASK_OFFSET = _MY + _ENEMY + _PLAYERS + _QUADS + _BOARD + _EXP + V3_GLOBAL_FEATS
+
+
+def _maybe_autocast(device: torch.device):
+    _ = device
+    # PPO in this local SB4 fork uses a normal FP32 backward/optimizer step,
+    # without GradScaler. Running the transformer policy under float16 autocast
+    # can produce non-finite activations/gradients late in training and poison
+    # the policy weights, which then surfaces as NaN categorical logits.
+    if str(device.type) == "cuda":
+        return autocast(device_type="cuda", dtype=torch.bfloat16)  # BF16 ON
+    return nullcontext()
+
+
+def _ensure_finite_tensor(name: str, tensor: torch.Tensor) -> None:
+    if torch.isfinite(tensor).all():
+        return
+    detached = tensor.detach()
+    finite = detached[torch.isfinite(detached)]
+    if finite.numel() > 0:
+        detail = (
+            f"min={finite.min().item():.4g}, max={finite.max().item():.4g}, "
+            f"mean={finite.mean().item():.4g}"
+        )
+    else:
+        detail = "all values are non-finite"
+    raise FloatingPointError(f"Non-finite {name} in V3 policy ({detail}).")
+
+
+def _blocks_torch(obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    flat = obs.reshape(-1, V3_OBS_DIM)
+    mine = flat[:, :_MY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    enemy = flat[:, _MY:_MY + _ENEMY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    return mine, enemy
+
+
+_USE_FAST_MASK = _os.environ.get("OW_V3_FAST_MASK", "1") == "1"
+_EYE_CACHE: dict[torch.device, torch.Tensor] = {}
+
+
+def _get_eye_mask(device: torch.device) -> torch.Tensor:
+    cached = _EYE_CACHE.get(device)
+    if cached is not None:
+        return cached
+    eye = torch.eye(V3_MAX_NORMAL_PLANETS, dtype=torch.bool, device=device)[None, :, :]
+    _EYE_CACHE[device] = eye
+    return eye
+
+
+def _v3_1_target_mask_from_obs(obs: torch.Tensor) -> torch.Tensor:
+    flat = obs.reshape(-1, V3_OBS_DIM)
+    mask = flat[:, _TARGET_MASK_OFFSET:_TARGET_MASK_OFFSET + V3_TARGET_MASK_BLOCK]
+    return mask.reshape(-1, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM) > 0.0
+
+
+def _action_masks_torch_v3(obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    mine, enemy = _blocks_torch(obs)
+    src_active = mine[:, :, 0] > 0
+    all_active = torch.cat([mine[:, :, 0] > 0, enemy[:, :, 0] > 0], dim=1)
+    target_valid = all_active[:, None, :].expand(-1, V3_MAX_NORMAL_PLANETS, -1).clone()
+    eye = _get_eye_mask(obs.device)
+    target_valid[:, :, :V3_MAX_NORMAL_PLANETS].masked_fill_(eye, False)
+    can_launch = src_active & target_valid.any(dim=2)
+    return can_launch, target_valid
+
+
+def _apply_action_masks_torch_v3_fast(action_logits: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+    batch = action_logits.shape[0]
+    masked = action_logits.reshape(batch, V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET).clone()
+    mine, enemy = _blocks_torch(obs)
+    src_active = mine[:, :, 0] > 0
+    all_active = torch.cat([src_active, enemy[:, :, 0] > 0], dim=1)
+    target = masked[:, :, V3_LAUNCH_CHOICES:V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
+    target.masked_fill_(~all_active[:, None, :], MASK_FILL_VALUE)
+    diag = target[:, :, :V3_MAX_NORMAL_PLANETS]
+    eye = _get_eye_mask(obs.device)
+    diag.masked_fill_(eye, MASK_FILL_VALUE)
+    num_active_targets = all_active.sum(dim=1)
+    can_launch = src_active & ((num_active_targets[:, None] - src_active.long()) > 0)
+    masked[:, :, 1].masked_fill_(~can_launch, MASK_FILL_VALUE)
+    masked[:, :, 2].masked_fill_(~can_launch, MASK_FILL_VALUE)
+    inactive = ~can_launch
+    inactive_3d = inactive.unsqueeze(-1)
+    target.masked_fill_(inactive_3d.expand_as(target), MASK_FILL_VALUE)
+    target[:, :, 0].masked_fill_(inactive, 0.0)
+    bucket = masked[:, :, V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM:]
+    bucket.masked_fill_(inactive_3d.expand_as(bucket), MASK_FILL_VALUE)
+    bucket[:, :, 0].masked_fill_(inactive, 0.0)
+    return masked.reshape(batch, -1)
+
+
+def apply_action_masks_torch_v3(action_logits: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+    if _USE_FAST_MASK:
+        return _apply_action_masks_torch_v3_fast(action_logits, obs)
+    batch = action_logits.shape[0]
+    masked = action_logits.reshape(batch, V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET).clone()
+    can_launch, target_valid = _action_masks_torch_v3(obs)
+    masked[:, :, 1].masked_fill_(~can_launch, MASK_FILL_VALUE)
+    masked[:, :, 2].masked_fill_(~can_launch, MASK_FILL_VALUE)
+    target = masked[:, :, V3_LAUNCH_CHOICES:V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
+    target.masked_fill_(~target_valid, MASK_FILL_VALUE)
+    inactive = ~can_launch
+    inactive_3d = inactive.unsqueeze(-1)
+    target.masked_fill_(inactive_3d.expand_as(target), MASK_FILL_VALUE)
+    target[:, :, 0].masked_fill_(inactive, 0.0)
+    bucket = masked[:, :, V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM:]
+    bucket.masked_fill_(inactive_3d.expand_as(bucket), MASK_FILL_VALUE)
+    bucket[:, :, 0].masked_fill_(inactive, 0.0)
+    return masked.reshape(batch, -1)
+
+
+def apply_action_masks_torch_v3_1(action_logits: torch.Tensor, obs: torch.Tensor) -> torch.Tensor:
+    batch = action_logits.shape[0]
+    masked = action_logits.reshape(batch, V3_MAX_NORMAL_PLANETS, V3_1_ACTION_LOGITS_PER_PLANET).clone()
+    mine, enemy = _blocks_torch(obs)
+    src_active = mine[:, :, 0] > 0
+    all_active = torch.cat([src_active, enemy[:, :, 0] > 0], dim=1)
+    target_valid = all_active[:, None, :] & _v3_1_target_mask_from_obs(obs)
+    target = masked[:, :, V3_1_LAUNCH_CHOICES:V3_1_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
+    target.masked_fill_(~target_valid, MASK_FILL_VALUE)
+    diag = target[:, :, :V3_MAX_NORMAL_PLANETS]
+    eye = _get_eye_mask(obs.device)
+    diag.masked_fill_(eye, MASK_FILL_VALUE)
+    target_valid[:, :, :V3_MAX_NORMAL_PLANETS].masked_fill_(eye, False)
+    can_launch = src_active & target_valid.any(dim=2)
+    masked[:, :, 1].masked_fill_(~can_launch, MASK_FILL_VALUE)
+    inactive = ~can_launch
+    inactive_3d = inactive.unsqueeze(-1)
+    target.masked_fill_(inactive_3d.expand_as(target), MASK_FILL_VALUE)
+    target[:, :, 0].masked_fill_(inactive, 0.0)
+    return masked.reshape(batch, -1)
+
+
+class OrbitWarsActionDistributionV3(Distribution):
+    def proba_distribution_net(self, latent_dim: int):
+        raise NotImplementedError("V3 uses a policy-specific per-planet action head.")
+
+    def proba_distribution(self, action_logits: torch.Tensor):
+        batch = action_logits.shape[0]
+        logits = action_logits.reshape(batch, V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET)
+        self.launch_logits = logits[:, :, :V3_LAUNCH_CHOICES]
+        self.target_logits = logits[:, :, V3_LAUNCH_CHOICES:V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
+        self.pct_logits = logits[:, :, V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM:]
+        self.launch_dist = torch.distributions.Categorical(logits=self.launch_logits)
+        self.target_dist = torch.distributions.Categorical(logits=self.target_logits)
+        self.pct_dist = torch.distributions.Categorical(logits=self.pct_logits)
+        active = self.launch_logits[:, :, 1] > -1e8
+        self._n_active_planets = active.sum(dim=1).clamp(min=1).float()
+        return self
+
+    def log_prob(self, actions: torch.Tensor):
+        acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS).long()
+        return (
+            self.launch_dist.log_prob(acts[:, :, 0])
+            + self.target_dist.log_prob(acts[:, :, 1])
+            + self.pct_dist.log_prob(acts[:, :, 2])
+        ).sum(dim=1)
+
+    def entropy(self):
+        return (
+            self.launch_dist.entropy()
+            + self.target_dist.entropy()
+            + self.pct_dist.entropy()
+        ).sum(dim=1)
+
+    def sample(self):
+        return torch.stack(
+            [self.launch_dist.sample(), self.target_dist.sample(), self.pct_dist.sample()],
+            dim=-1,
+        ).reshape(-1, V3_ACTION_DIM).float()
+
+    def mode(self):
+        return torch.stack(
+            [
+                torch.argmax(self.launch_logits, dim=-1),
+                torch.argmax(self.target_logits, dim=-1),
+                torch.argmax(self.pct_logits, dim=-1),
+            ],
+            dim=-1,
+        ).reshape(-1, V3_ACTION_DIM).float()
+
+    def actions_from_params(self, action_logits, deterministic: bool = False):
+        self.proba_distribution(action_logits)
+        return self.get_actions(deterministic=deterministic)
+
+    def log_prob_from_params(self, action_logits):
+        actions = self.actions_from_params(action_logits)
+        return actions, self.log_prob(actions)
+
+
+class OrbitWarsActionDistributionV3_1(Distribution):
+    def proba_distribution_net(self, latent_dim: int):
+        raise NotImplementedError("V3.1 uses a policy-specific per-planet action head.")
+
+    def proba_distribution(self, action_logits: torch.Tensor):
+        batch = action_logits.shape[0]
+        logits = action_logits.reshape(batch, V3_MAX_NORMAL_PLANETS, V3_1_ACTION_LOGITS_PER_PLANET)
+        self.launch_logits = logits[:, :, :V3_1_LAUNCH_CHOICES]
+        self.target_logits = logits[:, :, V3_1_LAUNCH_CHOICES:V3_1_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
+        self.launch_dist = torch.distributions.Categorical(logits=self.launch_logits)
+        self.target_dist = torch.distributions.Categorical(logits=self.target_logits)
+        active = self.launch_logits[:, :, 1] > -1e8
+        self._n_active_planets = active.sum(dim=1).clamp(min=1).float()
+        return self
+
+    def log_prob(self, actions: torch.Tensor):
+        acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_1_ACTION_CHANNELS).long()
+        return (
+            self.launch_dist.log_prob(acts[:, :, 0])
+            + self.target_dist.log_prob(acts[:, :, 1])
+        ).sum(dim=1)
+
+    def entropy(self):
+        return (
+            self.launch_dist.entropy()
+            + self.target_dist.entropy()
+        ).sum(dim=1)
+
+    def sample(self):
+        return torch.stack(
+            [self.launch_dist.sample(), self.target_dist.sample()],
+            dim=-1,
+        ).reshape(-1, V3_1_ACTION_DIM).float()
+
+    def mode(self):
+        return torch.stack(
+            [
+                torch.argmax(self.launch_logits, dim=-1),
+                torch.argmax(self.target_logits, dim=-1),
+            ],
+            dim=-1,
+        ).reshape(-1, V3_1_ACTION_DIM).float()
+
+    def actions_from_params(self, action_logits, deterministic: bool = False):
+        self.proba_distribution(action_logits)
+        return self.get_actions(deterministic=deterministic)
+
+    def log_prob_from_params(self, action_logits):
+        actions = self.actions_from_params(action_logits)
+        return actions, self.log_prob(actions)
+
+
+def v3_1_actions_to_v3(actions_v3_1: np.ndarray) -> np.ndarray:
+    v31 = np.asarray(actions_v3_1, dtype=np.float32)
+    orig_shape = v31.shape
+    v31 = v31.reshape(-1, V3_MAX_NORMAL_PLANETS, 2)
+    batch = v31.shape[0]
+    v3 = np.zeros((batch, V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32)
+    launch = v31[:, :, 0]
+    v3[:, :, 0] = np.where(launch > 0.5, 2.0, 0.0)
+    v3[:, :, 1] = v31[:, :, 1]
+    v3[:, :, 2] = np.where(launch > 0.5, 4.0, 0.0)
+    return v3.reshape(*orig_shape[:-1], 3)
+
+
+class RustOrbitWarsVecEnvV3(VecEnv):
+    metadata = {"render_modes": []}
+
+    def __init__(
+        self,
+        num_envs: int,
+        num_players: int = 2,
+        opponent_fn: Any = "rust_random",
+        seed: int = 42,
+        auto_reset: bool = True,
+        learner_seat_mode: str = "fixed_0",
+        minimal_infos: bool = False,
+        v3_fast_math: bool = False,
+        v3_1: bool = False,
+    ):
+        obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
+        if v3_1:
+            act_space = spaces.MultiDiscrete(
+                [V3_1_LAUNCH_CHOICES, V3_TARGET_INDEX_DIM] * V3_MAX_NORMAL_PLANETS
+            )
+        else:
+            act_space = spaces.MultiDiscrete(
+                [V3_LAUNCH_CHOICES, V3_TARGET_INDEX_DIM, V3_SHIP_BUCKETS] * V3_MAX_NORMAL_PLANETS
+            )
+        self.render_mode = None
+        super().__init__(num_envs, obs_space, act_space)
+        self.num_players = num_players
+        self.opponent_fn = opponent_fn
+        self.auto_reset = bool(auto_reset)
+        self.learner_seat_mode = str(learner_seat_mode)
+        self.minimal_infos = bool(minimal_infos)
+        self.v3_fast_math = bool(v3_fast_math)
+        self._v3_1 = bool(v3_1)
+        if self.learner_seat_mode not in {"fixed_0", "random_0_1"}:
+            raise ValueError("learner_seat_mode must be 'fixed_0' or 'random_0_1'")
+        if self.learner_seat_mode == "random_0_1" and self.num_players != 4:
+            raise ValueError("learner_seat_mode='random_0_1' requires 4-player envs")
+        self.env = orbit_wars_rs.VectorizedOrbitWarsV3(
+            num_envs,
+            num_players,
+            seed,
+            self.auto_reset,
+            self.v3_fast_math,
+        )
+        self._use_rust_seats = _RUST_SEATS
+        if self._use_rust_seats:
+            self.env.set_learner_seat_mode(self.learner_seat_mode)
+        self._fixed_learner_indices = np.zeros((num_envs,), dtype=np.int64)
+        self._learner_indices = self._fixed_learner_indices.copy()
+        self._reset_learner_indices = self._fixed_learner_indices.copy()
+        self._env_indices = np.arange(num_envs, dtype=np.int64)
+        self._opponent_abs_seats = np.empty((num_envs, max(num_players - 1, 0)), dtype=np.int64)
+        self._pending_actions: Optional[np.ndarray] = None
+        self._nn_buf = np.zeros((num_envs, num_players, V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32)
+        self._opp_obs = None
+        self._opp_obs_v2 = None
+        self._ep_steps = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_invalid = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_noop = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_launches = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_captures = np.zeros((num_envs,), dtype=np.int64)
+        self._ep_losses = np.zeros((num_envs,), dtype=np.int64)
+        self._cached_needs_opp_obs = self._needs_opp_obs()
+        self._cached_needs_v2 = self._needs_v2_opp_obs()
+        self._cached_is_v2_opponent = isinstance(self.opponent_fn, V2AsV3Opponent)
+        self._cached_is_rust_rule = isinstance(self.opponent_fn, RustRuleOpponent)
+        self._cached_rule_agent_name = None
+        if self._cached_is_rust_rule:
+            self._cached_rule_agent_name = self.opponent_fn.name
+        elif isinstance(self.opponent_fn, str) and self.opponent_fn.startswith("rust_rule:"):
+            self._cached_rule_agent_name = self.opponent_fn.split(":", 1)[1]
+        self._cached_uses_rust_rule_pool = bool(getattr(self.opponent_fn, "uses_rust_rule_pool", False))
+        self._cached_uses_v2_obs_pool = bool(getattr(self.opponent_fn, "uses_v2_obs_pool", False))
+        self._cached_rust_rule_names = list(getattr(self.opponent_fn, "rust_rule_names", []))
+        self._cached_rust_rule_name = getattr(self.opponent_fn, "rust_rule_name", None)
+        self._empty_infos = [{} for _ in range(num_envs)]
+        self._update_opponent_seats()
+        if hasattr(self.opponent_fn, "configure_rust_pool"):
+            self.opponent_fn.configure_rust_pool(self.env)
+
+    def _needs_opp_obs(self) -> bool:
+        return self.num_players > 1 and self.opponent_fn not in (None, "rust_random", "noop")
+
+    def _needs_v2_opp_obs(self) -> bool:
+        return isinstance(self.opponent_fn, V2AsV3Opponent) or bool(
+            getattr(self.opponent_fn, "uses_v2_obs_pool", False)
+        )
+
+    def _sample_learner_seats(self, num_envs: int) -> np.ndarray:
+        if self.learner_seat_mode == "fixed_0":
+            if num_envs == self.num_envs:
+                return self._fixed_learner_indices
+            return np.zeros((num_envs,), dtype=np.int64)
+        return np.random.randint(0, 2, size=(num_envs,), dtype=np.int64)
+
+    def _update_opponent_seats(self) -> None:
+        for i, learner in enumerate(self._learner_indices):
+            seats = [p for p in range(self.num_players) if p != int(learner)]
+            self._opponent_abs_seats[i, : len(seats)] = seats
+
+    def _finish_step_seats(self, dones: np.ndarray) -> None:
+        if self.learner_seat_mode == "fixed_0":
+            self._learner_indices = self._fixed_learner_indices
+            return
+        dones_bool = np.asarray(dones, dtype=bool)
+        self._learner_indices = self._learner_indices.copy()
+        self._learner_indices[dones_bool] = self._reset_learner_indices[dones_bool]
+        if self._use_rust_seats:
+            self.env.resample_done_seats(dones_bool)
+
+    def reset(self):
+        if self._use_rust_seats and self.learner_seat_mode != "fixed_0":
+            all_done = np.ones(self.num_envs, dtype=bool)
+            sampled = np.asarray(self.env.resample_done_seats(all_done), dtype=np.int64)
+        else:
+            sampled = self._sample_learner_seats(self.num_envs)
+        self._learner_indices = sampled if self.learner_seat_mode != "fixed_0" else self._fixed_learner_indices
+        if self.learner_seat_mode != "fixed_0":
+            self._update_opponent_seats()
+        result = self.env.reset_learners(self._learner_indices, self._cached_needs_v2)
+        self._opp_obs = np.asarray(result["opp_obs"], dtype=np.float32) if self._cached_needs_opp_obs else None
+        self._opp_obs_v2 = (
+            np.asarray(result["opp_obs_v2"], dtype=np.float32)
+            if self._cached_needs_v2
+            else None
+        )
+        self._ep_steps.fill(0)
+        self._ep_invalid.fill(0)
+        self._ep_noop.fill(0)
+        self._ep_launches.fill(0)
+        self._ep_captures.fill(0)
+        self._ep_losses.fill(0)
+        return np.asarray(result["obs"], dtype=np.float32)
+
+    def step_async(self, actions: np.ndarray) -> None:
+        arr = np.asarray(actions, dtype=np.float32)
+        if self._v3_1:
+            arr = v3_1_actions_to_v3(arr.reshape(self.num_envs, V3_MAX_NORMAL_PLANETS, 2))
+        else:
+            arr = arr.reshape(self.num_envs, V3_MAX_NORMAL_PLANETS, 3)
+        self._pending_actions = arr
+
+    def step_wait(self):
+        self._reset_learner_indices = self._sample_learner_seats(self.num_envs)
+
+        rule_agent_name = self._cached_rule_agent_name
+        if rule_agent_name is not None:
+            result = self.env.step_compile_train_seated_with_rule_opponents(
+                self._pending_actions,
+                self._learner_indices,
+                rule_agent_name,
+                self._reset_learner_indices,
+                False,
+            )
+            self._opp_obs = None
+            obs = np.asarray(result["obs"], dtype=np.float32)
+            rewards = np.asarray(result["reward"], dtype=np.float32)
+            dones = np.asarray(result["done"], dtype=bool)
+            self._finish_step_seats(dones)
+            infos = self._build_infos(obs, rewards, dones, result)
+            self._notify_episode_end(dones)
+            return obs, rewards, dones, infos
+
+        if self.num_players > 1 and self.opponent_fn in (None, "rust_random"):
+            result = self.env.step_compile_train_seated_with_random_opponents(
+                self._pending_actions,
+                self._learner_indices,
+                self._reset_learner_indices,
+                False,
+            )
+            self._opp_obs = None
+            self._opp_obs_v2 = None
+            obs = np.asarray(result["obs"], dtype=np.float32)
+            rewards = np.asarray(result["reward"], dtype=np.float32)
+            dones = np.asarray(result["done"], dtype=bool)
+            self._finish_step_seats(dones)
+            infos = self._build_infos(obs, rewards, dones, result)
+            self._notify_episode_end(dones)
+            return obs, rewards, dones, infos
+        
+        if self.num_players > 1 and self.opponent_fn == "direct_noop":
+            result = self.env.step_compile_train_seated_with_noop_opponents(
+                self._pending_actions,
+                self._learner_indices,
+                self._reset_learner_indices,
+                False,
+            )
+            self._opp_obs = None
+            self._opp_obs_v2 = None
+            obs = np.asarray(result["obs"], dtype=np.float32)
+            rewards = np.asarray(result["reward"], dtype=np.float32)
+            dones = np.asarray(result["done"], dtype=bool)
+            self._finish_step_seats(dones)
+            infos = self._build_infos(obs, rewards, dones, result)
+            self._notify_episode_end(dones)
+            return obs, rewards, dones, infos
+
+        if self.num_players > 1:
+            if self.opponent_fn == "noop":
+                opp_actions = np.zeros(
+                    (self.num_envs, self.num_players - 1, V3_MAX_NORMAL_PLANETS, 3),
+                    dtype=np.float32,
+                )
+            elif self._cached_is_v2_opponent:
+                opp_actions = self.opponent_fn(self._opp_obs_v2)
+            elif self._cached_uses_v2_obs_pool:
+                opp_actions = self.opponent_fn(self._opp_obs, self._opp_obs_v2)
+            else:
+                opp_actions = self.opponent_fn(self._opp_obs)
+            if self._cached_uses_rust_rule_pool:
+                rust_mask = getattr(self.opponent_fn, "last_rust_rule_mask", None)
+                rust_names = self._cached_rust_rule_names
+                rust_name = self._cached_rust_rule_name
+                rule_name_indices = getattr(self.opponent_fn, "last_rule_name_indices", None)
+                if rust_mask is not None and np.asarray(rust_mask, dtype=bool).any():
+                    need_v2 = self._cached_needs_v2
+                    has_v2_format = rule_name_indices is not None and np.any(np.asarray(rule_name_indices) == -2)
+                    if (len(rust_names) > 1 or has_v2_format) and rule_name_indices is not None:
+                        result = self.env.step_compile_train_seated_with_multi_rule_opponents(
+                            self._pending_actions,
+                            opp_actions,
+                            np.asarray(rule_name_indices, dtype=np.int32),
+                            self._learner_indices,
+                            rust_names if rust_names else [],
+                            self._reset_learner_indices,
+                            need_v2,
+                        )
+                    elif rust_name is not None:
+                        result = self.env.step_compile_train_seated_with_mixed_rule_opponents(
+                            self._pending_actions,
+                            opp_actions,
+                            np.asarray(rust_mask, dtype=bool),
+                            self._learner_indices,
+                            rust_name,
+                            self._reset_learner_indices,
+                            need_v2,
+                        )
+                    else:
+                        result = None
+                    if result is not None:
+                        self._opp_obs = np.asarray(result["opp_obs"], dtype=np.float32)
+                        self._opp_obs_v2 = (
+                            np.asarray(result["opp_obs_v2"], dtype=np.float32)
+                            if need_v2
+                            else None
+                        )
+                        obs = np.asarray(result["obs"], dtype=np.float32)
+                        rewards = np.asarray(result["reward"], dtype=np.float32)
+                        dones = np.asarray(result["done"], dtype=bool)
+                        self._finish_step_seats(dones)
+                        infos = self._build_infos(obs, rewards, dones, result)
+                        self._notify_episode_end(dones)
+                        return obs, rewards, dones, infos
+            if _USE_SPLIT_ACTIONS:
+                need_v2 = self._cached_needs_v2
+                result = self.env.step_compile_train_seated_split_actions(
+                    self._pending_actions,
+                    opp_actions,
+                    self._learner_indices,
+                    self._reset_learner_indices,
+                    need_v2,
+                )
+                self._opp_obs = np.asarray(result["opp_obs"], dtype=np.float32)
+                self._opp_obs_v2 = (
+                    np.asarray(result["opp_obs_v2"], dtype=np.float32)
+                    if need_v2
+                    else None
+                )
+                obs = np.asarray(result["obs"], dtype=np.float32)
+                rewards = np.asarray(result["reward"], dtype=np.float32)
+                dones = np.asarray(result["done"], dtype=bool)
+                self._finish_step_seats(dones)
+                infos = self._build_infos(obs, rewards, dones, result)
+                self._notify_episode_end(dones)
+                return obs, rewards, dones, infos
+            self._update_opponent_seats()
+            self._nn_buf.fill(0.0)
+            self._nn_buf[self._env_indices, self._learner_indices] = self._pending_actions
+            self._nn_buf[self._env_indices[:, None], self._opponent_abs_seats] = opp_actions
+        else:
+            self._nn_buf.fill(0.0)
+            self._nn_buf[self._env_indices, self._learner_indices] = self._pending_actions
+
+        result = self.env.step_compile_train_seated(
+            self._nn_buf,
+            self._learner_indices,
+            self._reset_learner_indices,
+            self._cached_needs_v2,
+        )
+        self._opp_obs = np.asarray(result["opp_obs"], dtype=np.float32)
+        self._opp_obs_v2 = (
+            np.asarray(result["opp_obs_v2"], dtype=np.float32)
+            if self._cached_needs_v2
+            else None
+        )
+        obs = np.asarray(result["obs"], dtype=np.float32)
+        rewards = np.asarray(result["reward"], dtype=np.float32)
+        dones = np.asarray(result["done"], dtype=bool)
+        self._finish_step_seats(dones)
+        infos = self._build_infos(obs, rewards, dones, result)
+        self._notify_episode_end(dones)
+        return obs, rewards, dones, infos
+
+    def _notify_episode_end(self, dones: np.ndarray) -> None:
+        if self.num_players > 1 and hasattr(self.opponent_fn, "on_episode_end"):
+            self.opponent_fn.on_episode_end(dones)
+
+    def _build_infos(self, obs: np.ndarray, rewards: np.ndarray, dones: np.ndarray, result: Any):
+        dones_bool = np.asarray(dones, dtype=bool)
+        any_done = dones_bool.any()
+        if self.minimal_infos:
+            if not any_done:
+                return list(self._empty_infos)
+            infos = [{} for _ in range(self.num_envs)]
+            try:
+                terminal_obs = result["terminal_obs"]
+            except KeyError:
+                terminal_obs = None
+            try:
+                is_success = result["is_success"]
+            except KeyError:
+                is_success = None
+            try:
+                truncated = result["truncated"]
+            except KeyError:
+                truncated = None
+            terminal_obs = np.asarray(terminal_obs, dtype=np.float32) if terminal_obs is not None else obs
+            is_success = np.asarray(is_success, dtype=bool) if is_success is not None else np.zeros_like(dones, dtype=bool)
+            truncated = np.asarray(truncated, dtype=bool) if truncated is not None else np.zeros_like(dones, dtype=bool)
+            try:
+                done_indices = np.asarray(result["done_indices"], dtype=np.int64)
+                try:
+                    ep_metrics_raw = result["episode_metrics"]
+                except KeyError:
+                    ep_metrics_raw = None
+                ep_metrics = np.asarray(ep_metrics_raw, dtype=np.float32) if ep_metrics_raw is not None and len(done_indices) > 0 else None
+            except KeyError:
+                done_indices = np.flatnonzero(dones_bool)
+                try:
+                    metrics = result["learner_metrics"]
+                except KeyError:
+                    metrics = None
+                if metrics is not None:
+                    ep_result = self.env.process_step_metrics(np.asarray(metrics, dtype=np.uint32), dones_bool)
+                    done_indices = np.asarray(ep_result["done_indices"], dtype=np.int64)
+                    try:
+                        ep_metrics_raw = ep_result["episode_metrics"]
+                    except KeyError:
+                        ep_metrics_raw = None
+                    ep_metrics = np.asarray(ep_metrics_raw, dtype=np.float32) if ep_metrics_raw is not None and len(done_indices) > 0 else None
+                else:
+                    ep_metrics = None
+            for row, i in enumerate(done_indices):
+                i = int(i)
+                infos[i]["terminal_observation"] = terminal_obs[i].copy()
+                infos[i]["is_success"] = bool(is_success[i])
+                if bool(truncated[i]):
+                    infos[i]["TimeLimit.truncated"] = True
+                if ep_metrics is not None:
+                    steps = max(int(ep_metrics[row, 0]), 1)
+                    infos[i]["invalid_action_rate"] = float(ep_metrics[row, 1]) / steps
+                    infos[i]["no_op_rate"] = float(ep_metrics[row, 2]) / steps
+                    infos[i]["launches_per_step"] = float(ep_metrics[row, 3]) / steps
+                    infos[i]["planet_captures"] = float(ep_metrics[row, 4])
+                    infos[i]["planet_losses"] = float(ep_metrics[row, 5])
+                else:
+                    infos[i]["invalid_action_rate"] = 0.0
+                    infos[i]["no_op_rate"] = 0.0
+                    infos[i]["launches_per_step"] = 0.0
+                    infos[i]["planet_captures"] = 0.0
+                    infos[i]["planet_losses"] = 0.0
+                infos[i]["mode"] = "2p" if self.num_players == 2 else "4p"
+            return infos
+
+        try:
+            metrics = result["learner_metrics"]
+        except KeyError:
+            metrics = None
+        infos = [{} for _ in range(self.num_envs)]
+        if metrics is not None and any_done:
+            metrics_arr = np.asarray(metrics, dtype=np.uint32)
+            try:
+                done_indices = np.asarray(result["done_indices"], dtype=np.int64)
+                try:
+                    ep_metrics_raw = result["episode_metrics"]
+                except KeyError:
+                    ep_metrics_raw = None
+                ep_metrics = np.asarray(ep_metrics_raw, dtype=np.float32) if ep_metrics_raw is not None and len(done_indices) > 0 else None
+            except KeyError:
+                ep_result = self.env.process_step_metrics(metrics_arr, dones_bool)
+                done_indices = np.asarray(ep_result["done_indices"], dtype=np.int64)
+                try:
+                    ep_metrics_raw = ep_result["episode_metrics"]
+                except KeyError:
+                    ep_metrics_raw = None
+                ep_metrics = np.asarray(ep_metrics_raw, dtype=np.float32) if ep_metrics_raw is not None and len(done_indices) > 0 else None
+            try:
+                terminal_obs_raw = result["terminal_obs"]
+            except KeyError:
+                terminal_obs_raw = np.zeros_like(obs)
+            try:
+                truncated_raw = result["truncated"]
+            except KeyError:
+                truncated_raw = np.zeros_like(dones)
+            try:
+                is_success_raw = result["is_success"]
+            except KeyError:
+                is_success_raw = np.zeros_like(dones)
+            terminal_obs = np.asarray(terminal_obs_raw, dtype=np.float32)
+            truncated = np.asarray(truncated_raw, dtype=bool)
+            is_success = np.asarray(is_success_raw, dtype=bool)
+            for row, i in enumerate(done_indices):
+                i = int(i)
+                infos[i]["terminal_observation"] = terminal_obs[i].copy()
+                infos[i]["is_success"] = bool(is_success[i])
+                if bool(truncated[i]):
+                    infos[i]["TimeLimit.truncated"] = True
+                if ep_metrics is not None:
+                    steps = max(int(ep_metrics[row, 0]), 1)
+                    infos[i]["invalid_action_rate"] = float(ep_metrics[row, 1]) / steps
+                    infos[i]["no_op_rate"] = float(ep_metrics[row, 2]) / steps
+                    infos[i]["launches_per_step"] = float(ep_metrics[row, 3]) / steps
+                    infos[i]["planet_captures"] = float(ep_metrics[row, 4])
+                    infos[i]["planet_losses"] = float(ep_metrics[row, 5])
+                infos[i]["mode"] = "2p" if self.num_players == 2 else "4p"
+        elif metrics is not None:
+            try:
+                result["done_indices"]
+            except KeyError:
+                metrics_arr = np.asarray(metrics, dtype=np.uint32)
+                self.env.process_step_metrics(metrics_arr, dones_bool)
+        return infos
+
+    def close(self):
+        self._pending_actions = None
+
+    def get_attr(self, attr_name, indices=None):
+        return [getattr(self, attr_name)] * self.num_envs
+
+    def set_attr(self, attr_name, value, indices=None):
+        setattr(self, attr_name, value)
+
+    def env_method(self, method_name, *method_args, indices=None, **method_kwargs):
+        return [getattr(self, method_name)(*method_args, **method_kwargs)]
+
+    def env_is_wrapped(self, wrapper_class, indices=None):
+        return [False] * self.num_envs
+
+
+class EntityTransformerExtractorV3(BaseFeaturesExtractor):
+    def __init__(self, observation_space, d_model: int = 64, nhead: int = 4, num_layers: int = 3, dropout: float = 0.0):
+        super().__init__(observation_space, features_dim=V3_MAX_NORMAL_PLANETS * 2 * d_model + d_model)
+        self.d_model = d_model
+        self.planet_proj = nn.Linear(V3_PLANET_FEATS, d_model)
+        self.player_proj = nn.Linear(V3_PLAYER_FEATS, d_model)
+        self.quadrant_proj = nn.Linear(V3_QUADRANT_FEATS, d_model)
+        self.board_proj = nn.Linear(V3_BOARDSPEC_FEATS, d_model)
+        self.expansion_proj = nn.Linear(V3_EXPANSION_FEATS, d_model)
+        self.globals_proj = nn.Linear(V3_GLOBAL_FEATS, d_model)
+        self.side_embed = nn.Embedding(2, d_model)
+        self.token_type_embed = nn.Embedding(6, d_model)
+        self.owner_relation_embed = nn.Embedding(5, d_model)
+        self.player_relation_embed = nn.Embedding(4, d_model)
+        self.quadrant_embed = nn.Embedding(4, d_model)
+        self.economy_cluster_embed = nn.Embedding(4, d_model)
+        self.orbit_cluster_embed = nn.Embedding(4, d_model)
+        self.spatial_cluster_embed = nn.Embedding(4, d_model)
+        layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=4 * d_model,
+            dropout=dropout,
+            batch_first=True,
+            norm_first=True,
+        )
+        self.transformer = nn.TransformerEncoder(
+            layer, num_layers=num_layers, enable_nested_tensor=False
+        )
+        self.cls_bias = nn.Parameter(torch.zeros(1, 1, d_model))
+
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        b = obs.shape[0]
+        flat = obs.reshape(b, V3_OBS_DIM)
+        o = 0
+        mine = flat[:, o:o + _MY].reshape(b, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS); o += _MY
+        enemy = flat[:, o:o + _ENEMY].reshape(b, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS); o += _ENEMY
+        players = flat[:, o:o + _PLAYERS].reshape(b, 4, V3_PLAYER_FEATS); o += _PLAYERS
+        quads = flat[:, o:o + _QUADS].reshape(b, 4, V3_QUADRANT_FEATS); o += _QUADS
+        board = flat[:, o:o + _BOARD].reshape(b, 1, V3_BOARDSPEC_FEATS); o += _BOARD
+        exp = flat[:, o:o + _EXP].reshape(b, V3_MAX_EXPANSION_CANDIDATES, V3_EXPANSION_FEATS); o += _EXP
+        glob = flat[:, o:o + V3_GLOBAL_FEATS]
+        mine_t = self.planet_proj(mine) + self.side_embed.weight[0] + self.token_type_embed.weight[0]
+        enemy_t = self.planet_proj(enemy) + self.side_embed.weight[1] + self.token_type_embed.weight[0]
+        owner_m = torch.clamp(((mine[:, :, 44] + 1.0) * 2.0).round().long(), 0, 4)
+        owner_e = torch.clamp(((enemy[:, :, 44] + 1.0) * 2.0).round().long(), 0, 4)
+        mine_t = mine_t + self.owner_relation_embed(owner_m)
+        enemy_t = enemy_t + self.owner_relation_embed(owner_e)
+        player_ids = torch.arange(4, device=obs.device)
+        player_t = self.player_proj(players) + self.player_relation_embed(player_ids)[None] + self.token_type_embed.weight[1]
+        quad_ids = torch.arange(4, device=obs.device)
+        quad_t = self.quadrant_proj(quads) + self.quadrant_embed(quad_ids)[None] + self.token_type_embed.weight[2]
+        board_ids = torch.clamp(((board[:, 0, 0:3] + 1.0) * 1.5).round().long(), 0, 3)
+        board_t = (
+            self.board_proj(board)
+            + self.economy_cluster_embed(board_ids[:, 0]).unsqueeze(1)
+            + self.orbit_cluster_embed(board_ids[:, 1]).unsqueeze(1)
+            + self.spatial_cluster_embed(board_ids[:, 2]).unsqueeze(1)
+            + self.token_type_embed.weight[3]
+        )
+        exp_t = self.expansion_proj(exp) + self.token_type_embed.weight[4]
+        cls = self.cls_bias + self.globals_proj(glob).unsqueeze(1)
+        tokens = torch.cat([cls, mine_t, enemy_t, player_t, quad_t, board_t, exp_t], dim=1)
+        pad = torch.zeros(tokens.shape[:2], dtype=torch.bool, device=obs.device)
+        planet_active = torch.cat([mine[:, :, 0] <= 0, enemy[:, :, 0] <= 0], dim=1)
+        pad[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS] = planet_active
+        pad[:, -V3_MAX_EXPANSION_CANDIDATES:] = exp[:, :, 0] <= 0
+        enc = self.transformer(tokens, src_key_padding_mask=pad)
+        planet_out = enc[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS, :].reshape(b, -1)
+        cls_out = enc[:, 0, :]
+        return torch.cat([planet_out, cls_out], dim=1)
+
+
+class _PerPlanetActionNetV3(nn.Module):
+    def __init__(self, d_model: int):
+        super().__init__()
+        self.d_model = d_model
+        self.launch_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_LAUNCH_CHOICES))
+        self.ship_pct_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_SHIP_BUCKETS))
+        self.q_proj = nn.Linear(d_model, d_model)
+        self.k_proj = nn.Linear(d_model, d_model)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        tokens = x.reshape(x.shape[0], 2 * V3_MAX_NORMAL_PLANETS, self.d_model)
+        mine = tokens[:, :V3_MAX_NORMAL_PLANETS]
+        launch = self.launch_net(mine)
+        ship = self.ship_pct_net(mine)
+        target = torch.matmul(self.q_proj(mine), self.k_proj(tokens).transpose(1, 2)) / (self.d_model ** 0.5)
+        return torch.cat([launch, target, ship], dim=-1).reshape(x.shape[0], -1)
+
+
+class _PerPlanetActionNetV3_1(nn.Module):
+    def __init__(self, d_model: int):
+        super().__init__()
+        self.d_model = d_model
+        self.launch_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_1_LAUNCH_CHOICES))
+        self.q_proj = nn.Linear(d_model, d_model)
+        self.k_proj = nn.Linear(d_model, d_model)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        tokens = x.reshape(x.shape[0], 2 * V3_MAX_NORMAL_PLANETS, self.d_model)
+        mine = tokens[:, :V3_MAX_NORMAL_PLANETS]
+        launch = self.launch_net(mine)
+        target = torch.matmul(self.q_proj(mine), self.k_proj(tokens).transpose(1, 2)) / (self.d_model ** 0.5)
+        return torch.cat([launch, target], dim=-1).reshape(x.shape[0], -1)
+
+
+class _EntityMlpExtractorV3(nn.Module):
+    def __init__(self, d_model: int):
+        super().__init__()
+        self.latent_dim_pi = 2 * V3_MAX_NORMAL_PLANETS * d_model
+        self.latent_dim_vf = d_model
+
+    def forward(self, features: torch.Tensor):
+        return self.forward_actor(features), self.forward_critic(features)
+
+    def forward_actor(self, features: torch.Tensor) -> torch.Tensor:
+        return features[:, :self.latent_dim_pi]
+
+    def forward_critic(self, features: torch.Tensor) -> torch.Tensor:
+        return features[:, self.latent_dim_pi:]
+
+
+class OrbitWarsTransformerPolicyV3(ActorCriticPolicy):
+    def __init__(
+        self,
+        observation_space: spaces.Box,
+        action_space: spaces.Box,
+        lr_schedule: Schedule,
+        d_model: int = 64,
+        nhead: int = 4,
+        num_layers: int = 3,
+        dropout: float = 0.0,
+        log_std_init: float = 0.0,
+        log_std_min: float = -4.0,
+        log_std_max: float = 0.0,
+        **kwargs,
+    ):
+        self.d_model = d_model
+        self.clip_action_net_separately = True
+        self.clip_actor_features_with_action_net = True
+        _ = (log_std_init, log_std_min, log_std_max)
+        kwargs["features_extractor_class"] = EntityTransformerExtractorV3
+        kwargs["features_extractor_kwargs"] = dict(
+            d_model=d_model, nhead=nhead, num_layers=num_layers, dropout=dropout
+        )
+        kwargs["net_arch"] = []
+        super().__init__(observation_space, action_space, lr_schedule, **kwargs)
+
+    def _build_mlp_extractor(self) -> None:
+        self.mlp_extractor = _EntityMlpExtractorV3(self.d_model)
+
+    def _build(self, lr_schedule: Schedule) -> None:
+        self._build_mlp_extractor()
+        self.action_net = _PerPlanetActionNetV3(self.d_model)
+        self.value_net = nn.Sequential(
+            nn.Linear(self.d_model, self.d_model),
+            nn.ReLU(),
+            nn.Linear(self.d_model, 1),
+        )
+        self.action_dist = OrbitWarsActionDistributionV3()
+        self.optimizer = self.optimizer_class(
+            self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs
+        )
+
+    def _get_action_dist_from_latent(self, latent_pi: torch.Tensor, obs: Optional[torch.Tensor] = None):
+        _ensure_finite_tensor("actor latent", latent_pi)
+        logits = self.action_net(latent_pi).float()
+        _ensure_finite_tensor("action logits before masking", logits)
+        if obs is not None:
+            logits = apply_action_masks_torch_v3(logits, obs)
+        _ensure_finite_tensor("action logits after masking", logits)
+        return self.action_dist.proba_distribution(action_logits=logits)
+
+    def evaluate_actions(self, obs: torch.Tensor, actions: torch.Tensor):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, latent_vf = self.mlp_extractor(features)
+            distribution = self._get_action_dist_from_latent(latent_pi, obs=obs)
+            log_prob = distribution.log_prob(actions)
+            values = self.value_net(latent_vf)
+            entropy = distribution.entropy()
+            _ensure_finite_tensor("value estimate", values)
+            _ensure_finite_tensor("action log probability", log_prob)
+            _ensure_finite_tensor("policy entropy", entropy)
+        self._last_n_active_planets = distribution._n_active_planets.detach()
+        return values.float(), log_prob.float(), entropy.float()
+
+    def forward(self, obs: torch.Tensor, deterministic: bool = False):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, latent_vf = self.mlp_extractor(features)
+            values = self.value_net(latent_vf)
+            distribution = self._get_action_dist_from_latent(latent_pi, obs=obs)
+            actions = distribution.get_actions(deterministic=deterministic)
+            log_prob = distribution.log_prob(actions)
+            _ensure_finite_tensor("value estimate", values)
+            _ensure_finite_tensor("sampled action log probability", log_prob)
+        return actions.float(), values.float(), log_prob.float()
+
+    def predict_values(self, obs: torch.Tensor):
+        with _maybe_autocast(self.device):
+            values = super().predict_values(obs)
+        return values.float()
+
+    def get_distribution(self, obs: torch.Tensor):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, _ = self.mlp_extractor(features)
+            return self._get_action_dist_from_latent(latent_pi, obs=obs)
+
+
+class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
+    def __init__(
+        self,
+        observation_space: spaces.Box,
+        action_space: spaces.Box,
+        lr_schedule: Schedule,
+        d_model: int = 64,
+        nhead: int = 4,
+        num_layers: int = 3,
+        dropout: float = 0.0,
+        log_std_init: float = 0.0,
+        log_std_min: float = -4.0,
+        log_std_max: float = 0.0,
+        **kwargs,
+    ):
+        self.d_model = d_model
+        self.clip_action_net_separately = True
+        self.clip_actor_features_with_action_net = True
+        _ = (log_std_init, log_std_min, log_std_max)
+        kwargs["features_extractor_class"] = EntityTransformerExtractorV3
+        kwargs["features_extractor_kwargs"] = dict(
+            d_model=d_model, nhead=nhead, num_layers=num_layers, dropout=dropout
+        )
+        kwargs["net_arch"] = []
+        super().__init__(observation_space, action_space, lr_schedule, **kwargs)
+
+    def _build_mlp_extractor(self) -> None:
+        self.mlp_extractor = _EntityMlpExtractorV3(self.d_model)
+
+    def _build(self, lr_schedule: Schedule) -> None:
+        self._build_mlp_extractor()
+        self.action_net = _PerPlanetActionNetV3_1(self.d_model)
+        self.value_net = nn.Sequential(
+            nn.Linear(self.d_model, self.d_model),
+            nn.ReLU(),
+            nn.Linear(self.d_model, 1),
+        )
+        self.action_dist = OrbitWarsActionDistributionV3_1()
+        self.optimizer = self.optimizer_class(
+            self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs
+        )
+
+    def _get_action_dist_from_latent(self, latent_pi: torch.Tensor, obs: Optional[torch.Tensor] = None):
+        _ensure_finite_tensor("actor latent", latent_pi)
+        logits = self.action_net(latent_pi).float()
+        _ensure_finite_tensor("action logits before masking", logits)
+        if obs is not None:
+            logits = apply_action_masks_torch_v3_1(logits, obs)
+        _ensure_finite_tensor("action logits after masking", logits)
+        return self.action_dist.proba_distribution(action_logits=logits)
+
+    def evaluate_actions(self, obs: torch.Tensor, actions: torch.Tensor):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, latent_vf = self.mlp_extractor(features)
+            distribution = self._get_action_dist_from_latent(latent_pi, obs=obs)
+            log_prob = distribution.log_prob(actions)
+            values = self.value_net(latent_vf)
+            entropy = distribution.entropy()
+            _ensure_finite_tensor("value estimate", values)
+            _ensure_finite_tensor("action log probability", log_prob)
+            _ensure_finite_tensor("policy entropy", entropy)
+        self._last_n_active_planets = distribution._n_active_planets.detach()
+        return values.float(), log_prob.float(), entropy.float()
+
+    def forward(self, obs: torch.Tensor, deterministic: bool = False):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, latent_vf = self.mlp_extractor(features)
+            values = self.value_net(latent_vf)
+            distribution = self._get_action_dist_from_latent(latent_pi, obs=obs)
+            actions = distribution.get_actions(deterministic=deterministic)
+            log_prob = distribution.log_prob(actions)
+            _ensure_finite_tensor("value estimate", values)
+            _ensure_finite_tensor("sampled action log probability", log_prob)
+        return actions.float(), values.float(), log_prob.float()
+
+    def predict_values(self, obs: torch.Tensor):
+        with _maybe_autocast(self.device):
+            values = super().predict_values(obs)
+        return values.float()
+
+    def get_distribution(self, obs: torch.Tensor):
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            latent_pi, _ = self.mlp_extractor(features)
+            return self._get_action_dist_from_latent(latent_pi, obs=obs)
+
+
+class SB3OpponentV3:
+    def __init__(self, model_path: str, device: str = "cuda", deterministic: bool = False):
+        self.model_path = model_path
+        self.device = device
+        self.deterministic = deterministic
+        self._model = None
+
+    def _lazy_load(self):
+        if self._model is not None:
+            return
+        custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV3)
+        try:
+            self._model = PPO.load(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+        except (RuntimeError, ValueError):
+            from sb4.common.save_util import load_from_zip_file
+
+            data, params, _ = load_from_zip_file(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+            if data is None or params is None or "policy" not in params:
+                raise
+            if "policy_kwargs" in data:
+                data["policy_kwargs"].pop("device", None)
+            self._model = PPO(
+                policy=data["policy_class"],
+                env=None,
+                device=self.device,
+                _init_setup_model=False,
+            )
+            self._model.__dict__.update(data)
+            self._model._setup_model()
+            self._model.policy.load_state_dict(params["policy"], strict=False)
+        self._model.policy.eval()
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        self._lazy_load()
+        batch, num_opps, width = obs.shape
+        flat = obs.reshape(batch * num_opps, width)
+        with torch.inference_mode():
+            t = torch.from_numpy(flat)
+            if self.device != "cpu":
+                t = t.to(self.device, non_blocking=True)
+            dist = self._model.policy.get_distribution(t)
+            actions = dist.mode() if self.deterministic else dist.sample()
+        return actions.detach().cpu().numpy().reshape(
+            obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 3
+        ).astype(np.float32)
+
+
+class SB3OpponentV3_1:
+    def __init__(self, model_path: str, device: str = "cuda", deterministic: bool = False):
+        self.model_path = model_path
+        self.device = device
+        self.deterministic = deterministic
+        self._model = None
+
+    def _lazy_load(self):
+        if self._model is not None:
+            return
+        custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV3_1)
+        try:
+            self._model = PPO.load(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+        except (RuntimeError, ValueError):
+            from sb4.common.save_util import load_from_zip_file
+
+            data, params, _ = load_from_zip_file(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+            if data is None or params is None or "policy" not in params:
+                raise
+            if "policy_kwargs" in data:
+                data["policy_kwargs"].pop("device", None)
+            self._model = PPO(
+                policy=data["policy_class"],
+                env=None,
+                device=self.device,
+                _init_setup_model=False,
+            )
+            self._model.__dict__.update(data)
+            self._model._setup_model()
+            self._model.policy.load_state_dict(params["policy"], strict=False)
+        self._model.policy.eval()
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        self._lazy_load()
+        batch, num_opps, width = obs.shape
+        flat = obs.reshape(batch * num_opps, width)
+        with torch.inference_mode():
+            t = torch.from_numpy(flat)
+            if self.device != "cpu":
+                t = t.to(self.device, non_blocking=True)
+            dist = self._model.policy.get_distribution(t)
+            actions = dist.mode() if self.deterministic else dist.sample()
+        v3_1_acts = actions.detach().cpu().numpy().reshape(
+            obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 2
+        ).astype(np.float32)
+        return v3_1_actions_to_v3(v3_1_acts)
+
+
+class V2AsV3Opponent:
+    def __init__(self, model_path_or_callable: Any):
+        self.model_path_or_callable = model_path_or_callable
+        self._model = None
+
+    def _predict_v2(self, flat_obs: np.ndarray) -> np.ndarray:
+        if self._model is None:
+            self._model = PPO.load(
+                str(self.model_path_or_callable),
+                custom_objects=_load_custom_objects(OrbitWarsTransformerPolicyV2),
+            )
+        actions, _ = self._model.predict(flat_obs, deterministic=True)
+        return actions
+
+    def predict_v2_raw(self, obs_v2: np.ndarray) -> np.ndarray:
+        if callable(self.model_path_or_callable):
+            return np.asarray(self.model_path_or_callable(obs_v2), dtype=np.float32).reshape(obs_v2.shape[0], obs_v2.shape[1], V3_MAX_NORMAL_PLANETS, 3)
+        flat = obs_v2.reshape(-1, V2_OBS_DIM)
+        v2 = np.asarray(self._predict_v2(flat), dtype=np.float32).reshape(-1, V3_MAX_NORMAL_PLANETS, 3)
+        return v2.reshape(obs_v2.shape[0], obs_v2.shape[1], V3_MAX_NORMAL_PLANETS, 3)
+
+    def __call__(self, obs_v2: np.ndarray) -> np.ndarray:
+        if callable(self.model_path_or_callable):
+            v2 = np.asarray(self.model_path_or_callable(obs_v2), dtype=np.float32).reshape(-1, V2_MAX_PLANETS, 3)
+        else:
+            flat = obs_v2.reshape(-1, V2_OBS_DIM)
+            v2 = np.asarray(self._predict_v2(flat), dtype=np.float32).reshape(-1, V2_MAX_PLANETS, 3)
+        v3 = np.zeros((v2.shape[0], V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32)
+        v3[:, :, 0] = np.where(v2[:, :, 0] >= 0.5, 2.0, 0.0)
+        v3[:, :, 1] = v2[:, :, 1]
+        v3[:, :, 2] = np.clip(v2[:, :, 2] + 1.0, 1.0, 4.0)
+        return v3.reshape(obs_v2.shape[0], obs_v2.shape[1], V3_MAX_NORMAL_PLANETS, 3)
+
+
+class V3AsV2Opponent:
+    def __init__(self, opponent: Any):
+        self.opponent = opponent
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        v3_actions = np.asarray(self.opponent(obs), dtype=np.float32)
+        v2 = np.zeros_like(v3_actions)
+        launch = v3_actions[..., 0]
+        bucket = np.clip(v3_actions[..., 2], 0, V3_SHIP_BUCKETS - 1).astype(np.int64)
+        source_bucket = np.clip(bucket - 1, 0, 3)
+        target_bucket = np.take(np.array([1, 2, 2, 3, 3], dtype=np.float32), bucket)
+        v2[..., 0] = launch > 0
+        v2[..., 1] = v3_actions[..., 1]
+        v2[..., 2] = np.where(launch == 1, target_bucket, source_bucket)
+        return v2
+
+
+@dataclass
+class RustRuleOpponent:
+    name: str
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        raise RuntimeError("RustRuleOpponent must be passed directly to RustOrbitWarsVecEnvV3.")
+
+
+OrbitWarsTransformerPolicy = OrbitWarsTransformerPolicyV3
+RustOrbitWarsVecEnv = RustOrbitWarsVecEnvV3

@@ -4,7 +4,7 @@ A Rust + PyO3 reimplementation of the `python_version/orbit_wars.py` RL environm
 exposed to Python as a batched `VectorizedOrbitWars` that runs thousands of envs in
 parallel across CPU cores (GIL released, `rayon` over env chunks).
 
-- Zero-copy NumPy I/O via the `numpy` crate (PyO3 0.20).
+- Zero-copy NumPy I/O via the `numpy` crate (PyO3 0.23).
 - Per-env `ChaCha8` RNG for deterministic, reproducible seeding.
 - Fixed-shape training/inference contract: `OBS_DIM=2929`, `ACTION_DIM=132`,
   `MAX_PLANETS=44`, `PLANET_FEATS=33`, `GLOBAL_FEATS=25`, `TARGET_INDEX_DIM=88`.
@@ -50,13 +50,8 @@ pip install maturin numpy pytest
 maturin develop --release
 ```
 
-**Python 3.13 note.** PyO3 0.20's hard ceiling is 3.12. To build on 3.13, set:
-
-```bash
-export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1     # bash
-$env:PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1"   # PowerShell
-maturin develop --release
-```
+The native extension targets current PyO3/rust-numpy versions and builds on
+Python 3.13 without the old `PYO3_USE_ABI3_FORWARD_COMPATIBILITY` workaround.
 
 **Windows: cargo on PATH.** If `maturin` complains it can't find `cargo`:
 
@@ -67,6 +62,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 Verify:
 
 ```bash
+cargo check
+maturin develop --release
 python -c "import orbit_wars_rs; print(orbit_wars_rs.OBS_DIM, orbit_wars_rs.ACTION_DIM)"
 # -> 2929 132
 python example.py # might need to first pip install -r requirements.txt
@@ -149,6 +146,13 @@ The live source of truth is the Rust env plus `python_version/orbit_env.py`.
 `python_version/orbit_wars_rs_bootstrap.py` to import or install the newest
 local `orbit_wars_rs` wheel into the active environment. The same bootstrap
 path is used by the native arena tools and `submissions/package.py`.
+If the bootstrap reports a stale extension, rebuild with:
+
+```bash
+cargo check
+maturin develop --release
+python -m pytest tests/test_v3_port_correctness.py -q
+```
 
 ## Test coverage
 

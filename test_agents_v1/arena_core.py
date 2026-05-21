@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
+import time
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +33,21 @@ from orbit_env import (
     action_legality_stats,
 )
 
+V2_DIMS = {"obs_dim": OBS_DIM, "max_planets": MAX_PLANETS, "action_channels": ACTION_CHANNELS}
+V3_OBS_DIM = int(getattr(orbit_wars_rs, "V3_OBS_DIM", OBS_DIM))
+V3_MAX_NORMAL_PLANETS = int(getattr(orbit_wars_rs, "V3_MAX_NORMAL_PLANETS", MAX_PLANETS))
+V3_ACTION_CHANNELS = int(getattr(orbit_wars_rs, "V3_ACTION_CHANNELS", ACTION_CHANNELS))
+V3_DIMS = {
+    "obs_dim": V3_OBS_DIM,
+    "max_planets": V3_MAX_NORMAL_PLANETS,
+    "action_channels": V3_ACTION_CHANNELS,
+}
+V3_1_DIMS = {
+    "obs_dim": V3_OBS_DIM,
+    "max_planets": V3_MAX_NORMAL_PLANETS,
+    "action_channels": 2,
+}
+
 
 DEFAULT_REPLAY_DIR = Path(__file__).resolve().parent / "replays"
 ROLE_LABELS = ("A", "B", "C", "D")
@@ -44,6 +63,83 @@ LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
 
 
+def _resolve_file_spec(spec: str) -> Path:
+    path = Path(spec)
+    if path.is_file():
+        return path
+    candidate = REPO_ROOT / spec
+    if candidate.is_file():
+        return candidate
+    return path
+
+
+def detect_space_version(spec: str) -> str:
+    return _detect_space_version_cached(str(spec))
+
+
+@lru_cache(maxsize=512)
+def _detect_space_version_cached(spec: str) -> str:
+    metadata = load_competitor_metadata(spec)
+    if metadata is not None and "space_version" in metadata:
+        version = str(metadata["space_version"]).lower()
+        if version in {"v2", "v3", "v3.1"}:
+            return version
+
+    suffix = Path(spec).suffix.lower()
+    if suffix == ".zip":
+        probed = _detect_sb3_zip_space_version(spec)
+        if probed is not None:
+            return probed
+    if suffix == ".pt":
+        probed = _detect_torch_state_space_version(spec)
+        if probed is not None:
+            return probed
+    return "v2"
+
+
+def _detect_sb3_zip_space_version(spec: str) -> str | None:
+    path = _resolve_file_spec(spec)
+    if not path.is_file():
+        return None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            data = json.loads(archive.read("data").decode("utf-8"))
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile):
+        return None
+
+    blob = json.dumps(data.get("policy_class", ""), sort_keys=True)
+    policy_kwargs = json.dumps(data.get("policy_kwargs", ""), sort_keys=True)
+    if "orbit_env_v3" in blob or "OrbitWarsTransformerPolicyV3" in blob:
+        return "v3"
+    if "orbit_env_v3" in policy_kwargs or "OrbitWarsTransformerPolicyV3" in policy_kwargs:
+        return "v3"
+    if "orbit_env" in blob or "OrbitWarsTransformerPolicy" in blob:
+        return "v2"
+    return None
+
+
+def _detect_torch_state_space_version(spec: str) -> str | None:
+    path = _resolve_file_spec(spec)
+    if not path.is_file():
+        return None
+    try:
+        import torch
+
+        state = torch.load(path, map_location="cpu")
+    except Exception:
+        return None
+
+    if isinstance(state, dict):
+        if "state_dict" in state and isinstance(state["state_dict"], dict):
+            state = state["state_dict"]
+        keys = {str(key) for key in state.keys()}
+        if any("expansion" in key or "boardspec" in key for key in keys):
+            return "v3"
+        if any("features_extractor.expansion_proj" in key for key in keys):
+            return "v3"
+    return None
+
+
 @dataclass
 class Competitor:
     spec: str
@@ -51,22 +147,26 @@ class Competitor:
     kind: str
     actor: Any
     metadata: dict[str, Any] | None = None
-    # If True, `actor` follows the structured-state protocol:
-    #   actor(env, env_indices: list[int], seat: int) -> np.ndarray
-    # of shape (len(env_indices), MAX_PLANETS, ACTION_CHANNELS). Used for
-    # Kaggle-style rule-based scripts that need raw planet/fleet state, not
-    # the flat encoded obs tensor.
     needs_structured_state: bool = False
+    space_version: str = "v2"
+
+    @property
+    def _dims(self) -> dict[str, int]:
+        return V3_DIMS if self.space_version in ("v3", "v3.1") else V2_DIMS
 
     def act(self, obs_batch: np.ndarray) -> np.ndarray:
-        obs_batch = np.asarray(obs_batch, dtype=np.float32).reshape(-1, OBS_DIM)
+        d = self._dims
+        obs_batch = np.asarray(obs_batch, dtype=np.float32).reshape(-1, d["obs_dim"])
         batched = self.actor(obs_batch[:, None, :])
-        return np.asarray(batched[:, 0], dtype=np.float32).reshape(-1, MAX_PLANETS, ACTION_CHANNELS)
+        return np.asarray(batched[:, 0], dtype=np.float32).reshape(
+            -1, d["max_planets"], d["action_channels"]
+        )
 
     def act_structured(self, env: Any, env_indices: list[int], seat: int) -> np.ndarray:
+        d = self._dims
         return np.asarray(
             self.actor(env, env_indices, seat), dtype=np.float32
-        ).reshape(-1, MAX_PLANETS, ACTION_CHANNELS)
+        ).reshape(-1, d["max_planets"], d["action_channels"])
 
 
 def label_for_spec(spec: str) -> str:
@@ -264,12 +364,24 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
             metadata=metadata,
         )
     if suffix in {".zip", ".pt"}:
+        sv = detect_space_version(spec)
+        if sv == "v3.1":
+            from orbit_env_v3 import SB3OpponentV3_1
+
+            actor = SB3OpponentV3_1(spec, device=device, deterministic=deterministic)
+        elif sv == "v3":
+            from orbit_env_v3 import SB3OpponentV3
+
+            actor = SB3OpponentV3(spec, device=device, deterministic=deterministic)
+        else:
+            actor = SB3Opponent(spec, device=device, deterministic=deterministic)
         return Competitor(
             spec=spec,
             label=label_for_spec(spec),
             kind="sb3",
-            actor=SB3Opponent(spec, device=device, deterministic=deterministic),
+            actor=actor,
             metadata=metadata,
+            space_version=sv,
         )
     if suffix == ".py":
         actor, kind, needs_structured = _load_python_agent(spec)
@@ -605,13 +717,34 @@ def summarize_pairing_stats(results: list[dict[str, Any]]) -> dict[str, float]:
     }
 
 
-def assemble_full_obs(result: dict[str, Any], num_players: int) -> np.ndarray:
+def assemble_full_obs(result: dict[str, Any], num_players: int, obs_dim: int | None = None) -> np.ndarray:
     obs = np.asarray(result["obs"], dtype=np.float32)
-    full = np.empty((obs.shape[0], num_players, OBS_DIM), dtype=np.float32)
+    if obs_dim is None:
+        obs_dim = obs.shape[-1]
+    full = np.empty((obs.shape[0], num_players, obs_dim), dtype=np.float32)
     full[:, 0] = obs
     if num_players > 1:
         full[:, 1:] = np.asarray(result["opp_obs"], dtype=np.float32)
     return full
+
+
+def assemble_debug_obs(env: Any, num_envs: int, num_players: int, obs_dim: int, method_name: str) -> np.ndarray:
+    method = getattr(env, method_name)
+    full = np.empty((num_envs, num_players, obs_dim), dtype=np.float32)
+    for env_idx in range(num_envs):
+        for seat in range(num_players):
+            full[env_idx, seat] = np.asarray(method(env_idx, seat), dtype=np.float32).reshape(obs_dim)
+    return full
+
+
+def v2_actions_to_v3(actions: np.ndarray) -> np.ndarray:
+    v2 = np.asarray(actions, dtype=np.float32).reshape(-1, MAX_PLANETS, ACTION_CHANNELS)
+    v3 = np.zeros((v2.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
+    cols = min(v2.shape[1], V3_MAX_NORMAL_PLANETS)
+    v3[:, :cols, 0] = np.where(v2[:, :cols, 0] >= 0.5, 2.0, 0.0)
+    v3[:, :cols, 1] = v2[:, :cols, 1]
+    v3[:, :cols, 2] = np.clip(v2[:, :cols, 2] + 1.0, 1.0, 4.0)
+    return v3
 
 
 def compute_player_scores(planets: list[tuple], fleets: list[tuple], num_players: int) -> list[dict[str, Any]]:
@@ -763,15 +896,34 @@ def make_replay_payload(
     }
 
 
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp_path.write_text(text, encoding="utf-8")
+    last_error: OSError | None = None
+    for attempt in range(8):
+        try:
+            temp_path.replace(path)
+            return
+        except OSError as exc:
+            last_error = exc
+            time.sleep(0.05 * (attempt + 1))
+    try:
+        temp_path.unlink(missing_ok=True)
+    finally:
+        if last_error is not None:
+            raise last_error
+
+
 def save_replay(replay: dict[str, Any], replay_dir: Path, replay_name: str | None = None) -> Path:
     replay_dir.mkdir(parents=True, exist_ok=True)
     stem = replay_name or f"match_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
     stem = stem.replace(" ", "_")
     replay_path = replay_dir / f"{stem}.json"
-    replay_path.write_text(json.dumps(replay, indent=2), encoding="utf-8")
+    _write_text_atomic(replay_path, json.dumps(replay, indent=2))
 
     latest_js = replay_dir.parent / "replay_data.js"
-    latest_js.write_text(f"const REPLAY_DATA = {json.dumps(replay)};", encoding="utf-8")
+    _write_text_atomic(latest_js, f"const REPLAY_DATA = {json.dumps(replay)};")
 
     index_path = replay_dir / "index.json"
     index: list[dict[str, Any]] = []
@@ -786,7 +938,7 @@ def save_replay(replay: dict[str, Any], replay_dir: Path, replay_name: str | Non
             "steps": len(replay["frames"]) - 1,
         }
     )
-    index_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
+    _write_text_atomic(index_path, json.dumps(index, indent=2))
     return replay_path
 
 
@@ -805,23 +957,43 @@ def _run_game_chunk(
 
     num_envs = len(game_specs)
     num_players = len(game_specs[0])
-    env = orbit_wars_rs.VectorizedOrbitWars(
-        num_envs=num_envs,
-        num_agents=num_players,
-        seed=int(seed),
-        auto_reset=False,
-    )
     if competitor_cache is None:
         competitor_cache = {}
-    result = env.reset_learner(0)
-    full_obs = assemble_full_obs(result, num_players)
 
-    # Fail loudly if the Rust env's obs width disagrees with the Python-side
-    # constants imported from orbit_env / orbit_wars_rs. This is the single
-    # check that keeps test_agents_v1 working through any Policy/obs schema
-    # change: as long as the constants and the env agree, the rest of the
-    # pipeline is shape-driven from those constants.
-    expected_obs_shape = (num_envs, num_players, OBS_DIM)
+    all_specs = {spec for specs in game_specs for spec in specs}
+    versions = {detect_space_version(s) if is_learned_spec(s) else "v2" for s in all_specs}
+    use_v3 = "v3" in versions or "v3.1" in versions
+
+    if use_v3:
+        dims = V3_DIMS
+        env = orbit_wars_rs.VectorizedOrbitWarsV3(
+            num_envs=num_envs,
+            num_agents=num_players,
+            seed=int(seed),
+            auto_reset=False,
+        )
+    else:
+        dims = V2_DIMS
+        env = orbit_wars_rs.VectorizedOrbitWars(
+            num_envs=num_envs,
+            num_agents=num_players,
+            seed=int(seed),
+            auto_reset=False,
+        )
+
+    cur_obs_dim = dims["obs_dim"]
+    cur_max_planets = dims["max_planets"]
+    cur_action_channels = dims["action_channels"]
+
+    result = env.reset_learner(0)
+    full_obs = assemble_full_obs(result, num_players, cur_obs_dim)
+    full_obs_v2 = None
+    if use_v3 and "v2" in versions:
+        if not hasattr(env, "debug_observation_v2"):
+            raise RuntimeError("The loaded Rust V3 extension lacks debug_observation_v2; rebuild it with maturin develop.")
+        full_obs_v2 = assemble_debug_obs(env, num_envs, num_players, OBS_DIM, "debug_observation_v2")
+
+    expected_obs_shape = (num_envs, num_players, cur_obs_dim)
     if full_obs.shape != expected_obs_shape:
         raise RuntimeError(
             f"Observation shape mismatch: env returned {full_obs.shape}, "
@@ -837,7 +1009,7 @@ def _run_game_chunk(
 
     done = np.zeros(num_envs, dtype=bool)
     while not done.all():
-        actions = np.zeros((num_envs, num_players, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+        actions = np.zeros((num_envs, num_players, cur_max_planets, cur_action_channels), dtype=np.float32)
         for seat in range(num_players):
             seat_specs = [specs[seat] for specs in game_specs]
             for spec in dict.fromkeys(seat_specs):
@@ -845,13 +1017,21 @@ def _run_game_chunk(
                 competitor = get_competitor(spec, competitor_cache, deterministic=deterministic, device=device)
                 idx_arr = np.asarray(env_indices)
                 if competitor.needs_structured_state:
-                    actions[idx_arr, seat] = competitor.act_structured(env, env_indices, seat)
+                    seat_actions = competitor.act_structured(env, env_indices, seat)
                 else:
-                    actions[idx_arr, seat] = competitor.act(full_obs[idx_arr, seat])
+                    obs_source = full_obs
+                    if use_v3 and competitor.space_version == "v2":
+                        obs_source = full_obs_v2
+                    seat_actions = competitor.act(obs_source[idx_arr, seat])
+                if use_v3 and competitor.space_version == "v2":
+                    seat_actions = v2_actions_to_v3(seat_actions)
+                actions[idx_arr, seat] = seat_actions
 
         result = env.step_compile(actions, 0)
         done = np.asarray(result["done"], dtype=bool)
-        full_obs = assemble_full_obs(result, num_players)
+        full_obs = assemble_full_obs(result, num_players, cur_obs_dim)
+        if use_v3 and full_obs_v2 is not None:
+            full_obs_v2 = assemble_debug_obs(env, num_envs, num_players, OBS_DIM, "debug_observation_v2")
 
         for env_idx in tracked_envs:
             labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[env_idx]]
@@ -920,6 +1100,7 @@ def run_series(
     players: int,
     fill: str | None = None,
     deterministic: bool = True,
+    policy_mode: str | None = None,
     device: str = "cpu",
     seed_base: int = 0,
     replay_dir: Path | None = None,
@@ -929,6 +1110,8 @@ def run_series(
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
+    if policy_mode is not None:
+        deterministic = policy_mode_to_deterministic(policy_mode)
 
     schedule = []
     for game_index in range(games):
@@ -1092,31 +1275,50 @@ def diagnostic_rollout(
     ]
 
     stats: list[dict[str, float]] = []
-    env = orbit_wars_rs.VectorizedOrbitWars(
-        num_envs=episodes,
-        num_agents=players,
-        seed=int(seed_base),
-        auto_reset=False,
-    )
+    use_v3 = agent.space_version in ("v3", "v3.1")
+    if use_v3:
+        dims = V3_DIMS
+        env = orbit_wars_rs.VectorizedOrbitWarsV3(
+            num_envs=episodes, num_agents=players, seed=int(seed_base), auto_reset=False,
+        )
+    else:
+        dims = V2_DIMS
+        env = orbit_wars_rs.VectorizedOrbitWars(
+            num_envs=episodes, num_agents=players, seed=int(seed_base), auto_reset=False,
+        )
+    cur_obs_dim = dims["obs_dim"]
+    cur_max_planets = dims["max_planets"]
+    cur_action_channels = dims["action_channels"]
+
     result = env.reset_learner(0)
-    full_obs = assemble_full_obs(result, players)
+    full_obs = assemble_full_obs(result, players, cur_obs_dim)
+    full_obs_v2 = None
+    if use_v3 and any(opponent.space_version == "v2" for opponent in opponents):
+        if not hasattr(env, "debug_observation_v2"):
+            raise RuntimeError("The loaded Rust V3 extension lacks debug_observation_v2; rebuild it with maturin develop.")
+        full_obs_v2 = assemble_debug_obs(env, episodes, players, OBS_DIM, "debug_observation_v2")
     done = np.zeros(episodes, dtype=bool)
 
     while not done.all():
-        actions = np.zeros((episodes, players, MAX_PLANETS, ACTION_CHANNELS), dtype=np.float32)
+        actions = np.zeros((episodes, players, cur_max_planets, cur_action_channels), dtype=np.float32)
         learner_action = agent.act(full_obs[:, 0])
         active_rows = ~done
-        if active_rows.any():
+        if active_rows.any() and not use_v3:
             active_obs = full_obs[active_rows, 0]
             active_actions = learner_action[active_rows]
             stats.append(action_legality_stats(active_obs, active_actions))
         actions[:, 0] = learner_action
         for seat, competitor in enumerate(opponents, start=1):
-            actions[:, seat] = competitor.act(full_obs[:, seat])
+            if use_v3 and competitor.space_version == "v2":
+                actions[:, seat] = v2_actions_to_v3(competitor.act(full_obs_v2[:, seat]))
+            else:
+                actions[:, seat] = competitor.act(full_obs[:, seat])
 
         result = env.step_compile(actions, 0)
         done = np.asarray(result["done"], dtype=bool)
-        full_obs = assemble_full_obs(result, players)
+        full_obs = assemble_full_obs(result, players, cur_obs_dim)
+        if use_v3 and full_obs_v2 is not None:
+            full_obs_v2 = assemble_debug_obs(env, episodes, players, OBS_DIM, "debug_observation_v2")
 
     if not stats:
         return {

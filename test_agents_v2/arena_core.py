@@ -543,6 +543,22 @@ def _ensure_packaged_runtime_available() -> None:
 _COMPETITOR_CACHE: dict[tuple[str, str], Competitor] = {}
 
 
+def is_v3_checkpoint_spec(spec: str) -> bool:
+    lowered = spec.lower()
+    return lowered.endswith(".v3.zip") or "\\v3\\" in lowered or "/v3/" in lowered
+
+
+def _load_v3_policy_agent(spec: str, policy_mode: str) -> Callable[[Any], list[Any]]:
+    def _agent(_obs: dict[str, Any]) -> list[Any]:
+        raise RuntimeError(
+            "V3 checkpoints use the Rust V3 environment contract and cannot act "
+            "directly from the legacy pure-Python arena observation yet. Run V3 "
+            "cross-eval through the Rust V3 bridge or package a V2-compatible adapter."
+        )
+
+    return _agent
+
+
 def resolve_competitor(spec: str, policy_mode: str) -> Competitor:
     key = (spec, policy_mode)
     cached = _COMPETITOR_CACHE.get(key)
@@ -557,6 +573,8 @@ def resolve_competitor(spec: str, policy_mode: str) -> Competitor:
     elif is_submission_tar(spec):
         _ensure_packaged_runtime_available()
         competitor = Competitor(spec=spec, label=label_for_spec(spec), kind="kaggle_submission", agent=_load_packaged_agent(spec, policy_mode), metadata=metadata)
+    elif is_v3_checkpoint_spec(spec):
+        competitor = Competitor(spec=spec, label=label_for_spec(spec), kind="v3_model", agent=_load_v3_policy_agent(spec, policy_mode), metadata=metadata)
     elif is_learned_spec(spec):
         _ensure_packaged_runtime_available()
         packaged = ensure_packaged_submission(spec, policy_mode)

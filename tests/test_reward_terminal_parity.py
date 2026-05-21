@@ -9,7 +9,7 @@ def _env(num_agents: int) -> orbit_wars_rs.VectorizedOrbitWars:
     return orbit_wars_rs.VectorizedOrbitWars(num_envs=1, num_agents=num_agents, seed=1, auto_reset=False)
 
 
-def test_reward_tie_at_max_steps_matches_reference() -> None:
+def test_reward_tie_at_max_steps_is_not_a_win() -> None:
     env = _env(2)
     env.debug_set_state(
         0,
@@ -26,7 +26,7 @@ def test_reward_tie_at_max_steps_matches_reference() -> None:
     )
     done, rewards = env.debug_step_one(0, [[], []])
     assert done is True
-    assert rewards == [1.0, 1.0]
+    assert rewards == [-1.0, -1.0]
 
 
 def test_reward_all_eliminated_matches_reference() -> None:

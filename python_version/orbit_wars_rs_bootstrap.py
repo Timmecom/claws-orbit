@@ -87,6 +87,5 @@ def ensure_orbit_wars_rs():
     raise RuntimeError(
         "orbit_wars_rs is stale: the installed native extension is older than the Rust sources.\n"
         f"Installed binary: {binary}\n"
-        "Rebuild it with `maturin develop --release` "
-        "(or set `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1` first on Python 3.13)."
+        "Rebuild it with `cargo check` and `maturin develop --release` from the repository root."
     )

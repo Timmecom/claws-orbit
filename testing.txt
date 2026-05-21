@@ -1,8 +1,10 @@
 python .\python_version\train_self_play_aut_updated.py --run-name smoke10a__ --load-model .\rl\checkpoints\training_stage_1\smoke10a__16.zip --learning-rate 0.00002 --start-gen 17
 
-python test_agents_v1\tournament.py --config test_agents_v1\tournament_ranked_rounds.json
+python test_agents_v1\tournament.py --config test_agents_v1\tournament_ranked_rounds_2p.json
 
 python .\test_agents_v2\watch.py .\rl\checkpoints\training_stage_1\smoke10a__14.zip .\rl\checkpoints\training_stage_1\smoke9__16.zip .\rl\checkpoints\training_stage_1\smoke9__13.zip .\rl\checkpoints\training_stage_1\smoke10a__13.zip --policy-mode deterministic --players 4 --open --seed 11
+
+python .\test_agents_v1\watch.py .\rl\checkpoints\v3\stoke0__ckpt_merged_gen14_17_5600000_steps.zip .\rl\checkpoints\v3\stoke0__13.zip .\rl\checkpoints\v3\stoke0__14.zip .\rl\checkpoints\v3\stoke0__15.zip --policy-mode deterministic --players 4 --open --seed 0
 
 python orbit_cluster.py classify --model .\orbit_cluster_model_1m.joblib --seed 11
 
@@ -19,4 +21,42 @@ python -m pytest .\tests\ -v
 
 python .\submissions\package.py .\rl\checkpoints\training_stage_1\smoke9__18.zip --policy-mode deterministic
 
+Packaging
+
+docker run --rm -v ${PWD}:/io ghcr.io/pyo3/maturin build --release --manylinux 2014 --interpreter python3.10 python3.11 python3.12
+
+
+Get-ChildItem .\target\wheels\orbit_wars_rs-*-manylinux2014_x86_64.whl
+Get-ChildItem .\target\wheels\orbit_wars_rs-*-manylinux*.whl
+
+
+python .\submissions\package_v3.py .\rl\checkpoints\v3\stroke1__99.zip --policy-mode deterministic --orbit-wars-rs-wheel .\target\orbit_wars_rs-0.1.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+
+... --orbit-wars-rs-wheel .\target\wheels\orbit_wars_rs-0.1.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl --orbit-wars-rs-wheel .\target\wheels\orbit_wars_rs-0.1.0-cp310-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+
 python -m clawser.run
+
+
+
+What change have you made so far that could be possible for the reduction in speed in training? List them, don't attempt to fix just list them and also for some reason there is even worse divergence with the 
+
+
+
+You are going to be doing some IMPORTANT work now. So you are to see the comprehensive plan within PLAN.md.
+
+The goal is for you to implement everything here properly. 
+
+You should do everything cleanly and systematically create a CHECKLIST.md and mark them as you do with brief remarks see the template given. YOU MUST USE THE CHECKLIST FILE ITERATIVELY AS YOU KEEP GOING TILL THE END!!!!
+
+Btw, you are working on Windows Powershell, rg is not available to you and use .venv for python and rust builds
+
+I see you took some "simplest" approaches for some cases like in Priority #2 and others note then and plan a better "Optimal" or "Best" aproach for each of them. Everything has to come together fast and correctly! I want fast training by all means!
+
+
+ 
+PROMPT:
+I explained to you already that I delivberately played it against noop to get experience and learn to speed run and it fails to do xactly that. It started with the best reward and shortest game and never even attempts to redo that.
+
+Also, I want you to note that I recently changed V2's reward_clip and shaping_scale from 1.2 and 0.2 after a long time training to reduce the effect of shpaing reward after millions of training steps. So, don't call that out. Restore that, shaping is needed for the first batch of training and also, are you sure it is only one place I did the .detach() stuff to?
+
+I think you only chased smokes though
