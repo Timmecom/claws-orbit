@@ -45,6 +45,11 @@ pub const V3_SHAPING_GAMMA: f32 = 0.9975;
 pub const V3_INVALID_PENALTY: f32 = 0.0001; // MAX of 0.005*f instead of 0.5*f where f can be greater than 1.
 pub const V3_REWARD_CLIP: f32 = 1.2;
 const V3_CLUSTER_DISTANCE_CLIP: f64 = 25.0;
+const EXACT_COST_D: usize = 140;
+const EXACT_COST_P: usize = 5;
+const EXACT_COST_B: usize = 1000;
+const EXACT_COST_ENTRY_BYTES: usize = 4;
+const EXACT_COST_LUT_BYTES: &[u8] = include_bytes!("exact_cost_lut.bin");
 
 pub const CLAMP_FACTOR_20000: f64 = 1000.0;
 pub const CLAMP_FACTOR_4000: f64 = 1000.0;
@@ -2657,13 +2662,51 @@ fn player_order(num_agents: usize, player_id: usize) -> [usize; 4] {
 }
 
 fn target_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64) -> f64 {
-    self_consistent_capture_cost(ships, prod, owner, eta_at_max_speed)
+    fast_capture_cost(ships, prod, owner, eta_at_max_speed)
 }
 
 fn action_target_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64) -> f64 {
-    self_consistent_capture_cost(ships, prod, owner, eta_at_max_speed)
+    fast_capture_cost(ships, prod, owner, eta_at_max_speed)
 }
 
+#[inline(always)]
+fn lookup_exact_cost(d: usize, p: usize, b: usize) -> (u16, u16) {
+    debug_assert_eq!(
+        EXACT_COST_LUT_BYTES.len(),
+        EXACT_COST_D * EXACT_COST_P * EXACT_COST_B * EXACT_COST_ENTRY_BYTES
+    );
+
+    let d = d.min(EXACT_COST_D - 1);
+    let p = p.clamp(1, EXACT_COST_P);
+    let b = b.min(EXACT_COST_B - 1);
+    let idx = ((d * EXACT_COST_P + (p - 1)) * EXACT_COST_B + b) * EXACT_COST_ENTRY_BYTES;
+
+    let cost = u16::from_le_bytes([EXACT_COST_LUT_BYTES[idx], EXACT_COST_LUT_BYTES[idx + 1]]);
+    let threshold = u16::from_le_bytes([
+        EXACT_COST_LUT_BYTES[idx + 2],
+        EXACT_COST_LUT_BYTES[idx + 3],
+    ]);
+
+    (cost, threshold)
+}
+
+#[inline(always)]
+fn fast_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64) -> f64 {
+    let b = (ships.max(0.0) + 1.0).ceil() as usize;
+    if owner < 0 || eta_at_max_speed <= 0.0 {
+        return b as f64;
+    }
+
+    let d = (eta_at_max_speed.max(0.0) * SHIP_SPEED).ceil() as usize;
+    let p = (prod.round() as usize).clamp(1, EXACT_COST_P);
+    if b >= EXACT_COST_B {
+        return b as f64 + (p as f64 * d as f64) / SHIP_SPEED;
+    }
+
+    lookup_exact_cost(d, p, b).0 as f64
+}
+
+#[cfg(test)]
 fn self_consistent_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64) -> f64 {
     let b = ships.max(0.0) + 1.0;
     let p = if owner < 0 { 0.0 } else { prod.max(0.0) };
@@ -2673,8 +2716,7 @@ fn self_consistent_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_sp
 
     let distance = eta_at_max_speed.max(0.0) * SHIP_SPEED;
     let a = p * distance;
-    let max_speed = SHIP_SPEED.max(1.0);
-    let fastest_cost = b + a / max_speed + p;
+    let fastest_cost = b + a / SHIP_SPEED;
     if fastest_cost >= 1000.0 {
         return fastest_cost;
     }
@@ -3431,5 +3473,57 @@ fn sun_fraction_quadrant(env: &OrbitEnv, player_id: usize, q: usize) -> f64 {
         0.0
     } else {
         blocked as f64 / pairs as f64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_cost_lut_has_expected_size_and_entries() {
+        assert_eq!(
+            EXACT_COST_LUT_BYTES.len(),
+            EXACT_COST_D * EXACT_COST_P * EXACT_COST_B * EXACT_COST_ENTRY_BYTES
+        );
+        assert_eq!(EXACT_COST_LUT_BYTES.len(), 2_800_000);
+        assert_eq!(lookup_exact_cost(0, 1, 0), (0, 0));
+        assert_eq!(lookup_exact_cost(12, 3, 25), (38, 1));
+        assert_eq!(lookup_exact_cost(75, 5, 400), (473, 1));
+        assert_eq!(lookup_exact_cost(139, 5, 999), (1115, 0));
+    }
+
+    #[test]
+    fn fast_capture_cost_uses_ceil_distance_bucket() {
+        let ships = 24.0;
+        let prod = 3.0;
+        let eta = 12.01 / SHIP_SPEED;
+        let expected = lookup_exact_cost(13, 3, 25).0 as f64;
+        assert_eq!(fast_capture_cost(ships, prod, 1, eta), expected);
+    }
+
+    #[test]
+    fn fast_capture_cost_handles_neutral_and_closed_form_cases() {
+        assert_eq!(fast_capture_cost(24.2, 5.0, -1, 80.0 / SHIP_SPEED), 26.0);
+
+        let d = 120usize;
+        let b = 1001usize;
+        let p = 5usize;
+        let expected = b as f64 + (p as f64 * d as f64) / SHIP_SPEED;
+        assert_eq!(
+            fast_capture_cost((b - 1) as f64, p as f64, 1, d as f64 / SHIP_SPEED),
+            expected
+        );
+    }
+
+    #[test]
+    fn fast_capture_cost_matches_lut_spec_on_integer_grid_samples() {
+        for &(d, p, b) in &[(12usize, 3usize, 25usize), (75, 5, 400), (139, 5, 999)] {
+            let eta = d as f64 / SHIP_SPEED;
+            let fast = fast_capture_cost((b.saturating_sub(1)) as f64, p as f64, 1, eta);
+            let exact = self_consistent_capture_cost((b.saturating_sub(1)) as f64, p as f64, 1, eta);
+            assert_eq!(fast, lookup_exact_cost(d, p, b).0 as f64);
+            assert_eq!(fast, exact.ceil());
+        }
     }
 }

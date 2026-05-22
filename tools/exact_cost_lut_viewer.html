@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exact Cost LUT Viewer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f7f4;
+      --ink: #1f2528;
+      --muted: #637076;
+      --line: #cfd7d8;
+      --panel: #ffffff;
+      --accent: #0f766e;
+      --warn: #b45309;
+      --bad: #b91c1c;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    main {
+      width: min(1180px, calc(100vw - 32px));
+      margin: 28px auto 48px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      font-weight: 750;
+      letter-spacing: 0;
+    }
+
+    .subtle {
+      color: var(--muted);
+      margin: 0 0 22px;
+      line-height: 1.45;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(130px, 1fr)) minmax(220px, 1.2fr);
+      gap: 12px;
+      align-items: end;
+      padding: 16px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    input, select, button {
+      height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--ink);
+      padding: 0 10px;
+      font: inherit;
+    }
+
+    input[type="range"] {
+      padding: 0;
+    }
+
+    input[type="file"] {
+      padding: 7px 10px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      min-height: 132px;
+    }
+
+    .metric h2 {
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+
+    .value {
+      font-size: 36px;
+      font-weight: 780;
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    .pair {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 10px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .pair strong {
+      color: var(--ink);
+    }
+
+    .ok {
+      color: var(--accent);
+    }
+
+    .warn {
+      color: var(--warn);
+    }
+
+    .bad {
+      color: var(--bad);
+    }
+
+    .table-wrap {
+      margin-top: 14px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 780px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      background: #fbfbf9;
+    }
+
+    th:first-child, td:first-child {
+      text-align: left;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .note {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .section-title {
+      margin: 34px 0 8px;
+      font-size: 22px;
+      font-weight: 760;
+      letter-spacing: 0;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    @media (max-width: 880px) {
+      .toolbar, .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Exact Cost LUT Viewer</h1>
+    <p class="subtle">
+      Compare the generated lookup-table entry against the exact JavaScript implementation of the LUT generator.
+      When served from the repo root, the page tries to load <code>src/exact_cost_lut.bin</code>; when opened directly,
+      choose the bin file manually.
+    </p>
+
+    <section class="toolbar" aria-label="Lookup controls">
+      <label>
+        Distance bucket
+        <input id="d" type="number" min="0" max="220" step="1" value="75">
+      </label>
+      <label>
+        Production
+        <input id="p" type="number" min="1" max="5" step="1" value="5">
+      </label>
+      <label>
+        Base cost
+        <input id="b" type="number" min="0" max="5000" step="1" value="400">
+      </label>
+      <label>
+        Formula
+        <select id="formula">
+          <option value="spec">LUT spec</option>
+          <option value="rust">Current Rust fast path</option>
+        </select>
+      </label>
+      <label>
+        Load actual bin
+        <input id="binFile" type="file" accept=".bin,application/octet-stream">
+      </label>
+    </section>
+
+    <section class="grid" aria-label="Lookup summary">
+      <article class="metric">
+        <h2>Actual LUT Entry</h2>
+        <div id="lutCost" class="value">-</div>
+        <div class="pair"><span>threshold</span><strong id="lutThreshold">-</strong></div>
+        <div class="pair"><span>source</span><strong id="lutSource">not loaded</strong></div>
+      </article>
+      <article class="metric">
+        <h2>Exact Formula</h2>
+        <div id="formulaCost" class="value">-</div>
+        <div class="pair"><span>ceil(cost)</span><strong id="formulaCeil">-</strong></div>
+        <div class="pair"><span>threshold</span><strong id="formulaThreshold">-</strong></div>
+      </article>
+      <article class="metric">
+        <h2>Delta</h2>
+        <div id="deltaCost" class="value">-</div>
+        <div class="pair"><span>ceil delta</span><strong id="deltaCeil">-</strong></div>
+        <div class="pair"><span>bucket used</span><strong id="bucketUsed">-</strong></div>
+      </article>
+    </section>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Entry</th>
+            <th>d</th>
+            <th>p</th>
+            <th>b</th>
+            <th>LUT cost</th>
+            <th>LUT threshold</th>
+            <th>Exact cost</th>
+            <th>Exact ceil</th>
+            <th>Exact threshold</th>
+            <th>Ceil delta</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <p class="note">
+      LUT dimensions: d=0..139, p=1..5, b=0..999. For display, d and p are clamped to the table range.
+      b values at 1000 or above use the closed-form max-speed estimate instead of indexing the bin.
+    </p>
+
+    <h2 class="section-title">Fractional Distance Sweep</h2>
+    <p class="subtle">
+      This report compares continuous non-integer distances against integer distance buckets using floor, round, and ceil.
+      It is generated by <code>scripts/sweep_exact_cost_distance_buckets.py</code>.
+    </p>
+    <div class="pill-row" id="sweepMeta">
+      <span class="pill">loading sweep report</span>
+    </div>
+    <section class="grid" id="sweepCards" aria-label="Fractional distance sweep summary"></section>
+
+    <div class="toolbar" style="margin-top:14px" aria-label="Sweep controls">
+      <label>
+        Strategy
+        <select id="sweepStrategy">
+          <option value="round">round</option>
+          <option value="ceil">ceil</option>
+          <option value="floor">floor</option>
+        </select>
+      </label>
+      <label>
+        Show worst cases
+        <input id="sweepLimit" type="number" min="5" max="80" step="5" value="20">
+      </label>
+      <label>
+        Load sweep JSON
+        <input id="sweepFile" type="file" accept=".json,application/json">
+      </label>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>d exact</th>
+            <th>bucket</th>
+            <th>p</th>
+            <th>b</th>
+            <th>exact cost</th>
+            <th>exact ceil</th>
+            <th>LUT cost</th>
+            <th>ceil delta</th>
+            <th>raw delta</th>
+          </tr>
+        </thead>
+        <tbody id="sweepRows"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const D = 140;
+    const P = 5;
+    const B = 1000;
+    const ENTRY_BYTES = 4;
+    const EXPECTED_BYTES = D * P * B * ENTRY_BYTES;
+    const SHIP_SPEED = 6.0;
+    const LOG_1000 = Math.log(1000.0);
+
+    let lutBytes = null;
+    let lutSource = "computed";
+    let sweepReport = null;
+
+    const els = {
+      d: document.querySelector("#d"),
+      p: document.querySelector("#p"),
+      b: document.querySelector("#b"),
+      formula: document.querySelector("#formula"),
+      binFile: document.querySelector("#binFile"),
+      lutCost: document.querySelector("#lutCost"),
+      lutThreshold: document.querySelector("#lutThreshold"),
+      lutSource: document.querySelector("#lutSource"),
+      formulaCost: document.querySelector("#formulaCost"),
+      formulaCeil: document.querySelector("#formulaCeil"),
+      formulaThreshold: document.querySelector("#formulaThreshold"),
+      deltaCost: document.querySelector("#deltaCost"),
+      deltaCeil: document.querySelector("#deltaCeil"),
+      bucketUsed: document.querySelector("#bucketUsed"),
+      rows: document.querySelector("#rows"),
+      sweepMeta: document.querySelector("#sweepMeta"),
+      sweepCards: document.querySelector("#sweepCards"),
+      sweepStrategy: document.querySelector("#sweepStrategy"),
+      sweepLimit: document.querySelector("#sweepLimit"),
+      sweepFile: document.querySelector("#sweepFile"),
+      sweepRows: document.querySelector("#sweepRows")
+    };
+
+    function fleetSpeed(ships) {
+      const s = Math.max(1.0, Number(ships));
+      const speed = 1.0 + (SHIP_SPEED - 1.0) * Math.pow(Math.log(s) / LOG_1000, 1.5);
+      return Math.min(Math.max(speed, 1.0), SHIP_SPEED);
+    }
+
+    function specExact(d, p, b) {
+      const a = p * d;
+      if (b + a / SHIP_SPEED >= 1000.0) {
+        return { cost: b + a / SHIP_SPEED, threshold: 0.0 };
+      }
+      const l0 = b + a / SHIP_SPEED;
+      const u0 = Math.min(1000.0, b + a);
+      const l1 = b + a / fleetSpeed(u0);
+      const u1 = b + a / fleetSpeed(l0);
+      const l2 = b + a / fleetSpeed(u1);
+      const u2 = b + a / fleetSpeed(l1);
+      return { cost: u2, threshold: Math.max(0.0, u2 - l2) };
+    }
+
+    function rustCurrentExact(d, p, b) {
+      const a = p * d;
+      const fastest = b + a / SHIP_SPEED + p;
+      if (fastest >= 1000.0) {
+        return { cost: fastest, threshold: 0.0 };
+      }
+      let lo = fastest;
+      let hi = Math.max(lo, Math.min(1000.0, b + a));
+      for (let i = 1; i <= 3; i += 1) {
+        const nextLo = b + a / fleetSpeed(hi);
+        const nextHi = b + a / fleetSpeed(lo);
+        lo = Math.min(nextLo, nextHi);
+        hi = Math.max(nextLo, nextHi);
+        if (hi - lo <= 0.5 || i === 3) {
+          return { cost: hi, threshold: Math.max(0.0, hi - lo) };
+        }
+      }
+      return { cost: hi, threshold: Math.max(0.0, hi - lo) };
+    }
+
+    function clampInt(value, min, max) {
+      const n = Number.isFinite(Number(value)) ? Math.round(Number(value)) : min;
+      return Math.min(Math.max(n, min), max);
+    }
+
+    function tableBucket(d, p, b) {
+      return {
+        d: clampInt(d, 0, D - 1),
+        p: clampInt(p, 1, P),
+        b: clampInt(b, 0, B - 1)
+      };
+    }
+
+    function computedLookup(d, p, b) {
+      const exact = specExact(d, p, b);
+      return { cost: Math.ceil(exact.cost), threshold: Math.ceil(exact.threshold), source: "computed" };
+    }
+
+    function binaryLookup(d, p, b) {
+      if (!lutBytes) {
+        return computedLookup(d, p, b);
+      }
+      const idx = ((d * P + (p - 1)) * B + b) * ENTRY_BYTES;
+      const view = new DataView(lutBytes);
+      return {
+        cost: view.getUint16(idx, true),
+        threshold: view.getUint16(idx + 2, true),
+        source: lutSource
+      };
+    }
+
+    function lookup(dRaw, pRaw, bRaw) {
+      const p = clampInt(pRaw, 1, P);
+      const d = clampInt(dRaw, 0, D - 1);
+      const b = Math.round(Number(bRaw));
+      if (b >= B) {
+        const exact = specExact(d, p, b);
+        return { cost: Math.ceil(exact.cost), threshold: 0, source: "closed form", d, p, b };
+      }
+      const bClamped = clampInt(b, 0, B - 1);
+      return { ...binaryLookup(d, p, bClamped), d, p, b: bClamped };
+    }
+
+    function exactForSelectedFormula(d, p, b) {
+      return els.formula.value === "rust" ? rustCurrentExact(d, p, b) : specExact(d, p, b);
+    }
+
+    function fmt(n, digits = 3) {
+      if (!Number.isFinite(n)) return "-";
+      return Number.isInteger(n) ? String(n) : n.toFixed(digits);
+    }
+
+    function makeRow(label, dRaw, pRaw, bRaw) {
+      const hit = lookup(dRaw, pRaw, bRaw);
+      const exact = exactForSelectedFormula(hit.d, hit.p, bRaw >= B ? Math.round(Number(bRaw)) : hit.b);
+      const exactCeil = Math.ceil(exact.cost);
+      const delta = hit.cost - exactCeil;
+      const cls = delta === 0 ? "ok" : Math.abs(delta) <= 1 ? "warn" : "bad";
+      return `<tr>
+        <td>${label}</td>
+        <td>${hit.d}</td>
+        <td>${hit.p}</td>
+        <td>${bRaw >= B ? Math.round(Number(bRaw)) : hit.b}</td>
+        <td>${hit.cost}</td>
+        <td>${hit.threshold}</td>
+        <td>${fmt(exact.cost)}</td>
+        <td>${exactCeil}</td>
+        <td>${fmt(exact.threshold)}</td>
+        <td class="${cls}">${delta}</td>
+      </tr>`;
+    }
+
+    function render() {
+      const dRaw = Number(els.d.value);
+      const pRaw = Number(els.p.value);
+      const bRaw = Number(els.b.value);
+      const hit = lookup(dRaw, pRaw, bRaw);
+      const exactB = bRaw >= B ? Math.round(bRaw) : hit.b;
+      const exact = exactForSelectedFormula(hit.d, hit.p, exactB);
+      const exactCeil = Math.ceil(exact.cost);
+      const delta = hit.cost - exactCeil;
+
+      els.lutCost.textContent = hit.cost;
+      els.lutThreshold.textContent = hit.threshold;
+      els.lutSource.textContent = hit.source;
+      els.formulaCost.textContent = fmt(exact.cost);
+      els.formulaCeil.textContent = exactCeil;
+      els.formulaThreshold.textContent = fmt(exact.threshold);
+      els.deltaCost.textContent = delta;
+      els.deltaCost.className = `value ${delta === 0 ? "ok" : Math.abs(delta) <= 1 ? "warn" : "bad"}`;
+      els.deltaCeil.textContent = `${hit.cost} - ${exactCeil}`;
+      els.bucketUsed.textContent = `d=${hit.d}, p=${hit.p}, b=${exactB}`;
+
+      const rows = [
+        makeRow("selected", dRaw, pRaw, bRaw),
+        makeRow("d - 1", hit.d - 1, hit.p, exactB),
+        makeRow("d + 1", hit.d + 1, hit.p, exactB),
+        makeRow("b - 5", hit.d, hit.p, exactB - 5),
+        makeRow("b + 5", hit.d, hit.p, exactB + 5),
+        makeRow("p - 1", hit.d, hit.p - 1, exactB),
+        makeRow("p + 1", hit.d, hit.p + 1, exactB),
+        makeRow("long route", 139, hit.p, exactB),
+        makeRow("b >= 1000", hit.d, hit.p, 1000)
+      ];
+      els.rows.innerHTML = rows.join("");
+    }
+
+    async function tryAutoload() {
+      try {
+        const response = await fetch("../src/exact_cost_lut.bin", { cache: "no-store" });
+        if (!response.ok) return;
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength === EXPECTED_BYTES) {
+          lutBytes = buffer;
+          lutSource = "../src/exact_cost_lut.bin";
+          render();
+        }
+      } catch (_) {
+        // Opening directly as file:// usually lands here; file input remains available.
+      }
+    }
+
+    function pct(n) {
+      return `${(Number(n) * 100).toFixed(2)}%`;
+    }
+
+    function signed(n) {
+      return Number(n) > 0 ? `+${n}` : String(n);
+    }
+
+    function renderSweep() {
+      if (!sweepReport) {
+        els.sweepMeta.innerHTML = `<span class="pill">sweep report not loaded</span>`;
+        els.sweepCards.innerHTML = "";
+        els.sweepRows.innerHTML = "";
+        return;
+      }
+
+      const meta = sweepReport.metadata;
+      els.sweepMeta.innerHTML = [
+        `formula: ${meta.formula}`,
+        `distance ${meta.distance_range[0]}..${meta.distance_range[1]}`,
+        `${meta.fractions_tested_per_integer} fractional samples per integer`,
+        `base step ${meta.base_cost_step}`,
+        `best: ${sweepReport.ranking[0]}`
+      ].map(text => `<span class="pill">${text}</span>`).join("");
+
+      els.sweepCards.innerHTML = sweepReport.ranking.map((name, idx) => {
+        const s = sweepReport.strategies[name];
+        const cls = idx === 0 ? "ok" : name === "ceil" ? "warn" : "";
+        return `<article class="metric">
+          <h2>${name}</h2>
+          <div class="value ${cls}">${pct(s.match_rate)}</div>
+          <div class="pair"><span>mean abs ceil delta</span><strong>${fmt(s.mean_abs_ceil_delta, 4)}</strong></div>
+          <div class="pair"><span>under / over</span><strong>${s.under_count} / ${s.over_count}</strong></div>
+          <div class="pair"><span>max abs ceil delta</span><strong>${s.max_abs_ceil_delta}</strong></div>
+        </article>`;
+      }).join("");
+
+      const strategy = els.sweepStrategy.value;
+      const limit = clampInt(els.sweepLimit.value, 5, 80);
+      const worst = (sweepReport.strategies[strategy]?.worst || []).slice(0, limit);
+      els.sweepRows.innerHTML = worst.map((item, idx) => {
+        const cls = item.ceil_delta === 0 ? "ok" : Math.abs(item.ceil_delta) <= 1 ? "warn" : "bad";
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${item.d}</td>
+          <td>${item.bucket}</td>
+          <td>${item.p}</td>
+          <td>${item.b}</td>
+          <td>${fmt(item.exact_cost)}</td>
+          <td>${item.exact_ceil}</td>
+          <td>${item.lut_cost}</td>
+          <td class="${cls}">${signed(item.ceil_delta)}</td>
+          <td class="${cls}">${signed(item.raw_delta)}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    async function tryLoadSweepReport() {
+      try {
+        const response = await fetch("exact_cost_distance_sweep.json", { cache: "no-store" });
+        if (!response.ok) return;
+        sweepReport = await response.json();
+        renderSweep();
+      } catch (_) {
+        renderSweep();
+      }
+    }
+
+    els.binFile.addEventListener("change", async () => {
+      const file = els.binFile.files && els.binFile.files[0];
+      if (!file) return;
+      const buffer = await file.arrayBuffer();
+      if (buffer.byteLength !== EXPECTED_BYTES) {
+        alert(`Expected ${EXPECTED_BYTES} bytes, got ${buffer.byteLength}.`);
+        return;
+      }
+      lutBytes = buffer;
+      lutSource = file.name;
+      render();
+    });
+
+    els.sweepFile.addEventListener("change", async () => {
+      const file = els.sweepFile.files && els.sweepFile.files[0];
+      if (!file) return;
+      sweepReport = JSON.parse(await file.text());
+      renderSweep();
+    });
+
+    for (const el of [els.d, els.p, els.b, els.formula]) {
+      el.addEventListener("input", render);
+      el.addEventListener("change", render);
+    }
+
+    for (const el of [els.sweepStrategy, els.sweepLimit]) {
+      el.addEventListener("input", renderSweep);
+      el.addEventListener("change", renderSweep);
+    }
+
+    render();
+    renderSweep();
+    tryAutoload();
+    tryLoadSweepReport();
+  </script>
+</body>
+</html>
