@@ -493,11 +493,17 @@ class TestProposedFix:
             latent_pi, _ = policy.mlp_extractor(features)
             dist = policy._get_action_dist_from_latent(latent_pi, obs=obs_t)
 
-            noop_actions = torch.zeros(1, V3_ACTION_DIM)
-            launch_actions = torch.zeros(1, V3_ACTION_DIM)
-            shaped = launch_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
-            shaped[:, :, 0] = 2.0
-            launch_actions = shaped.reshape(1, V3_ACTION_DIM)
+            base_actions = dist.mode()
+
+            noop_actions = base_actions.clone()
+            noop_shaped = noop_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
+            noop_shaped[:, :, 0] = 0.0
+            noop_actions = noop_shaped.reshape(1, V3_ACTION_DIM)
+
+            launch_actions = base_actions.clone()
+            launch_shaped = launch_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
+            launch_shaped[:, :, 0] = 2.0
+            launch_actions = launch_shaped.reshape(1, V3_ACTION_DIM)
 
             v3_noop = dist.log_prob(noop_actions).item()
             v3_launch = dist.log_prob(launch_actions).item()
