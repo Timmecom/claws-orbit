@@ -848,7 +848,7 @@ def main():
                 n_steps=auto_n_steps,
                 batch_size=args.batch_size,
                 n_epochs=5,
-                gamma=0.995,
+                gamma=0.9975,
                 gae_lambda=0.95,
                 clip_range=0.15,
                 clip_range_vf=None,
@@ -918,7 +918,7 @@ def main():
             norm_obs=False,
             norm_reward=True,
             clip_reward=10.0,
-            gamma=0.995,
+            gamma=0.9975,
         )
 
         if model is None:
@@ -934,7 +934,7 @@ def main():
                 n_steps=auto_n_steps,
                 batch_size=args.batch_size,
                 n_epochs=5,
-                gamma=0.995,
+                gamma=0.9975,
                 gae_lambda=0.95,
                 clip_range=0.15,
                 clip_range_vf=None,

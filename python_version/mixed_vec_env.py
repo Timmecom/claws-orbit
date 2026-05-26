@@ -9,9 +9,19 @@ bucket episode stats per mode.
 """
 from __future__ import annotations
 
+from pathlib import Path
+import sys
 from typing import Callable, Optional
 
 import numpy as np
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) in sys.path:
+    sys.path.remove(str(THIS_DIR))
+sys.path.insert(0, str(THIS_DIR))
+module = sys.modules.get("orbit_env")
+if module is not None and str(THIS_DIR) not in (getattr(module, "__file__", "") or ""):
+    del sys.modules["orbit_env"]
 
 from sb4.common.vec_env import VecEnv
 

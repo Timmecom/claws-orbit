@@ -45,6 +45,45 @@ body {
     font-size: 14px;
 }
 
+.replay-picker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 360px;
+}
+
+.replay-picker select,
+.replay-picker input::file-selector-button {
+    background: rgba(100,120,255,0.12);
+    border: 1px solid rgba(100,120,255,0.22);
+    color: #c0c8ff;
+    border-radius: 8px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 12px;
+}
+
+.replay-picker select {
+    width: 260px;
+    padding: 7px 10px;
+}
+
+.replay-picker input {
+    width: 92px;
+    color: transparent;
+}
+
+.replay-picker input::file-selector-button {
+    padding: 7px 10px;
+    cursor: pointer;
+}
+
+.replay-status {
+    color: #778;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    min-width: 120px;
+}
+
 .player-tag {
     display: flex;
     align-items: center;
@@ -340,6 +379,13 @@ canvas {
 
 <div class="header" id="header">
     <h1>ORBIT WARS ARENA</h1>
+    <div class="replay-picker">
+        <select id="replaySelect" title="Replay JSON">
+            <option value="">Current replay_data.js</option>
+        </select>
+        <input type="file" id="replayFileInput" accept=".json,application/json" title="Open replay JSON">
+        <span class="replay-status" id="replayStatus"></span>
+    </div>
     <div class="match-info" id="matchInfo"></div>
 </div>
 
@@ -406,7 +452,13 @@ let playing = true;
 let speed = 1;
 let lastTime = 0;
 let accumulator = 0;
+let controlsReady = false;
 const BASE_FRAME_MS = 120; // ms per frame at 1x speed
+
+const REPLAY_INDEXES = [
+    { label: 'Generated', index: 'replays/index.json', base: 'replays/' },
+    { label: 'Shooting benchmark', index: 'replays/shooting_benchmark/index.json', base: 'replays/shooting_benchmark/' },
+];
 
 // Star field
 const stars = [];
@@ -425,20 +477,107 @@ function init() {
         document.getElementById('loading').innerHTML = '<h2 style="color:#e55">No replay data found.<br>Run: python watch.py agent1.py agent2.py</h2>';
         return;
     }
-    data = REPLAY_DATA;
-    document.getElementById('loading').style.display = 'none';
 
     // Setup canvas size
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Setup header
-    setupHeader();
-    setupControls();
-    setupScoreCards();
+    loadReplay(REPLAY_DATA, 'Current replay_data.js');
+    setupReplayPicker();
+    loadReplayCatalog();
 
     // Start animation
     requestAnimationFrame(animate);
+}
+
+function loadReplay(replay, label) {
+    data = replay;
+    currentFrame = 0;
+    accumulator = 0;
+    playing = true;
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('winnerOverlay').classList.remove('show');
+    document.getElementById('btnPlayPause').innerHTML = '&#x23F8;';
+    document.getElementById('btnPlayPause').classList.add('active');
+    setupHeader();
+    setupControls();
+    setupScoreCards();
+    updateScrubber();
+    setReplayStatus(label || '');
+}
+
+function setReplayStatus(message) {
+    document.getElementById('replayStatus').textContent = message;
+}
+
+function replayLabel(group, item) {
+    const names = item.agentNames ? item.agentNames.join(' vs ') : 'replay';
+    return `${group}: ${item.file} (${item.steps || '?'} frames, ${names})`;
+}
+
+async function loadReplayCatalog() {
+    const select = document.getElementById('replaySelect');
+    let count = 0;
+
+    for (const source of REPLAY_INDEXES) {
+        try {
+            const response = await fetch(source.index, { cache: 'no-store' });
+            if (!response.ok) continue;
+            const items = await response.json();
+            const group = document.createElement('optgroup');
+            group.label = source.label;
+
+            for (const item of items) {
+                const option = document.createElement('option');
+                option.value = source.base + item.file;
+                option.textContent = replayLabel(source.label, item);
+                group.appendChild(option);
+                count++;
+            }
+
+            if (group.children.length) select.appendChild(group);
+        } catch (err) {
+            // file:// pages cannot reliably fetch local indexes; the file picker remains available.
+        }
+    }
+
+    setReplayStatus(count ? `${count} replays` : 'Use localhost or Open');
+}
+
+function setupReplayPicker() {
+    const select = document.getElementById('replaySelect');
+    select.addEventListener('change', async (e) => {
+        const path = e.target.value;
+        if (!path) {
+            loadReplay(REPLAY_DATA, 'Current replay_data.js');
+            return;
+        }
+
+        setReplayStatus('Loading...');
+        try {
+            const response = await fetch(path, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            loadReplay(await response.json(), path);
+        } catch (err) {
+            setReplayStatus('Load failed');
+            console.error('Failed to load replay:', path, err);
+        }
+    });
+
+    document.getElementById('replayFileInput').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                loadReplay(JSON.parse(reader.result), file.name);
+            } catch (err) {
+                setReplayStatus('Bad JSON');
+                console.error('Failed to parse replay JSON:', err);
+            }
+        };
+        reader.readAsText(file);
+    });
 }
 
 function resizeCanvas() {
@@ -500,6 +639,9 @@ function setupScoreCards() {
 function setupControls() {
     const scrubber = document.getElementById('scrubber');
     scrubber.max = data.frames.length - 1;
+
+    if (controlsReady) return;
+    controlsReady = true;
 
     document.getElementById('btnPlayPause').onclick = () => {
         playing = !playing;

@@ -1,0 +1,912 @@
+Logging to rl/tensorboard\stoke0__\gen0_Phase_1_—_Direct_Noop_3
+----------------------------------------
+| rollout/                  |          |
+|    2p/ep_len_mean         | 161      |
+|    2p/ep_rew_mean         | 1.17     |
+|    2p/invalid_action_rate | 0        |
+|    2p/launches_per_step   | 3.41     |
+|    2p/no_op_rate          | 0.238    |
+|    2p/planet_captures     | 27.5     |
+|    2p/planet_losses       | 1.25     |
+|    2p/win_rate            | 1        |
+|    4p/ep_len_mean         | 228      |
+|    4p/ep_rew_mean         | 1.15     |
+|    4p/invalid_action_rate | 0        |
+|    4p/launches_per_step   | 4.71     |
+|    4p/no_op_rate          | 0.196    |
+|    4p/planet_captures     | 31.5     |
+|    4p/planet_losses       | 3.4      |
+|    4p/win_rate            | 1        |
+|    ep_len_mean            | 181      |
+|    ep_rew_mean            | 1.16     |
+|    mixed_score            | 1        |
+|    success_rate           | 1        |
+| time/                     |          |
+|    fps                    | 3588     |
+|    iterations             | 1        |
+|    time_elapsed           | 18       |
+|    total_timesteps        | 65536    |
+----------------------------------------
+Early stopping at step 1 due to reaching max kl: 0.33
+------------------------------------------
+| rollout/                  |            |
+|    2p/ep_len_mean         | 178        |
+|    2p/ep_rew_mean         | 1.17       |
+|    2p/invalid_action_rate | 0          |
+|    2p/launches_per_step   | 3.86       |
+|    2p/no_op_rate          | 0.208      |
+|    2p/planet_captures     | 28         |
+|    2p/planet_losses       | 1.47       |
+|    2p/win_rate            | 1          |
+|    4p/ep_len_mean         | 244        |
+|    4p/ep_rew_mean         | 1.15       |
+|    4p/invalid_action_rate | 0          |
+|    4p/launches_per_step   | 4.88       |
+|    4p/no_op_rate          | 0.187      |
+|    4p/planet_captures     | 31.4       |
+|    4p/planet_losses       | 3.34       |
+|    4p/win_rate            | 1          |
+|    ep_len_mean            | 201        |
+|    ep_rew_mean            | 1.16       |
+|    mixed_score            | 1          |
+|    success_rate           | 1          |
+| time/                     |            |
+|    fps                    | 2571       |
+|    iterations             | 2          |
+|    time_elapsed           | 50         |
+|    total_timesteps        | 131072     |
+| train/                    |            |
+|    action_grad_norm       | 2.17       |
+|    approx_kl              | 0.32969666 |
+|    clip_fraction          | 0.127      |
+|    clip_range             | 0.2        |
+|    entropy_loss           | -35.7      |
+|    explained_variance     | 0.0177     |
+|    grad_norm              | 4.38       |
+|    learning_rate          | 6e-05      |
+|    loss                   | -1.1       |
+|    n_updates              | 2          |
+|    other_grad_norm        | 4.09       |
+|    policy_gradient_loss   | 0.0387     |
+|    value_loss             | 4.8        |
+------------------------------------------
+------------------------------------------
+| rollout/                  |            |
+|    2p/ep_len_mean         | 189        |
+|    2p/ep_rew_mean         | 1.17       |
+|    2p/invalid_action_rate | 0          |
+|    2p/launches_per_step   | 4.35       |
+|    2p/no_op_rate          | 0.178      |
+|    2p/planet_captures     | 29         |
+|    2p/planet_losses       | 2.07       |
+|    2p/win_rate            | 1          |
+|    4p/ep_len_mean         | 252        |
+|    4p/ep_rew_mean         | 1.15       |
+|    4p/invalid_action_rate | 0          |
+|    4p/launches_per_step   | 5.26       |
+|    4p/no_op_rate          | 0.16       |
+|    4p/planet_captures     | 31.4       |
+|    4p/planet_losses       | 3.49       |
+|    4p/win_rate            | 1          |
+|    ep_len_mean            | 215        |
+|    ep_rew_mean            | 1.16       |
+|    mixed_score            | 1          |
+|    success_rate           | 1          |
+| time/                     |            |
+|    fps                    | 2144       |
+|    iterations             | 3          |
+|    time_elapsed           | 91         |
+|    total_timesteps        | 196608     |
+| train/                    |            |
+|    action_grad_norm       | 2.32       |
+|    approx_kl              | 0.15689757 |
+|    clip_fraction          | 0.121      |
+|    clip_range             | 0.2        |
+|    entropy_loss           | -38.9      |
+|    explained_variance     | 0.0243     |
+|    grad_norm              | 4.14       |
+|    learning_rate          | 6e-05      |
+|    loss                   | -1.46      |
+|    n_updates              | 4          |
+|    other_grad_norm        | 4.04       |
+|    policy_gradient_loss   | 0.0167     |
+|    value_loss             | 4.6        |
+------------------------------------------
+------------------------------------------
+| rollout/                  |            |
+|    2p/ep_len_mean         | 206        |
+|    2p/ep_rew_mean         | 1.16       |
+|    2p/invalid_action_rate | 0          |
+|    2p/launches_per_step   | 4.89       |
+|    2p/no_op_rate          | 0.155      |
+|    2p/planet_captures     | 30         |
+|    2p/planet_losses       | 2.2        |
+|    2p/win_rate            | 1          |
+|    4p/ep_len_mean         | 263        |
+|    4p/ep_rew_mean         | 1.14       |
+|    4p/invalid_action_rate | 0          |
+|    4p/launches_per_step   | 6.04       |
+|    4p/no_op_rate          | 0.132      |
+|    4p/planet_captures     | 32.7       |
+|    4p/planet_losses       | 4.74       |
+|    4p/win_rate            | 1          |
+|    ep_len_mean            | 228        |
+|    ep_rew_mean            | 1.15       |
+|    mixed_score            | 1          |
+|    success_rate           | 1          |
+| time/                     |            |
+|    fps                    | 1949       |
+|    iterations             | 4          |
+|    time_elapsed           | 134        |
+|    total_timesteps        | 262144     |
+| train/                    |            |
+|    action_grad_norm       | 2.13       |
+|    approx_kl              | 0.07608456 |
+|    clip_fraction          | 0.0457     |
+|    clip_range             | 0.2        |
+|    entropy_loss           | -41.5      |
+|    explained_variance     | 0.0453     |
+|    grad_norm              | 4.15       |
+|    learning_rate          | 6e-05      |
+|    loss                   | -2.24      |
+|    n_updates              | 6          |
+|    other_grad_norm        | 4.14       |
+|    policy_gradient_loss   | 0.00644    |
+|    value_loss             | 4.32       |
+------------------------------------------
+------------------------------------------
+| rollout/                  |            |
+|    2p/ep_len_mean         | 213        |
+|    2p/ep_rew_mean         | 1.16       |
+|    2p/invalid_action_rate | 0          |
+|    2p/launches_per_step   | 5.41       |
+|    2p/no_op_rate          | 0.149      |
+|    2p/planet_captures     | 31         |
+|    2p/planet_losses       | 2.88       |
+|    2p/win_rate            | 1          |
+|    4p/ep_len_mean         | 249        |
+|    4p/ep_rew_mean         | 1.15       |
+|    4p/invalid_action_rate | 0          |
+|    4p/launches_per_step   | 6.03       |
+|    4p/no_op_rate          | 0.132      |
+|    4p/planet_captures     | 32.1       |
+|    4p/planet_losses       | 3.73       |
+|    4p/win_rate            | 1          |
+|    ep_len_mean            | 225        |
+|    ep_rew_mean            | 1.15       |
+|    mixed_score            | 1          |
+|    success_rate           | 1          |
+| time/                     |            |
+|    fps                    | 1837       |
+|    iterations             | 5          |
+|    time_elapsed           | 178        |
+|    total_timesteps        | 327680     |
+| train/                    |            |
+|    action_grad_norm       | 1.45       |
+|    approx_kl              | 0.03839006 |
+|    clip_fraction          | 0.0171     |
+|    clip_range             | 0.2        |
+|    entropy_loss           | -43.2      |
+|    explained_variance     | 0.0792     |
+|    grad_norm              | 3.99       |
+|    learning_rate          | 6e-05      |
+|    loss                   | -2.55      |
+|    n_updates              | 8          |
+|    other_grad_norm        | 3.99       |
+|    policy_gradient_loss   | 0.00441    |
+|    value_loss             | 3.75       |
+------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 207         |
+|    2p/ep_rew_mean         | 1.16        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.39        |
+|    2p/no_op_rate          | 0.137       |
+|    2p/planet_captures     | 29.5        |
+|    2p/planet_losses       | 2.88        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 261         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.53        |
+|    4p/no_op_rate          | 0.124       |
+|    4p/planet_captures     | 33.6        |
+|    4p/planet_losses       | 4.44        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 228         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1767        |
+|    iterations             | 6           |
+|    time_elapsed           | 222         |
+|    total_timesteps        | 393216      |
+| train/                    |             |
+|    action_grad_norm       | 1.1         |
+|    approx_kl              | 0.026985459 |
+|    clip_fraction          | 0.00745     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -43.6       |
+|    explained_variance     | 0.112       |
+|    grad_norm              | 3.98        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -2.77       |
+|    n_updates              | 10          |
+|    other_grad_norm        | 3.98        |
+|    policy_gradient_loss   | 0.000607    |
+|    value_loss             | 3.52        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 220         |
+|    2p/ep_rew_mean         | 1.16        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.6         |
+|    2p/no_op_rate          | 0.158       |
+|    2p/planet_captures     | 30.6        |
+|    2p/planet_losses       | 2.78        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 259         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 7.01        |
+|    4p/no_op_rate          | 0.121       |
+|    4p/planet_captures     | 34.1        |
+|    4p/planet_losses       | 4.96        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 234         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1707        |
+|    iterations             | 7           |
+|    time_elapsed           | 268         |
+|    total_timesteps        | 458752      |
+| train/                    |             |
+|    action_grad_norm       | 0.976       |
+|    approx_kl              | 0.024343433 |
+|    clip_fraction          | 0.00591     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -45.1       |
+|    explained_variance     | 0.127       |
+|    grad_norm              | 3.85        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.11       |
+|    n_updates              | 12          |
+|    other_grad_norm        | 3.85        |
+|    policy_gradient_loss   | 0.00087     |
+|    value_loss             | 3.16        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 212         |
+|    2p/ep_rew_mean         | 1.16        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.51        |
+|    2p/no_op_rate          | 0.157       |
+|    2p/planet_captures     | 30.2        |
+|    2p/planet_losses       | 2.97        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 263         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.55        |
+|    4p/no_op_rate          | 0.128       |
+|    4p/planet_captures     | 32.7        |
+|    4p/planet_losses       | 4.63        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 227         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1668        |
+|    iterations             | 8           |
+|    time_elapsed           | 314         |
+|    total_timesteps        | 524288      |
+| train/                    |             |
+|    action_grad_norm       | 1.03        |
+|    approx_kl              | 0.020245193 |
+|    clip_fraction          | 0.00376     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -48         |
+|    explained_variance     | 0.144       |
+|    grad_norm              | 4.21        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.28       |
+|    n_updates              | 14          |
+|    other_grad_norm        | 4.21        |
+|    policy_gradient_loss   | 0.000367    |
+|    value_loss             | 3.07        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 211         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.07        |
+|    2p/no_op_rate          | 0.134       |
+|    2p/planet_captures     | 30.5        |
+|    2p/planet_losses       | 2.97        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 263         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.8         |
+|    4p/no_op_rate          | 0.122       |
+|    4p/planet_captures     | 33.4        |
+|    4p/planet_losses       | 4.66        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 236         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1633        |
+|    iterations             | 9           |
+|    time_elapsed           | 361         |
+|    total_timesteps        | 589824      |
+| train/                    |             |
+|    action_grad_norm       | 0.818       |
+|    approx_kl              | 0.019587876 |
+|    clip_fraction          | 0.00424     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -47.2       |
+|    explained_variance     | 0.17        |
+|    grad_norm              | 4.21        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.3        |
+|    n_updates              | 16          |
+|    other_grad_norm        | 4.21        |
+|    policy_gradient_loss   | -0.000204   |
+|    value_loss             | 2.76        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 210         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.81        |
+|    2p/no_op_rate          | 0.149       |
+|    2p/planet_captures     | 31.3        |
+|    2p/planet_losses       | 2.84        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 251         |
+|    4p/ep_rew_mean         | 1.15        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.65        |
+|    4p/no_op_rate          | 0.122       |
+|    4p/planet_captures     | 33          |
+|    4p/planet_losses       | 4.53        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 220         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1607        |
+|    iterations             | 10          |
+|    time_elapsed           | 407         |
+|    total_timesteps        | 655360      |
+| train/                    |             |
+|    action_grad_norm       | 0.947       |
+|    approx_kl              | 0.017731614 |
+|    clip_fraction          | 0.00243     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -48.3       |
+|    explained_variance     | 0.188       |
+|    grad_norm              | 4.22        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.73       |
+|    n_updates              | 18          |
+|    other_grad_norm        | 4.22        |
+|    policy_gradient_loss   | -0.000997   |
+|    value_loss             | 2.63        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 234         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.81        |
+|    2p/no_op_rate          | 0.14        |
+|    2p/planet_captures     | 31.2        |
+|    2p/planet_losses       | 3.29        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 263         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.52        |
+|    4p/no_op_rate          | 0.13        |
+|    4p/planet_captures     | 32.4        |
+|    4p/planet_losses       | 4.77        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 246         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1590        |
+|    iterations             | 11          |
+|    time_elapsed           | 453         |
+|    total_timesteps        | 720896      |
+| train/                    |             |
+|    action_grad_norm       | 0.813       |
+|    approx_kl              | 0.017540611 |
+|    clip_fraction          | 0.00298     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -48.9       |
+|    explained_variance     | 0.229       |
+|    grad_norm              | 4.54        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.68       |
+|    n_updates              | 20          |
+|    other_grad_norm        | 4.54        |
+|    policy_gradient_loss   | 8.16e-05    |
+|    value_loss             | 2.49        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 230         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.88        |
+|    2p/no_op_rate          | 0.14        |
+|    2p/planet_captures     | 31.2        |
+|    2p/planet_losses       | 3.25        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 273         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.54        |
+|    4p/no_op_rate          | 0.129       |
+|    4p/planet_captures     | 32.3        |
+|    4p/planet_losses       | 4.49        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 250         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1580        |
+|    iterations             | 12          |
+|    time_elapsed           | 497         |
+|    total_timesteps        | 786432      |
+| train/                    |             |
+|    action_grad_norm       | 0.739       |
+|    approx_kl              | 0.016129918 |
+|    clip_fraction          | 0.00468     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -46.5       |
+|    explained_variance     | 0.265       |
+|    grad_norm              | 4.19        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.66       |
+|    n_updates              | 22          |
+|    other_grad_norm        | 4.19        |
+|    policy_gradient_loss   | -0.000661   |
+|    value_loss             | 2.09        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 231         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.22        |
+|    2p/no_op_rate          | 0.135       |
+|    2p/planet_captures     | 31.8        |
+|    2p/planet_losses       | 3.31        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 267         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.91        |
+|    4p/no_op_rate          | 0.112       |
+|    4p/planet_captures     | 33.2        |
+|    4p/planet_losses       | 4.93        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 245         |
+|    ep_rew_mean            | 1.14        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1565        |
+|    iterations             | 13          |
+|    time_elapsed           | 544         |
+|    total_timesteps        | 851968      |
+| train/                    |             |
+|    action_grad_norm       | 0.912       |
+|    approx_kl              | 0.018120468 |
+|    clip_fraction          | 0.00487     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -47.7       |
+|    explained_variance     | 0.293       |
+|    grad_norm              | 4.07        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.94       |
+|    n_updates              | 24          |
+|    other_grad_norm        | 4.07        |
+|    policy_gradient_loss   | -0.00155    |
+|    value_loss             | 1.89        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 208         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.94        |
+|    2p/no_op_rate          | 0.145       |
+|    2p/planet_captures     | 30.9        |
+|    2p/planet_losses       | 2.96        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 259         |
+|    4p/ep_rew_mean         | 1.15        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.38        |
+|    4p/no_op_rate          | 0.135       |
+|    4p/planet_captures     | 32.1        |
+|    4p/planet_losses       | 4.12        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 234         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1557        |
+|    iterations             | 14          |
+|    time_elapsed           | 588         |
+|    total_timesteps        | 917504      |
+| train/                    |             |
+|    action_grad_norm       | 0.838       |
+|    approx_kl              | 0.016917821 |
+|    clip_fraction          | 0.00362     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -49.9       |
+|    explained_variance     | 0.322       |
+|    grad_norm              | 4.14        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.09       |
+|    n_updates              | 26          |
+|    other_grad_norm        | 4.14        |
+|    policy_gradient_loss   | -0.00152    |
+|    value_loss             | 1.75        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 212         |
+|    2p/ep_rew_mean         | 1.16        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 5.44        |
+|    2p/no_op_rate          | 0.158       |
+|    2p/planet_captures     | 30          |
+|    2p/planet_losses       | 2.51        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 267         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.65        |
+|    4p/no_op_rate          | 0.134       |
+|    4p/planet_captures     | 32.6        |
+|    4p/planet_losses       | 4.67        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 232         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1547        |
+|    iterations             | 15          |
+|    time_elapsed           | 635         |
+|    total_timesteps        | 983040      |
+| train/                    |             |
+|    action_grad_norm       | 0.829       |
+|    approx_kl              | 0.018865338 |
+|    clip_fraction          | 0.00202     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -46.2       |
+|    explained_variance     | 0.378       |
+|    grad_norm              | 4.3         |
+|    learning_rate          | 6e-05       |
+|    loss                   | -3.9        |
+|    n_updates              | 28          |
+|    other_grad_norm        | 4.3         |
+|    policy_gradient_loss   | -0.00132    |
+|    value_loss             | 1.63        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 209         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.03        |
+|    2p/no_op_rate          | 0.139       |
+|    2p/planet_captures     | 30.3        |
+|    2p/planet_losses       | 2.9         |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 264         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.46        |
+|    4p/no_op_rate          | 0.137       |
+|    4p/planet_captures     | 33          |
+|    4p/planet_losses       | 4.64        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 236         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1529        |
+|    iterations             | 16          |
+|    time_elapsed           | 685         |
+|    total_timesteps        | 1048576     |
+| train/                    |             |
+|    action_grad_norm       | 0.845       |
+|    approx_kl              | 0.017726664 |
+|    clip_fraction          | 0.00331     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -47.1       |
+|    explained_variance     | 0.409       |
+|    grad_norm              | 3.73        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.04       |
+|    n_updates              | 30          |
+|    other_grad_norm        | 3.73        |
+|    policy_gradient_loss   | -0.000679   |
+|    value_loss             | 1.41        |
+-------------------------------------------
+--------------------------------------------
+| rollout/                  |              |
+|    2p/ep_len_mean         | 220          |
+|    2p/ep_rew_mean         | 1.16         |
+|    2p/invalid_action_rate | 0            |
+|    2p/launches_per_step   | 6.01         |
+|    2p/no_op_rate          | 0.141        |
+|    2p/planet_captures     | 31.6         |
+|    2p/planet_losses       | 2.66         |
+|    2p/win_rate            | 1            |
+|    4p/ep_len_mean         | 258          |
+|    4p/ep_rew_mean         | 1.15         |
+|    4p/invalid_action_rate | 0            |
+|    4p/launches_per_step   | 6.32         |
+|    4p/no_op_rate          | 0.139        |
+|    4p/planet_captures     | 32.3         |
+|    4p/planet_losses       | 4.06         |
+|    4p/win_rate            | 1            |
+|    ep_len_mean            | 243          |
+|    ep_rew_mean            | 1.15         |
+|    mixed_score            | 1            |
+|    success_rate           | 1            |
+| time/                     |              |
+|    fps                    | 1509         |
+|    iterations             | 17           |
+|    time_elapsed           | 738          |
+|    total_timesteps        | 1114112      |
+| train/                    |              |
+|    action_grad_norm       | 0.716        |
+|    approx_kl              | 0.0149988625 |
+|    clip_fraction          | 0.00249      |
+|    clip_range             | 0.2          |
+|    entropy_loss           | -47.5        |
+|    explained_variance     | 0.471        |
+|    grad_norm              | 3.62         |
+|    learning_rate          | 6e-05        |
+|    loss                   | -4.27        |
+|    n_updates              | 32           |
+|    other_grad_norm        | 3.62         |
+|    policy_gradient_loss   | -0.000112    |
+|    value_loss             | 1.19         |
+--------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 230         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.07        |
+|    2p/no_op_rate          | 0.145       |
+|    2p/planet_captures     | 30.6        |
+|    2p/planet_losses       | 3.17        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 246         |
+|    4p/ep_rew_mean         | 1.15        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.5         |
+|    4p/no_op_rate          | 0.129       |
+|    4p/planet_captures     | 31.6        |
+|    4p/planet_losses       | 4.21        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 232         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1494        |
+|    iterations             | 18          |
+|    time_elapsed           | 789         |
+|    total_timesteps        | 1179648     |
+| train/                    |             |
+|    action_grad_norm       | 0.754       |
+|    approx_kl              | 0.018672284 |
+|    clip_fraction          | 0.00642     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -47.7       |
+|    explained_variance     | 0.549       |
+|    grad_norm              | 3.79        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.44       |
+|    n_updates              | 34          |
+|    other_grad_norm        | 3.79        |
+|    policy_gradient_loss   | -0.00103    |
+|    value_loss             | 1.02        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 229         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.08        |
+|    2p/no_op_rate          | 0.137       |
+|    2p/planet_captures     | 31.1        |
+|    2p/planet_losses       | 3.58        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 272         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.92        |
+|    4p/no_op_rate          | 0.12        |
+|    4p/planet_captures     | 34          |
+|    4p/planet_losses       | 4.8         |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 240         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1483        |
+|    iterations             | 19          |
+|    time_elapsed           | 839         |
+|    total_timesteps        | 1245184     |
+| train/                    |             |
+|    action_grad_norm       | 0.979       |
+|    approx_kl              | 0.023296282 |
+|    clip_fraction          | 0.00581     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -46.8       |
+|    explained_variance     | 0.583       |
+|    grad_norm              | 3.06        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.27       |
+|    n_updates              | 36          |
+|    other_grad_norm        | 3.06        |
+|    policy_gradient_loss   | -0.000231   |
+|    value_loss             | 0.88        |
+-------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 230         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.03        |
+|    2p/no_op_rate          | 0.147       |
+|    2p/planet_captures     | 31.4        |
+|    2p/planet_losses       | 3.33        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 256         |
+|    4p/ep_rew_mean         | 1.14        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.57        |
+|    4p/no_op_rate          | 0.122       |
+|    4p/planet_captures     | 31.7        |
+|    4p/planet_losses       | 4.38        |
+|    4p/win_rate            | 1           |
+|    ep_len_mean            | 235         |
+|    ep_rew_mean            | 1.15        |
+|    mixed_score            | 1           |
+|    success_rate           | 1           |
+| time/                     |             |
+|    fps                    | 1472        |
+|    iterations             | 20          |
+|    time_elapsed           | 890         |
+|    total_timesteps        | 1310720     |
+| train/                    |             |
+|    action_grad_norm       | 0.735       |
+|    approx_kl              | 0.013549256 |
+|    clip_fraction          | 0.00284     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -48.6       |
+|    explained_variance     | 0.65        |
+|    grad_norm              | 2.7         |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.59       |
+|    n_updates              | 38          |
+|    other_grad_norm        | 2.69        |
+|    policy_gradient_loss   | -0.00144    |
+|    value_loss             | 0.689       |
+-------------------------------------------
+------------------------------------------
+| rollout/                  |            |
+|    2p/ep_len_mean         | 227        |
+|    2p/ep_rew_mean         | 1.15       |
+|    2p/invalid_action_rate | 0          |
+|    2p/launches_per_step   | 6.18       |
+|    2p/no_op_rate          | 0.148      |
+|    2p/planet_captures     | 31.4       |
+|    2p/planet_losses       | 2.97       |
+|    2p/win_rate            | 1          |
+|    4p/ep_len_mean         | 265        |
+|    4p/ep_rew_mean         | 1.14       |
+|    4p/invalid_action_rate | 0          |
+|    4p/launches_per_step   | 6.54       |
+|    4p/no_op_rate          | 0.135      |
+|    4p/planet_captures     | 32.7       |
+|    4p/planet_losses       | 4.62       |
+|    4p/win_rate            | 1          |
+|    ep_len_mean            | 239        |
+|    ep_rew_mean            | 1.15       |
+|    mixed_score            | 1          |
+|    success_rate           | 1          |
+| time/                     |            |
+|    fps                    | 1462       |
+|    iterations             | 21         |
+|    time_elapsed           | 940        |
+|    total_timesteps        | 1376256    |
+| train/                    |            |
+|    action_grad_norm       | 0.931      |
+|    approx_kl              | 0.01095994 |
+|    clip_fraction          | 0.00399    |
+|    clip_range             | 0.2        |
+|    entropy_loss           | -48.3      |
+|    explained_variance     | 0.739      |
+|    grad_norm              | 2.47       |
+|    learning_rate          | 6e-05      |
+|    loss                   | -4.66      |
+|    n_updates              | 40         |
+|    other_grad_norm        | 2.45       |
+|    policy_gradient_loss   | -0.00128   |
+|    value_loss             | 0.548      |
+------------------------------------------
+-------------------------------------------
+| rollout/                  |             |
+|    2p/ep_len_mean         | 216         |
+|    2p/ep_rew_mean         | 1.15        |
+|    2p/invalid_action_rate | 0           |
+|    2p/launches_per_step   | 6.11        |
+|    2p/no_op_rate          | 0.128       |
+|    2p/planet_captures     | 30.9        |
+|    2p/planet_losses       | 3.18        |
+|    2p/win_rate            | 1           |
+|    4p/ep_len_mean         | 257         |
+|    4p/ep_rew_mean         | 1.12        |
+|    4p/invalid_action_rate | 0           |
+|    4p/launches_per_step   | 6.51        |
+|    4p/no_op_rate          | 0.124       |
+|    4p/planet_captures     | 32.9        |
+|    4p/planet_losses       | 4.45        |
+|    4p/win_rate            | 0.99        |
+|    ep_len_mean            | 236         |
+|    ep_rew_mean            | 1.13        |
+|    mixed_score            | 0.995       |
+|    success_rate           | 0.99        |
+| time/                     |             |
+|    fps                    | 1454        |
+|    iterations             | 22          |
+|    time_elapsed           | 991         |
+|    total_timesteps        | 1441792     |
+| train/                    |             |
+|    action_grad_norm       | 0.869       |
+|    approx_kl              | 0.019533325 |
+|    clip_fraction          | 0.00761     |
+|    clip_range             | 0.2         |
+|    entropy_loss           | -47.4       |
+|    explained_variance     | 0.78        |
+|    grad_norm              | 2.57        |
+|    learning_rate          | 6e-05       |
+|    loss                   | -4.5        |
+|    n_updates              | 42          |
+|    other_grad_norm        | 2.55        |
+|    policy_gradient_loss   | -0.0023     |
+|    value_loss             | 0.5         |
+-------------------------------------------

@@ -237,7 +237,7 @@ def test_swept_pair_tunneling_parity():
         planets=planets_py,
         fleets=fleets_py,
         angular_velocity=angular_velocity,
-        step=1,
+        step=0,
         num_agents=2,
         actions=[[], []],
         initial_planets=initial_planets_py,
@@ -253,12 +253,12 @@ def test_swept_pair_tunneling_parity():
     assert_planet_lists_equal(env.debug_get_planets(0), py_after[0].observation.planets)
     assert env.debug_get_fleets(0) == []
     planet = env.debug_get_planets(0)[0]
-    assert planet[1] == 0
-    assert planet[5] == pytest.approx(ships - 10.0)
+    assert planet[1] == -1
+    assert planet[5] == pytest.approx(10.0)
 
 
 def test_planet_rotation_formula():
-    """A rotating planet steps by angular_velocity * step per step."""
+    """A rotating planet uses the visible pre-step counter, matching Kaggle."""
     # Craft a deterministic state: one orbiting planet far from anything.
     env = _seeded_rust_env(11)
     r = 20.0
@@ -277,8 +277,8 @@ def test_planet_rotation_formula():
     env.debug_step_one(0, [[], []])
     planets = env.debug_get_planets(0)
     assert len(planets) == 1
-    # Expected angle = 0 (init) + 0.03 * 1
-    exp_angle = 0.03 * 1
+    # First real tick sees visible step=0, so production happens but orbit phase stays initial.
+    exp_angle = 0.03 * 0
     exp_x = 50.0 + r * math.cos(exp_angle)
     exp_y = 50.0 + r * math.sin(exp_angle)
     assert abs(planets[0][2] - exp_x) < 1e-9
@@ -445,13 +445,13 @@ def test_reset_state_matches_equivalent_python_step(seed):
     # Run Rust (uses its existing state from reset).
     rs_env.debug_step_one(0, rs_actions)
 
-    # Run Python on equivalent snapshot with step=1 (Rust's step_count was 0
-    # pre-step so Rust rotation uses step=1, matching Python).
+    # Run Python on equivalent snapshot with step=0, matching the first
+    # real post-reset interpreter call in the Kaggle runner.
     state = build_py_state(
         planets=planets_py,
         fleets=fleets_py,
         angular_velocity=omega,
-        step=1,
+        step=0,
         num_agents=2,
         actions=actions_py,
         initial_planets=initial_planets_py,
@@ -482,7 +482,7 @@ def test_multi_step_equivalence_no_actions(seed):
     next_fleet_id = 0
 
     config = make_config()
-    for step in range(1, 21):
+    for visible_step in range(20):
         actions_py = [[], []]
         # Run Rust one step.
         rs_env.debug_step_one(0, [[], []])
@@ -491,7 +491,7 @@ def test_multi_step_equivalence_no_actions(seed):
             planets=planets_py,
             fleets=fleets_py,
             angular_velocity=omega,
-            step=step,
+            step=visible_step,
             num_agents=2,
             actions=actions_py,
             comets=comets_py,
@@ -512,10 +512,10 @@ def test_multi_step_equivalence_no_actions(seed):
         rs_planets_after = list(rs_env.debug_get_planets(0))
         rs_fleets_after = list(rs_env.debug_get_fleets(0))
         assert_planet_lists_equal(
-            rs_planets_after, planets_py, context=f"seed={seed} step={step}"
+            rs_planets_after, planets_py, context=f"seed={seed} step={visible_step}"
         )
         assert_fleet_lists_equal(
-            rs_fleets_after, fleets_py, context=f"seed={seed} step={step}"
+            rs_fleets_after, fleets_py, context=f"seed={seed} step={visible_step}"
         )
 
 
@@ -533,9 +533,9 @@ def test_fleet_launch_equivalence(seed):
     next_fleet_id = 0
 
     config = make_config()
-    for step in range(1, 6):
+    for visible_step in range(5):
         actions_py = [[], []]
-        if step == 1:
+        if visible_step == 0:
             # Fire half ships from every owned planet.
             for p in planets_py:
                 if p[1] in (0, 1) and p[5] >= 2:
@@ -548,7 +548,7 @@ def test_fleet_launch_equivalence(seed):
             planets=planets_py,
             fleets=fleets_py,
             angular_velocity=omega,
-            step=step,
+            step=visible_step,
             num_agents=2,
             actions=actions_py,
             comets=comets_py,
@@ -567,8 +567,8 @@ def test_fleet_launch_equivalence(seed):
         rs_planets_after = list(rs_env.debug_get_planets(0))
         rs_fleets_after = list(rs_env.debug_get_fleets(0))
         assert_planet_lists_equal(
-            rs_planets_after, planets_py, context=f"seed={seed} step={step}"
+            rs_planets_after, planets_py, context=f"seed={seed} step={visible_step}"
         )
         assert_fleet_lists_equal(
-            rs_fleets_after, fleets_py, context=f"seed={seed} step={step}"
+            rs_fleets_after, fleets_py, context=f"seed={seed} step={visible_step}"
         )

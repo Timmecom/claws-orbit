@@ -11,6 +11,7 @@ replays/
 .venv/
 venv/
 env/
+.tmp/
 .idea/
 .vscode/
 .DS_Store
@@ -40,3 +41,15 @@ incoming-updates
 INCOMING-UPDATES.md
 SPACES-V3.md
 CHECKLIST.md
+*_review.html
+testing.txt
+test_agents_v1/Tounament Logs.md
+
+*.err.log
+*.out.log
+
+audit/
+
+answering_jane.py
+
+training_experiments/

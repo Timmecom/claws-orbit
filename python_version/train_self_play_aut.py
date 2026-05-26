@@ -22,6 +22,16 @@ from pathlib import Path
 import sys
 from typing import Any
 
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) in sys.path:
+    sys.path.remove(str(THIS_DIR))
+sys.path.insert(0, str(THIS_DIR))
+for module_name, module in list(sys.modules.items()):
+    if module_name == "sb4" or module_name.startswith("sb4."):
+        module_file = getattr(module, "__file__", "") or ""
+        if str(THIS_DIR) not in module_file:
+            del sys.modules[module_name]
+
 # --------------------------------------------------------------------------
 # Single-process Python-thread hygiene. Must be set before torch import.
 # --------------------------------------------------------------------------
@@ -1017,7 +1027,7 @@ def main():
             norm_obs=False,
             norm_reward=True,
             clip_reward=10.0,
-            gamma=0.995,
+            gamma=0.9975,
         )
 
         if model is None:
@@ -1033,7 +1043,7 @@ def main():
                 n_steps=auto_n_steps,
                 batch_size=args.batch_size,
                 n_epochs=5,
-                gamma=0.995,
+                gamma=0.9975,
                 gae_lambda=0.95,
                 clip_range=0.15,
                 clip_range_vf=None,

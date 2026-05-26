@@ -1,5 +1,8 @@
 mod env;
+mod env_v3;
 mod gen;
+mod mcts;
+mod rule_agents;
 
 use env::{
     CometGroup, Fleet, OrbitEnv, Planet, ACTION_DIM, ENEMY_PLANET_BLOCK, GLOBAL_FEATS,
@@ -7,13 +10,23 @@ use env::{
     SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
-    IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2,
-    PyReadonlyArray3, PyReadonlyArray4,
+    IntoPyArray, PyArray1, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    PyReadonlyArray3, PyReadonlyArray4, PyUntypedArrayMethods,
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use env_v3::{
+    zero_v3_non_core_observation, BoardSpec, V3CacheProfile, V3_ACTION_DIM,
+    V3_ACTION_LOGITS_PER_PLANET, V3_BOARDSPEC_FEATS, V3_ENEMY_PLANET_BLOCK, V3_EXPANSION_FEATS,
+    V3_GLOBAL_FEATS, V3_INVALID_PENALTY, V3_LAUNCH_CHOICES, V3_MAX_EXPANSION_CANDIDATES,
+    V3_MAX_NORMAL_PLANETS, V3_MY_PLANET_BLOCK, V3_OBS_DIM, V3_PLANET_FEATS, V3_PLAYER_FEATS,
+    V3_QUADRANT_FEATS, V3_REWARD_CLIP, V3_SHAPING_GAMMA, V3_SHAPING_SCALE, V3_SHIP_BUCKETS,
+    V3_TARGET_INDEX_DIM, V3_TARGET_MASK_BLOCK,
+};
 
 /// Free-standing point-to-segment distance function mirroring
 /// orbit_wars.py::point_to_segment_distance (returns the *distance*, not squared).
@@ -274,7 +287,7 @@ impl VectorizedOrbitWars {
     }
 
     /// Reset all envs. Returns observations (num_envs, num_agents, OBS_DIM).
-    pub fn reset<'py>(&mut self, py: Python<'py>) -> PyResult<&'py PyArray3<f32>> {
+    pub fn reset<'py>(&mut self, py: Python<'py>) -> PyResult<pyo3::Bound<'py, PyArray3<f32>>> {
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         self.maybe_reset_all(py);
@@ -405,7 +418,7 @@ impl VectorizedOrbitWars {
             .into_pyarray(py)
             .reshape([num_envs, num_agents, OBS_DIM])
             .unwrap();
-        let rew_arr: &PyArray2<f32> = reward
+        let rew_arr = reward
             .into_pyarray(py)
             .reshape([num_envs, num_agents])
             .unwrap();
@@ -434,7 +447,7 @@ impl VectorizedOrbitWars {
         &mut self,
         py: Python<'py>,
         indices: Vec<usize>,
-    ) -> PyResult<&'py PyArray3<f32>> {
+    ) -> PyResult<pyo3::Bound<'py, PyArray3<f32>>> {
         py.allow_threads(|| {
             for i in &indices {
                 if let Some(e) = self.envs.get_mut(*i) {
@@ -472,7 +485,7 @@ impl VectorizedOrbitWars {
                     p.init_y.into_py(py),
                     p.is_comet.into_py(py),
                 ],
-            );
+            )?;
             list.append(tup)?;
         }
         Ok(list.into())
@@ -495,7 +508,7 @@ impl VectorizedOrbitWars {
                     p.5.into_py(py),
                     p.6.into_py(py),
                 ],
-            );
+            )?;
             list.append(tup)?;
         }
         Ok(list.into())
@@ -517,7 +530,7 @@ impl VectorizedOrbitWars {
                     f.from_planet_id.into_py(py),
                     f.ships.into_py(py),
                 ],
-            );
+            )?;
             list.append(tup)?;
         }
         Ok(list.into())
@@ -532,12 +545,12 @@ impl VectorizedOrbitWars {
             for p in &g.paths {
                 let path = PyList::empty(py);
                 for (x, y) in p {
-                    path.append(PyTuple::new(py, &[x.into_py(py), y.into_py(py)]))?;
+                    path.append(PyTuple::new(py, &[x.into_py(py), y.into_py(py)])?)?;
                 }
                 paths.append(path)?;
             }
-            let ids = PyList::new(py, g.planet_ids.iter().map(|i| i.into_py(py)));
-            let tup = PyTuple::new(py, &[ids.into(), paths.into(), g.path_index.into_py(py)]);
+            let ids = PyList::new(py, g.planet_ids.iter().map(|i| i.into_py(py)))?;
+            let tup = PyTuple::new(py, &[ids.into(), paths.into(), g.path_index.into_py(py)])?;
             list.append(tup)?;
         }
         Ok(list.into())
@@ -580,7 +593,7 @@ impl VectorizedOrbitWars {
         let caches = env.compute_step_caches();
         let mut obs = vec![0.0f32; OBS_DIM];
         env.write_normalized_observation_with_caches(player_id as i32, &mut obs, &caches);
-        Ok(obs.into_pyarray(py).to_owned())
+        Ok(obs.into_pyarray(py).to_owned().into())
     }
 
     /// Compile one dense NN action row `(MAX_PLANETS, 3)` to Kaggle-format moves.
@@ -627,7 +640,7 @@ impl VectorizedOrbitWars {
                     chunk[1].into_py(py),
                     (chunk[2] as i64).into_py(py),
                 ],
-            ))?;
+            )?)?;
         }
         Ok(moves.into())
     }
@@ -952,7 +965,7 @@ impl VectorizedOrbitWars {
 
                         if env.done {
                             *term_slot = true;
-                            *succ_slot = env.rewards[learner_idx] > 0.0;
+                            *succ_slot = env.unique_score_winner() == Some(learner_idx);
                         } else {
                             *term_slot = false;
                             *succ_slot = false;
@@ -1187,7 +1200,7 @@ impl VectorizedOrbitWars {
                                 (terminal + dense - invalid).clamp(-REWARD_CLIP, REWARD_CLIP);
                             *done_slot = env.done;
                             *term_slot = env.done;
-                            *succ_slot = env.done && env.rewards[learner_idx] > 0.0;
+                            *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
 
                             if auto_reset && env.done {
                                 env.reset();
@@ -1318,7 +1331,7 @@ impl VectorizedOrbitWars {
                                 (terminal + dense - invalid).clamp(-REWARD_CLIP, REWARD_CLIP);
                             *done_slot = env.done;
                             *term_slot = env.done;
-                            *succ_slot = env.done && env.rewards[learner_idx] > 0.0;
+                            *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
 
                             if auto_reset && env.done {
                                 env.reset();
@@ -1572,7 +1585,7 @@ impl VectorizedOrbitWars {
                                 (terminal + dense - invalid).clamp(-REWARD_CLIP, REWARD_CLIP);
                             *done_slot = env.done;
                             *term_slot = env.done;
-                            *succ_slot = env.done && env.rewards[learner_idx] > 0.0;
+                            *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
 
                             if auto_reset && env.done {
                                 env.reset();
@@ -1755,7 +1768,7 @@ impl VectorizedOrbitWars {
                                 (terminal + dense - invalid).clamp(-REWARD_CLIP, REWARD_CLIP);
                             *done_slot = env.done;
                             *term_slot = env.done;
-                            *succ_slot = env.done && env.rewards[learner_idx] > 0.0;
+                            *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
 
                             if auto_reset && env.done {
                                 env.reset();
@@ -1813,7 +1826,7 @@ impl VectorizedOrbitWars {
         &mut self,
         py: Python<'py>,
         learner_idx: usize,
-    ) -> PyResult<&'py numpy::PyArray4<f32>> {
+    ) -> PyResult<pyo3::Bound<'py, numpy::PyArray4<f32>>> {
         if learner_idx >= self.num_agents {
             return Err(PyValueError::new_err("learner_idx out of range"));
         }
@@ -1857,7 +1870,7 @@ impl VectorizedOrbitWars {
         &mut self,
         py: Python<'py>,
         learner_indices: PyReadonlyArray1<i64>,
-    ) -> PyResult<&'py numpy::PyArray4<f32>> {
+    ) -> PyResult<pyo3::Bound<'py, numpy::PyArray4<f32>>> {
         let learner_slice = match learner_indices.as_slice() {
             Ok(s) => s,
             Err(_) => {
@@ -1970,10 +1983,3866 @@ impl VectorizedOrbitWars {
     }
 }
 
+#[derive(Clone, Default)]
+struct EpisodeMetrics {
+    steps: u32,
+    invalid: u32,
+    noop: u32,
+    launches: u32,
+    captures: u32,
+    losses: u32,
+}
+
+impl EpisodeMetrics {
+    fn accumulate(&mut self, step_metrics: &[u32]) {
+        self.steps += 1;
+        if step_metrics.len() >= 5 {
+            self.invalid += step_metrics[0];
+            self.noop += step_metrics[1];
+            self.launches += step_metrics[2];
+            self.captures += step_metrics[3];
+            self.losses += step_metrics[4];
+        }
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn to_array(&self) -> [f32; 6] {
+        [
+            self.steps as f32,
+            self.invalid as f32,
+            self.noop as f32,
+            self.launches as f32,
+            self.captures as f32,
+            self.losses as f32,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LearnerSeatMode {
+    Fixed0,
+    Random01,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum OpponentKind {
+    V3Checkpoint,
+    V2Checkpoint,
+    RustRule,
+    Noop,
+    RustRandom,
+}
+
+#[derive(Clone)]
+struct PoolEntry {
+    kind: OpponentKind,
+    weight: f64,
+    rule_name_idx: i32,
+    python_slot: i32,
+}
+
+struct RustOpponentPool {
+    entries: Vec<PoolEntry>,
+    cumulative_weights: Vec<f64>,
+    total_weight: f64,
+    assignments: Vec<u16>,
+    cached_rule_indices: Vec<i32>,
+    num_envs: usize,
+    num_opps: usize,
+    rng_counter: u64,
+}
+
+impl RustOpponentPool {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            cumulative_weights: Vec::new(),
+            total_weight: 0.0,
+            assignments: Vec::new(),
+            cached_rule_indices: Vec::new(),
+            num_envs: 0,
+            num_opps: 0,
+            rng_counter: 12345,
+        }
+    }
+
+    fn configure(&mut self, entries: Vec<PoolEntry>, num_envs: usize, num_opps: usize) {
+        self.total_weight = entries.iter().map(|e| e.weight).sum();
+        let mut cum = Vec::with_capacity(entries.len());
+        let mut running = 0.0;
+        for e in &entries {
+            running += e.weight / self.total_weight;
+            cum.push(running);
+        }
+        if let Some(last) = cum.last_mut() {
+            *last = 1.0;
+        }
+        self.cumulative_weights = cum;
+        self.entries = entries;
+        self.num_envs = num_envs;
+        self.num_opps = num_opps;
+        self.assignments = vec![0u16; num_envs * num_opps];
+        self.cached_rule_indices = vec![-1i32; num_envs * num_opps];
+        self.resample_all();
+    }
+
+    fn sample_one(rng: &mut u64, cumulative_weights: &[f64], n_entries: usize) -> u16 {
+        *rng = rng
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let r = (*rng >> 33) as f64 / (1u64 << 31) as f64;
+        for (i, &c) in cumulative_weights.iter().enumerate() {
+            if r < c {
+                return i as u16;
+            }
+        }
+        (n_entries - 1) as u16
+    }
+
+    fn resample_all(&mut self) {
+        let n = self.entries.len();
+        let mut rng = self.rng_counter;
+        let cw = &self.cumulative_weights;
+        for slot in self.assignments.iter_mut() {
+            *slot = Self::sample_one(&mut rng, cw, n);
+        }
+        self.rng_counter = rng;
+        self.rebuild_rule_name_indices();
+    }
+
+    fn resample_done(&mut self, done_mask: &[bool]) {
+        let n = self.entries.len();
+        let mut rng = self.rng_counter;
+        let cw = &self.cumulative_weights;
+        for env_i in 0..self.num_envs {
+            if done_mask[env_i] {
+                for opi in 0..self.num_opps {
+                    self.assignments[env_i * self.num_opps + opi] =
+                        Self::sample_one(&mut rng, cw, n);
+                }
+            }
+        }
+        self.rng_counter = rng;
+        self.rebuild_rule_name_indices();
+    }
+
+    fn rebuild_rule_name_indices(&mut self) {
+        if self.cached_rule_indices.len() != self.assignments.len() {
+            self.cached_rule_indices.resize(self.assignments.len(), -1);
+        }
+        for i in 0..self.cached_rule_indices.len() {
+            self.cached_rule_indices[i] = -1;
+            let entry_id = self.assignments[i] as usize;
+            if entry_id < self.entries.len() {
+                let e = &self.entries[entry_id];
+                match e.kind {
+                    OpponentKind::RustRule => {
+                        self.cached_rule_indices[i] = e.rule_name_idx;
+                    }
+                    OpponentKind::V2Checkpoint => {
+                        self.cached_rule_indices[i] = -2;
+                    }
+                    OpponentKind::Noop => {
+                        self.cached_rule_indices[i] = -3;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn is_configured(&self) -> bool {
+        !self.entries.is_empty()
+    }
+}
+
+fn opponent_abs_seat(num_agents: usize, learner_idx: usize, opi: usize) -> usize {
+    let mut count = 0;
+    for p in 0..num_agents {
+        if p == learner_idx {
+            continue;
+        }
+        if count == opi {
+            return p;
+        }
+        count += 1;
+    }
+    unreachable!("opi out of range")
+}
+
+fn write_v3_observation_maybe_core_only(
+    env: &OrbitEnv,
+    player_id: i32,
+    out: &mut [f32],
+    caches: &env_v3::V3StepCaches,
+    v3_core_only_obs: bool,
+) {
+    env.write_v3_observation(player_id, out, caches);
+    if v3_core_only_obs {
+        zero_v3_non_core_observation(out);
+    }
+}
+
+#[pyclass]
+pub struct VectorizedOrbitWarsV3 {
+    envs: Vec<OrbitEnv>,
+    board_specs: Vec<BoardSpec>,
+    num_envs: usize,
+    num_agents: usize,
+    auto_reset: bool,
+    v3_fast_math: bool,
+    v3_core_only_obs: bool,
+    next_seed: u64,
+    initial_episode_pending: bool,
+    shaping_scale: f32,
+    episode_metrics: Vec<EpisodeMetrics>,
+    include_step_metrics: bool,
+    learner_seat_mode: LearnerSeatMode,
+    learner_indices: Vec<i64>,
+    seat_rng_counter: AtomicU64,
+    opponent_pool: RustOpponentPool,
+    cached_rule_agents: Vec<Box<dyn crate::rule_agents::RuleAgent>>,
+    cached_rule_agent_names: Vec<String>,
+}
+
+impl VectorizedOrbitWarsV3 {
+    fn get_env(&self, idx: usize) -> PyResult<&OrbitEnv> {
+        self.envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))
+    }
+
+    fn get_env_mut(&mut self, idx: usize) -> PyResult<&mut OrbitEnv> {
+        self.envs
+            .get_mut(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))
+    }
+
+    fn clear_initial_episode_pending(&mut self) {
+        self.initial_episode_pending = false;
+    }
+
+    fn accumulate_and_collect_episode_metrics(
+        &mut self,
+        metrics_out: &[u32],
+        done_out: &[bool],
+    ) -> (Vec<u32>, Vec<f32>) {
+        let mut done_indices = Vec::new();
+        let mut done_metrics = Vec::new();
+        for i in 0..self.num_envs {
+            let m = &metrics_out[i * 5..(i + 1) * 5];
+            self.episode_metrics[i].accumulate(m);
+            if done_out[i] {
+                done_indices.push(i as u32);
+                let ep = &self.episode_metrics[i];
+                done_metrics.extend_from_slice(&ep.to_array());
+                self.episode_metrics[i].reset();
+            }
+        }
+        (done_indices, done_metrics)
+    }
+
+    fn finalize_step_dict(
+        &mut self,
+        py: Python<'_>,
+        dict: &pyo3::Bound<'_, pyo3::types::PyDict>,
+        metrics_out: &[u32],
+        done_out: &[bool],
+    ) -> PyResult<()> {
+        let (done_indices, done_metrics) =
+            self.accumulate_and_collect_episode_metrics(metrics_out, done_out);
+        let num_done = done_indices.len();
+        dict.set_item("done_indices", done_indices.into_pyarray(py))?;
+        if num_done > 0 {
+            dict.set_item(
+                "episode_metrics",
+                done_metrics
+                    .into_pyarray(py)
+                    .reshape([num_done, 6])
+                    .unwrap(),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn sample_next_learner_seat(&self) -> i64 {
+        match self.learner_seat_mode {
+            LearnerSeatMode::Fixed0 => 0,
+            LearnerSeatMode::Random01 => {
+                let counter = self.seat_rng_counter.fetch_add(1, Ordering::Relaxed);
+                // Simple hash to get 0 or 1
+                let hash = counter
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (hash >> 63) as i64
+            }
+        }
+    }
+
+    fn resample_done_learner_seats(&mut self, done_out: &[bool]) {
+        for i in 0..self.num_envs {
+            if done_out[i] {
+                self.learner_indices[i] = self.sample_next_learner_seat();
+            }
+        }
+    }
+
+    fn maybe_reset_all(&mut self, py: Python<'_>) {
+        if self.initial_episode_pending {
+            self.initial_episode_pending = false;
+            return;
+        }
+        py.allow_threads(|| {
+            self.envs.par_iter_mut().for_each(|env| env.reset());
+            self.board_specs
+                .par_iter_mut()
+                .zip(self.envs.par_iter())
+                .for_each(|(spec, env)| *spec = env.compute_board_spec_v3());
+        });
+    }
+
+    fn fill_current_all_obs(&self, py: Python<'_>, obs: &mut [f32]) {
+        let num_agents = self.num_agents;
+        let v3_core_only_obs = self.v3_core_only_obs;
+        py.allow_threads(|| {
+            self.envs
+                .par_iter()
+                .zip(self.board_specs.par_iter())
+                .zip(obs.par_chunks_mut(num_agents * V3_OBS_DIM))
+                .for_each(|((env, board_spec), out)| {
+                    let caches = env.compute_v3_step_caches(board_spec);
+                    for p in 0..num_agents {
+                        let base = p * V3_OBS_DIM;
+                        write_v3_observation_maybe_core_only(
+                            env,
+                            p as i32,
+                            &mut out[base..base + V3_OBS_DIM],
+                            &caches,
+                            v3_core_only_obs,
+                        );
+                    }
+                });
+        });
+    }
+
+    fn fill_current_reset_view_seated(
+        &self,
+        py: Python<'_>,
+        learner_slice: &[i64],
+        obs: &mut [f32],
+        opp_obs: &mut [f32],
+        opp_obs_v2: Option<&mut [f32]>,
+    ) {
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        let v3_core_only_obs = self.v3_core_only_obs;
+        match opp_obs_v2 {
+            Some(v2_out) => py.allow_threads(|| {
+                self.envs
+                    .par_iter()
+                    .zip(self.board_specs.par_iter())
+                    .enumerate()
+                    .zip(obs.par_chunks_mut(V3_OBS_DIM))
+                    .zip(opp_obs.par_chunks_mut(num_opps * V3_OBS_DIM))
+                    .zip(v2_out.par_chunks_mut(num_opps * OBS_DIM))
+                    .for_each(
+                        |(((((env_idx, (env, board_spec)), obs_out), opp_out), v2_slot))| {
+                            let learner_idx = learner_slice[env_idx] as usize;
+                            let caches = env.compute_v3_step_caches(board_spec);
+                            write_v3_observation_maybe_core_only(
+                                env,
+                                learner_idx as i32,
+                                obs_out,
+                                &caches,
+                                v3_core_only_obs,
+                            );
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                write_v3_observation_maybe_core_only(
+                                    env,
+                                    p as i32,
+                                    &mut opp_out[base..base + V3_OBS_DIM],
+                                    &caches,
+                                    v3_core_only_obs,
+                                );
+                                let v2_base = opi * OBS_DIM;
+                                env.write_normalized_observation_with_caches(
+                                    p as i32,
+                                    &mut v2_slot[v2_base..v2_base + OBS_DIM],
+                                    &caches.base,
+                                );
+                                opi += 1;
+                            }
+                        },
+                    );
+            }),
+            None => py.allow_threads(|| {
+                self.envs
+                    .par_iter()
+                    .zip(self.board_specs.par_iter())
+                    .enumerate()
+                    .zip(obs.par_chunks_mut(V3_OBS_DIM))
+                    .zip(opp_obs.par_chunks_mut(num_opps * V3_OBS_DIM))
+                    .for_each(|((((env_idx, (env, board_spec)), obs_out), opp_out))| {
+                        let learner_idx = learner_slice[env_idx] as usize;
+                        let caches = env.compute_v3_step_caches(board_spec);
+                        write_v3_observation_maybe_core_only(
+                            env,
+                            learner_idx as i32,
+                            obs_out,
+                            &caches,
+                            v3_core_only_obs,
+                        );
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            write_v3_observation_maybe_core_only(
+                                env,
+                                p as i32,
+                                &mut opp_out[base..base + V3_OBS_DIM],
+                                &caches,
+                                v3_core_only_obs,
+                            );
+                            opi += 1;
+                        }
+                    });
+            }),
+        }
+    }
+
+    fn fill_current_v2_opp_obs_seated(
+        &self,
+        py: Python<'_>,
+        learner_slice: &[i64],
+        opp_obs_v2: &mut [f32],
+    ) {
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        py.allow_threads(|| {
+            self.envs
+                .par_iter()
+                .enumerate()
+                .zip(opp_obs_v2.par_chunks_mut(num_opps * OBS_DIM))
+                .for_each(|((env_idx, env), v2_slot)| {
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let caches = env.compute_step_caches();
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let base = opi * OBS_DIM;
+                        env.write_normalized_observation_with_caches(
+                            p as i32,
+                            &mut v2_slot[base..base + OBS_DIM],
+                            &caches,
+                        );
+                        opi += 1;
+                    }
+                });
+        });
+    }
+}
+
+const OWNER_SNAPSHOT_CAP: usize = 256;
+const OWNER_ABSENT: i32 = i32::MIN;
+
+fn snapshot_planet_owners(env: &OrbitEnv) -> [i32; OWNER_SNAPSHOT_CAP] {
+    let mut owners = [OWNER_ABSENT; OWNER_SNAPSHOT_CAP];
+    for planet in &env.planets {
+        if planet.id < OWNER_SNAPSHOT_CAP {
+            owners[planet.id] = planet.owner;
+        }
+    }
+    owners
+}
+
+fn count_owner_changes(
+    before: &[i32; OWNER_SNAPSHOT_CAP],
+    env: &OrbitEnv,
+    learner_id: i32,
+) -> (u32, u32) {
+    let mut after = [OWNER_ABSENT; OWNER_SNAPSHOT_CAP];
+    for planet in &env.planets {
+        if planet.id < OWNER_SNAPSHOT_CAP {
+            after[planet.id] = planet.owner;
+        }
+    }
+
+    let mut captures = 0u32;
+    let mut losses = 0u32;
+    for id in 0..OWNER_SNAPSHOT_CAP {
+        let prev = before[id];
+        if prev == OWNER_ABSENT {
+            continue;
+        }
+        let post = after[id];
+        if post == prev {
+            continue;
+        }
+        if post == learner_id {
+            captures += 1;
+        }
+        if prev == learner_id {
+            losses += 1;
+        }
+    }
+    (captures, losses)
+}
+
+fn set_v3_batch_stats(
+    dict: &pyo3::Bound<'_, pyo3::types::PyDict>,
+    envs: &[OrbitEnv],
+    done_out: &[bool],
+    generated_actions: u64,
+) -> PyResult<()> {
+    let env_count = envs.len().max(1);
+    let fleet_sum: usize = envs.iter().map(|env| env.fleets.len()).sum();
+    let fleet_max: usize = envs.iter().map(|env| env.fleets.len()).max().unwrap_or(0);
+    let owned_sum: usize = envs
+        .iter()
+        .map(|env| env.planets.iter().filter(|p| p.owner >= 0).count())
+        .sum();
+    let step_sum: usize = envs.iter().map(|env| env.step_count).sum();
+    let done_count = done_out.iter().filter(|&&done| done).count();
+    dict.set_item("generated_actions", generated_actions)?;
+    dict.set_item(
+        "actions_per_step",
+        generated_actions as f64 / env_count as f64,
+    )?;
+    dict.set_item("fleets_avg", fleet_sum as f64 / env_count as f64)?;
+    dict.set_item("fleets_max", fleet_max)?;
+    dict.set_item("owned_planets_avg", owned_sum as f64 / env_count as f64)?;
+    dict.set_item("done_rate", done_count as f64 / env_count as f64)?;
+    dict.set_item("reset_count", done_count)?;
+    dict.set_item("step_count_avg", step_sum as f64 / env_count as f64)?;
+    Ok(())
+}
+
+#[pymethods]
+impl VectorizedOrbitWarsV3 {
+    #[new]
+    #[pyo3(signature = (num_envs, num_agents=2, seed=42, auto_reset=true, v3_fast_math=false, v3_core_only_obs=false))]
+    pub fn new(
+        py: Python<'_>,
+        num_envs: usize,
+        num_agents: usize,
+        seed: u64,
+        auto_reset: bool,
+        v3_fast_math: bool,
+        v3_core_only_obs: bool,
+    ) -> PyResult<Self> {
+        if num_agents != 2 && num_agents != 4 {
+            return Err(PyValueError::new_err("num_agents must be 2 or 4"));
+        }
+        let envs: Vec<OrbitEnv> = py.allow_threads(|| {
+            (0..num_envs)
+                .into_par_iter()
+                .map(|i| OrbitEnv::new(seed.wrapping_add(i as u64), num_agents))
+                .collect()
+        });
+        let board_specs: Vec<BoardSpec> =
+            envs.iter().map(|env| env.compute_board_spec_v3()).collect();
+        Ok(Self {
+            envs,
+            board_specs,
+            num_envs,
+            num_agents,
+            auto_reset,
+            v3_fast_math,
+            v3_core_only_obs,
+            next_seed: seed.wrapping_add(num_envs as u64),
+            initial_episode_pending: true,
+            shaping_scale: V3_SHAPING_SCALE,
+            episode_metrics: vec![EpisodeMetrics::default(); num_envs],
+            include_step_metrics: true,
+            learner_seat_mode: LearnerSeatMode::Fixed0,
+            learner_indices: vec![0i64; num_envs],
+            seat_rng_counter: AtomicU64::new(seed.wrapping_add(1_000_000)),
+            opponent_pool: RustOpponentPool::new(),
+            cached_rule_agents: Vec::new(),
+            cached_rule_agent_names: Vec::new(),
+        })
+    }
+
+    #[getter]
+    pub fn num_envs(&self) -> usize {
+        self.num_envs
+    }
+
+    #[getter]
+    pub fn num_agents(&self) -> usize {
+        self.num_agents
+    }
+
+    #[getter]
+    pub fn obs_dim(&self) -> usize {
+        V3_OBS_DIM
+    }
+
+    #[getter]
+    pub fn action_dim(&self) -> usize {
+        V3_ACTION_DIM
+    }
+
+    #[getter]
+    pub fn max_planets(&self) -> usize {
+        V3_MAX_NORMAL_PLANETS
+    }
+
+    #[getter]
+    pub fn v3_fast_math(&self) -> bool {
+        self.v3_fast_math
+    }
+
+    pub fn set_v3_fast_math(&mut self, enabled: bool) {
+        self.v3_fast_math = enabled;
+    }
+
+    #[getter]
+    pub fn v3_core_only_obs(&self) -> bool {
+        self.v3_core_only_obs
+    }
+
+    pub fn set_v3_core_only_obs(&mut self, enabled: bool) {
+        self.v3_core_only_obs = enabled;
+    }
+
+    #[getter]
+    pub fn target_index_dim(&self) -> usize {
+        V3_TARGET_INDEX_DIM
+    }
+
+    #[getter]
+    pub fn shaping_scale(&self) -> f32 {
+        self.shaping_scale
+    }
+
+    pub fn set_shaping_scale(&mut self, beta: f32) {
+        self.shaping_scale = beta.clamp(0.0, 1.0);
+    }
+
+    pub fn set_include_step_metrics(&mut self, val: bool) {
+        self.include_step_metrics = val;
+    }
+
+    #[getter]
+    pub fn get_include_step_metrics(&self) -> bool {
+        self.include_step_metrics
+    }
+
+    pub fn set_learner_seat_mode(&mut self, mode: &str) -> PyResult<()> {
+        self.learner_seat_mode = match mode {
+            "fixed_0" => LearnerSeatMode::Fixed0,
+            "random_0_1" => LearnerSeatMode::Random01,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown learner_seat_mode: {}",
+                    mode
+                )))
+            }
+        };
+        if self.learner_seat_mode == LearnerSeatMode::Fixed0 {
+            self.learner_indices.fill(0);
+        }
+        Ok(())
+    }
+
+    pub fn get_learner_indices<'py>(&self, py: Python<'py>) -> pyo3::Bound<'py, PyArray1<i64>> {
+        self.learner_indices.clone().into_pyarray(py)
+    }
+
+    pub fn resample_done_seats<'py>(
+        &mut self,
+        py: Python<'py>,
+        dones: PyReadonlyArray1<bool>,
+    ) -> PyResult<pyo3::Bound<'py, PyArray1<i64>>> {
+        let dones_slice = dones
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("dones must be C-contiguous bool"))?;
+        if dones_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("dones length mismatch"));
+        }
+        let mut next_indices = self.learner_indices.clone();
+        for i in 0..self.num_envs {
+            if dones_slice[i] {
+                next_indices[i] = self.sample_next_learner_seat();
+            }
+        }
+        let result = next_indices.clone().into_pyarray(py);
+        self.learner_indices = next_indices;
+        Ok(result)
+    }
+
+    pub fn set_learner_indices_from_array(
+        &mut self,
+        indices: PyReadonlyArray1<i64>,
+    ) -> PyResult<()> {
+        let slice = indices
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("indices must be C-contiguous int64"))?;
+        if slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("indices length mismatch"));
+        }
+        self.learner_indices.copy_from_slice(slice);
+        Ok(())
+    }
+
+    #[pyo3(signature = (pool_spec, rule_names=None))]
+    pub fn configure_opponent_pool(
+        &mut self,
+        pool_spec: Vec<(String, f64, i32, i32)>,
+        rule_names: Option<Vec<String>>,
+    ) -> PyResult<()> {
+        let num_opps = self.num_agents.saturating_sub(1);
+        let entries: Vec<PoolEntry> = pool_spec
+            .into_iter()
+            .map(|(kind_str, weight, rule_name_idx, python_slot)| {
+                let kind = match kind_str.as_str() {
+                    "v3_checkpoint" => OpponentKind::V3Checkpoint,
+                    "v2_checkpoint" => OpponentKind::V2Checkpoint,
+                    "rust_rule" => OpponentKind::RustRule,
+                    "noop" => OpponentKind::Noop,
+                    "rust_random" => OpponentKind::RustRandom,
+                    _ => OpponentKind::V3Checkpoint,
+                };
+                PoolEntry {
+                    kind,
+                    weight,
+                    rule_name_idx,
+                    python_slot,
+                }
+            })
+            .collect();
+        self.opponent_pool
+            .configure(entries, self.num_envs, num_opps);
+        if let Some(names) = rule_names {
+            self.cached_rule_agents = names
+                .iter()
+                .map(|n| crate::rule_agents::get_rule_agent(n))
+                .collect();
+            self.cached_rule_agent_names = names;
+        } else {
+            self.cached_rule_agents.clear();
+            self.cached_rule_agent_names.clear();
+        }
+        Ok(())
+    }
+
+    pub fn resample_done_pool_assignments(
+        &mut self,
+        dones: PyReadonlyArray1<bool>,
+    ) -> PyResult<()> {
+        let dones_slice = dones
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("dones must be C-contiguous bool"))?;
+        if dones_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("dones length mismatch"));
+        }
+        self.opponent_pool.resample_done(dones_slice);
+        Ok(())
+    }
+
+    pub fn get_pool_rule_name_indices<'py>(&self, py: Python<'py>) -> PyResult<PyObject> {
+        if !self.opponent_pool.is_configured() {
+            return Err(PyValueError::new_err("opponent pool not configured"));
+        }
+        let num_opps = self.num_agents.saturating_sub(1);
+        Ok(self
+            .opponent_pool
+            .cached_rule_indices
+            .clone()
+            .into_pyarray(py)
+            .reshape([self.num_envs, num_opps])
+            .unwrap()
+            .into_any()
+            .unbind())
+    }
+
+    pub fn get_pool_assignments<'py>(&self, py: Python<'py>) -> PyResult<PyObject> {
+        if !self.opponent_pool.is_configured() {
+            return Err(PyValueError::new_err("opponent pool not configured"));
+        }
+        let assignments: Vec<i32> = self
+            .opponent_pool
+            .assignments
+            .iter()
+            .map(|&x| x as i32)
+            .collect();
+        let num_opps = self.num_agents.saturating_sub(1);
+        Ok(assignments
+            .into_pyarray(py)
+            .reshape([self.num_envs, num_opps])
+            .unwrap()
+            .into_any()
+            .unbind())
+    }
+
+    pub fn get_pool_assignments_and_rule_indices<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<PyObject> {
+        if !self.opponent_pool.is_configured() {
+            return Err(PyValueError::new_err("opponent pool not configured"));
+        }
+        let num_opps = self.num_agents.saturating_sub(1);
+        let assignments: Vec<i32> = self
+            .opponent_pool
+            .assignments
+            .iter()
+            .map(|&x| x as i32)
+            .collect();
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "assignments",
+            assignments
+                .into_pyarray(py)
+                .reshape([self.num_envs, num_opps])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "rule_name_indices",
+            self.opponent_pool
+                .cached_rule_indices
+                .clone()
+                .into_pyarray(py)
+                .reshape([self.num_envs, num_opps])
+                .unwrap(),
+        )?;
+        Ok(dict.into())
+    }
+
+    pub fn is_pool_configured(&self) -> bool {
+        self.opponent_pool.is_configured()
+    }
+
+    pub fn process_step_metrics<'py>(
+        &mut self,
+        py: Python<'py>,
+        step_metrics: PyReadonlyArray2<u32>,
+        dones: PyReadonlyArray1<bool>,
+    ) -> PyResult<PyObject> {
+        let metrics_slice = step_metrics
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("step_metrics must be C-contiguous uint32"))?;
+        let dones_slice = dones
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("dones must be C-contiguous bool"))?;
+        if metrics_slice.len() != self.num_envs * 5 || dones_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("shape mismatch"));
+        }
+        let (done_indices, done_metrics) =
+            self.accumulate_and_collect_episode_metrics(metrics_slice, dones_slice);
+        let num_done = done_indices.len();
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item("done_indices", done_indices.into_pyarray(py))?;
+        if num_done > 0 {
+            dict.set_item(
+                "episode_metrics",
+                done_metrics
+                    .into_pyarray(py)
+                    .reshape([num_done, 6])
+                    .unwrap(),
+            )?;
+        }
+        Ok(dict.into())
+    }
+
+    pub fn reset<'py>(&mut self, py: Python<'py>) -> PyResult<pyo3::Bound<'py, PyArray3<f32>>> {
+        self.maybe_reset_all(py);
+        let mut obs = vec![0.0f32; self.num_envs * self.num_agents * V3_OBS_DIM];
+        self.fill_current_all_obs(py, &mut obs);
+        Ok(obs
+            .into_pyarray(py)
+            .reshape([self.num_envs, self.num_agents, V3_OBS_DIM])
+            .unwrap())
+    }
+
+    /// Arena-style reset: fixed learner seat, returns {obs, opp_obs}.
+    pub fn reset_learner<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_idx: usize,
+    ) -> PyResult<PyObject> {
+        if learner_idx >= self.num_agents {
+            return Err(PyValueError::new_err("learner_idx out of range"));
+        }
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+
+        self.maybe_reset_all(py);
+
+        let mut obs = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let learner_slice: Vec<i64> = vec![learner_idx as i64; num_envs];
+        self.fill_current_reset_view_seated(py, &learner_slice, &mut obs, &mut opp_obs, None);
+
+        let obs_arr = obs
+            .into_pyarray(py)
+            .reshape([num_envs, V3_OBS_DIM])
+            .unwrap();
+        let opp_arr = opp_obs
+            .into_pyarray(py)
+            .reshape([num_envs, num_opps, V3_OBS_DIM])
+            .unwrap();
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item("obs", obs_arr)?;
+        dict.set_item("opp_obs", opp_arr)?;
+        Ok(dict.into())
+    }
+
+    /// Arena-style step: all-player actions in, learner-centric obs out.
+    ///
+    /// nn_actions: (num_envs, num_agents, V3_MAX_NORMAL_PLANETS, 3) float32.
+    /// Returns dict with obs, opp_obs, reward, done, terminated, is_success.
+    pub fn step_compile<'py>(
+        &mut self,
+        py: Python<'py>,
+        nn_actions: PyReadonlyArray4<f32>,
+        learner_idx: usize,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let num_opps = num_agents - 1;
+
+        if learner_idx >= num_agents {
+            return Err(PyValueError::new_err("learner_idx out of range"));
+        }
+        let shape = nn_actions.shape();
+        if shape != [num_envs, num_agents, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected nn_actions shape ({}, {}, {}, 3), got {:?}",
+                num_envs, num_agents, V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let nn_slice = nn_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("nn_actions must be C-contiguous float32"))?;
+
+        let per_env_nn = num_agents * V3_ACTION_DIM;
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .zip(nn_slice.par_chunks(per_env_nn))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .for_each(
+                    |(
+                        (
+                            (((((env_bs, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
+                            term_slot,
+                        ),
+                        succ_slot,
+                    )| {
+                        let (env, board_spec) = env_bs;
+                        let pre_caches = env.compute_v3_step_caches(board_spec);
+                        let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                        let mut learner_invalid: u32 = 0;
+                        for p in 0..num_agents {
+                            let base = p * V3_ACTION_DIM;
+                            let inv = env.compile_v3_action_row_with_caches(
+                                p as i32,
+                                &nn_chunk[base..base + V3_ACTION_DIM],
+                                &mut action_bufs[p],
+                                &pre_caches,
+                            );
+                            if p == learner_idx {
+                                learner_invalid = inv;
+                            }
+                        }
+                        for p in 0..num_agents {
+                            env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                        }
+                        let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                        for p in 0..num_agents {
+                            action_refs[p] = &action_bufs[p][..];
+                        }
+
+                        let phi_prev = env.phi_prev[learner_idx];
+                        env.step(&action_refs[..num_agents]);
+                        let post_caches = env.compute_v3_step_caches(board_spec);
+
+                        let mut phi_next_arr = [0.0_f64; 4];
+                        for p in 0..num_agents {
+                            phi_next_arr[p] =
+                                env.potential_with_caches(p as i32, &post_caches.base);
+                        }
+                        let phi_next = phi_next_arr[learner_idx];
+
+                        let terminal = if env.done {
+                            env.rewards[learner_idx]
+                        } else {
+                            0.0
+                        };
+                        let dense = shaping_scale
+                            * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                        let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                        *rew_slot =
+                            (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+
+                        *done_slot = env.done;
+                        if env.done {
+                            *term_slot = true;
+                            *succ_slot = env.unique_score_winner() == Some(learner_idx);
+                        }
+
+                        if auto_reset && env.done {
+                            env.reset();
+                            *board_spec = env.compute_board_spec_v3();
+                        } else {
+                            for p in 0..num_agents {
+                                env.phi_prev[p] = phi_next_arr[p];
+                            }
+                        }
+
+                        let final_caches = if auto_reset && *done_slot {
+                            env.compute_v3_step_caches(board_spec)
+                        } else {
+                            post_caches
+                        };
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &final_caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &final_caches,
+                            );
+                            opi += 1;
+                        }
+                    },
+                );
+        });
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        Ok(dict.into())
+    }
+
+    pub fn debug_get_planets(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        let list = PyList::empty(py);
+        for p in &env.planets {
+            let tup = PyTuple::new(
+                py,
+                &[
+                    p.id.into_py(py),
+                    p.owner.into_py(py),
+                    p.x.into_py(py),
+                    p.y.into_py(py),
+                    p.radius.into_py(py),
+                    p.ships.into_py(py),
+                    p.production.into_py(py),
+                    p.init_x.into_py(py),
+                    p.init_y.into_py(py),
+                    p.is_comet.into_py(py),
+                ],
+            )?;
+            list.append(tup)?;
+        }
+        Ok(list.into())
+    }
+
+    pub fn debug_get_fleets(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        let list = PyList::empty(py);
+        for f in &env.fleets {
+            let tup = PyTuple::new(
+                py,
+                &[
+                    f.id.into_py(py),
+                    f.owner.into_py(py),
+                    f.x.into_py(py),
+                    f.y.into_py(py),
+                    f.angle.into_py(py),
+                    f.from_planet_id.into_py(py),
+                    f.ships.into_py(py),
+                ],
+            )?;
+            list.append(tup)?;
+        }
+        Ok(list.into())
+    }
+
+    /// Replace the full state of a single V3 env. Each planet tuple:
+    /// (id, owner, x, y, radius, ships, production, init_x, init_y, is_comet).
+    /// Each fleet tuple: (id, owner, x, y, angle, from_planet_id, ships).
+    /// Each comet tuple: (planet_ids_list, paths_list, path_index).
+    #[allow(clippy::too_many_arguments)]
+    pub fn debug_set_state(
+        &mut self,
+        idx: usize,
+        planets: Vec<(usize, i32, f64, f64, f64, f64, f64, f64, f64, bool)>,
+        fleets: Vec<(usize, i32, f64, f64, f64, usize, f64)>,
+        comets: Vec<(Vec<usize>, Vec<Vec<(f64, f64)>>, i64)>,
+        angular_velocity: f64,
+        step_count: usize,
+        next_fleet_id: usize,
+        next_planet_id: usize,
+    ) -> PyResult<()> {
+        let board_spec = {
+            let env = self.get_env_mut(idx)?;
+            env.planets = planets
+                .into_iter()
+                .map(|t| Planet {
+                    id: t.0,
+                    owner: t.1,
+                    x: t.2,
+                    y: t.3,
+                    radius: t.4,
+                    ships: t.5,
+                    production: t.6,
+                    init_x: t.7,
+                    init_y: t.8,
+                    is_comet: t.9,
+                    vx: 0.0,
+                    vy: 0.0,
+                })
+                .collect();
+            env.fleets = fleets
+                .into_iter()
+                .map(|t| Fleet {
+                    id: t.0,
+                    owner: t.1,
+                    x: t.2,
+                    y: t.3,
+                    angle: t.4,
+                    from_planet_id: t.5,
+                    ships: t.6,
+                })
+                .collect();
+            env.comets = comets
+                .into_iter()
+                .map(|(pids, paths, idx)| CometGroup {
+                    planet_ids: pids,
+                    paths,
+                    path_index: idx,
+                })
+                .collect();
+            env.initial_planets = env
+                .planets
+                .iter()
+                .map(|p| (p.id, p.owner, p.x, p.y, p.radius, p.ships, p.production))
+                .collect();
+            env.angular_velocity = angular_velocity;
+            env.step_count = step_count;
+            env.next_fleet_id = next_fleet_id;
+            env.next_planet_id = next_planet_id;
+            for planet in env.planets.iter_mut() {
+                planet.vx = 0.0;
+                planet.vy = 0.0;
+                if step_count == 0 {
+                    continue;
+                }
+                if planet.is_comet {
+                    let mut velocity = None;
+                    for group in &env.comets {
+                        for (slot, pid) in group.planet_ids.iter().enumerate() {
+                            if *pid != planet.id || slot >= group.paths.len() {
+                                continue;
+                            }
+                            let idx = group.path_index;
+                            if idx > 0 && (idx as usize) < group.paths[slot].len() {
+                                let (px, py) = group.paths[slot][idx as usize - 1];
+                                let (cx, cy) = group.paths[slot][idx as usize];
+                                velocity = Some((cx - px, cy - py));
+                            }
+                        }
+                    }
+                    if let Some((vx, vy)) = velocity {
+                        planet.vx = vx;
+                        planet.vy = vy;
+                    }
+                    continue;
+                }
+                let dx = planet.init_x - crate::env::CENTER;
+                let dy = planet.init_y - crate::env::CENTER;
+                let r = (dx * dx + dy * dy).sqrt();
+                if r + planet.radius >= crate::env::ROTATION_RADIUS_LIMIT {
+                    continue;
+                }
+                let init_angle = dy.atan2(dx);
+                let prev_angle =
+                    init_angle + angular_velocity * (step_count.saturating_sub(2) as f64);
+                let prev_x = crate::env::CENTER + r * prev_angle.cos();
+                let prev_y = crate::env::CENTER + r * prev_angle.sin();
+                planet.vx = planet.x - prev_x;
+                planet.vy = planet.y - prev_y;
+            }
+            env.prod_per_planet_initial = {
+                let non_comet_count = env.planets.iter().filter(|p| !p.is_comet).count();
+                if non_comet_count == 0 {
+                    0.0
+                } else {
+                    let non_comet_prod: f64 = env
+                        .planets
+                        .iter()
+                        .filter(|p| !p.is_comet)
+                        .map(|p| p.production)
+                        .sum();
+                    non_comet_prod / non_comet_count as f64
+                }
+            };
+            env.done = false;
+            for r in env.rewards.iter_mut() {
+                *r = 0.0;
+            }
+            if step_count == 0 {
+                env.compute_board_spec_v3()
+            } else {
+                self.board_specs[idx].clone()
+            }
+        };
+        self.board_specs[idx] = board_spec;
+        self.clear_initial_episode_pending();
+        Ok(())
+    }
+
+    pub fn debug_step_count(&self, idx: usize) -> PyResult<usize> {
+        Ok(self.get_env(idx)?.step_count)
+    }
+
+    pub fn debug_done(&self, idx: usize) -> PyResult<bool> {
+        Ok(self.get_env(idx)?.done)
+    }
+
+    pub fn debug_rewards(&self, idx: usize) -> PyResult<Vec<f32>> {
+        Ok(self.get_env(idx)?.rewards.clone())
+    }
+
+    pub fn debug_episode_seed(&self, idx: usize) -> PyResult<u64> {
+        Ok(self.get_env(idx)?.episode_seed)
+    }
+
+    pub fn debug_angular_velocity(&self, idx: usize) -> PyResult<f64> {
+        Ok(self.get_env(idx)?.angular_velocity)
+    }
+
+    pub fn debug_next_fleet_id(&self, idx: usize) -> PyResult<usize> {
+        Ok(self.get_env(idx)?.next_fleet_id)
+    }
+
+    pub fn debug_next_planet_id(&self, idx: usize) -> PyResult<usize> {
+        Ok(self.get_env(idx)?.next_planet_id)
+    }
+
+    pub fn debug_get_comets(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        let list = PyList::empty(py);
+        for g in &env.comets {
+            let paths = PyList::empty(py);
+            for p in &g.paths {
+                let path = PyList::empty(py);
+                for (x, y) in p {
+                    path.append(PyTuple::new(py, &[x.into_py(py), y.into_py(py)])?)?;
+                }
+                paths.append(path)?;
+            }
+            let ids = PyList::new(py, g.planet_ids.iter().map(|i| i.into_py(py)))?;
+            let tup = PyTuple::new(py, &[ids.into(), paths.into(), g.path_index.into_py(py)])?;
+            list.append(tup)?;
+        }
+        Ok(list.into())
+    }
+
+    #[pyo3(signature = (learner_indices, include_v2_opp_obs=true))]
+    pub fn reset_learners<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_indices: PyReadonlyArray1<i64>,
+        include_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        self.maybe_reset_all(py);
+        let num_opps = self.num_agents - 1;
+        let mut obs = vec![0.0f32; self.num_envs * V3_OBS_DIM];
+        let mut opp_obs = vec![0.0f32; self.num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2 = if include_v2_opp_obs {
+            Some(vec![0.0f32; self.num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        self.fill_current_reset_view_seated(
+            py,
+            learner_slice,
+            &mut obs,
+            &mut opp_obs,
+            opp_obs_v2.as_deref_mut(),
+        );
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs.into_pyarray(py)
+                .reshape([self.num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs
+                .into_pyarray(py)
+                .reshape([self.num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2) = opp_obs_v2 {
+            dict.set_item(
+                "opp_obs_v2",
+                v2.into_pyarray(py)
+                    .reshape([self.num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        Ok(dict.into())
+    }
+
+    pub fn sample_random_opponent_actions_seated<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_indices: PyReadonlyArray1<i64>,
+    ) -> PyResult<pyo3::Bound<'py, numpy::PyArray4<f32>>> {
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let num_opps = self.num_agents - 1;
+        let row_len = V3_MAX_NORMAL_PLANETS * 3;
+        let mut out = vec![0.0f32; self.num_envs * num_opps * row_len];
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter())
+                .enumerate()
+                .zip(out.par_chunks_mut(num_opps * row_len))
+                .for_each(|(((env_idx, (env, board_spec)), slot))| {
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let caches = env.compute_v3_step_caches(board_spec);
+                    let mut opi = 0usize;
+                    for p in 0..self.num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let base = opi * row_len;
+                        env.fill_random_v3_opp_actions_with_caches(
+                            p as i32,
+                            &mut slot[base..base + row_len],
+                            &caches,
+                        );
+                        opi += 1;
+                    }
+                });
+        });
+        Ok(out
+            .into_pyarray(py)
+            .reshape([self.num_envs, num_opps, V3_MAX_NORMAL_PLANETS, 3])
+            .unwrap())
+    }
+
+    #[pyo3(signature = (nn_actions, learner_indices, reset_learner_indices=None, return_v2_opp_obs=false))]
+    pub fn step_compile_train_seated<'py>(
+        &mut self,
+        py: Python<'py>,
+        nn_actions: PyReadonlyArray4<f32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let nn_slice = nn_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("nn_actions must be C-contiguous float32"))?;
+        let shape = nn_actions.shape();
+        if shape != [self.num_envs, self.num_agents, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected nn_actions shape ({}, {}, {}, 3), got {:?}",
+                self.num_envs, self.num_agents, V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_slice.to_vec()
+        };
+        let reset_slice: &[i64] = &reset_vec;
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let per_env_nn = num_agents * V3_ACTION_DIM;
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2_out = if return_v2_opp_obs {
+            Some(vec![0.0f32; num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(nn_slice.par_chunks(per_env_nn))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            ((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    let mut learner_invalid = 0u32;
+                    for p in 0..num_agents {
+                        let base = p * V3_ACTION_DIM;
+                        let inv = env.compile_v3_action_row_with_caches(
+                            p as i32,
+                            &nn_chunk[base..base + V3_ACTION_DIM],
+                            &mut action_bufs[p],
+                            &pre_caches,
+                        );
+                        if p == learner_idx {
+                            learner_invalid = inv;
+                        }
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let mut learner_launches = 0u32;
+                    let lbase = learner_idx * V3_ACTION_DIM;
+                    for src_slot in 0..V3_MAX_NORMAL_PLANETS {
+                        if nn_chunk[lbase + src_slot * 3] > 0.5 {
+                            learner_launches += 1;
+                        }
+                    }
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = env.compute_v3_step_caches(board_spec);
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = env.compute_v3_step_caches(board_spec);
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == reset_learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &caches,
+                            );
+                            opi += 1;
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &post_caches,
+                            );
+                            opi += 1;
+                        }
+                    }
+                });
+        });
+
+        if let Some(v2_buf) = opp_obs_v2_out.as_mut() {
+            let effective_learners: Vec<i64> = learner_slice
+                .iter()
+                .zip(reset_slice.iter())
+                .zip(done_out.iter())
+                .map(|((&learner, &reset), &done)| if auto_reset && done { reset } else { learner })
+                .collect();
+            self.fill_current_v2_opp_obs_seated(py, &effective_learners, v2_buf);
+        }
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2_buf) = opp_obs_v2_out {
+            dict.set_item(
+                "opp_obs_v2",
+                v2_buf
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, opponent_actions, learner_indices, reset_learner_indices=None, return_v2_opp_obs=false))]
+    pub fn step_compile_train_seated_split_actions<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        opponent_actions: PyReadonlyArray4<f32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let learner_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        if learner_actions.shape() != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs,
+                V3_MAX_NORMAL_PLANETS,
+                learner_actions.shape()
+            )));
+        }
+        let opp_slice = opponent_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("opponent_actions must be C-contiguous float32"))?;
+        let num_opps = self.num_agents - 1;
+        if opponent_actions.shape() != [self.num_envs, num_opps, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected opponent_actions shape ({}, {}, {}, 3), got {:?}",
+                self.num_envs,
+                num_opps,
+                V3_MAX_NORMAL_PLANETS,
+                opponent_actions.shape()
+            )));
+        }
+        let learner_idx_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_idx_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_idx_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2_out = if return_v2_opp_obs {
+            Some(vec![0.0f32; num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(learner_slice.par_chunks(V3_ACTION_DIM))
+                .zip(opp_slice.par_chunks(num_opps * V3_ACTION_DIM))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            (
+                                                (
+                                                    (((env_i, learner_nn), opp_nn), obs_slot),
+                                                    opp_slot,
+                                                ),
+                                                rew_slot,
+                                            ),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_idx_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let base = opi * V3_ACTION_DIM;
+                        env.compile_v3_action_row_with_caches(
+                            p as i32,
+                            &opp_nn[base..base + V3_ACTION_DIM],
+                            &mut action_bufs[p],
+                            &pre_caches,
+                        );
+                        opi += 1;
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = env.compute_v3_step_caches(board_spec);
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = env.compute_v3_step_caches(board_spec);
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == reset_learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &caches,
+                            );
+                            opi += 1;
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &post_caches,
+                            );
+                            opi += 1;
+                        }
+                    }
+                });
+        });
+
+        if let Some(v2_buf) = opp_obs_v2_out.as_mut() {
+            let effective_learners: Vec<i64> = learner_idx_slice
+                .iter()
+                .zip(reset_slice.iter())
+                .zip(done_out.iter())
+                .map(
+                    |((&learner, &reset), &done)| {
+                        if auto_reset && done {
+                            reset
+                        } else {
+                            learner
+                        }
+                    },
+                )
+                .collect();
+            self.fill_current_v2_opp_obs_seated(py, &effective_learners, v2_buf);
+        }
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2_buf) = opp_obs_v2_out {
+            dict.set_item(
+                "opp_obs_v2",
+                v2_buf
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, opponent_actions, rust_rule_mask, learner_indices, agent_name, reset_learner_indices=None, return_v2_opp_obs=false))]
+    pub fn step_compile_train_seated_with_mixed_rule_opponents<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        opponent_actions: PyReadonlyArray4<f32>,
+        rust_rule_mask: PyReadonlyArray2<bool>,
+        learner_indices: PyReadonlyArray1<i64>,
+        agent_name: &str,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let learner_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        if learner_actions.shape() != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs,
+                V3_MAX_NORMAL_PLANETS,
+                learner_actions.shape()
+            )));
+        }
+        let opp_slice = opponent_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("opponent_actions must be C-contiguous float32"))?;
+        let num_opps = self.num_agents - 1;
+        if opponent_actions.shape() != [self.num_envs, num_opps, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected opponent_actions shape ({}, {}, {}, 3), got {:?}",
+                self.num_envs,
+                num_opps,
+                V3_MAX_NORMAL_PLANETS,
+                opponent_actions.shape()
+            )));
+        }
+        let rust_mask_slice = rust_rule_mask
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("rust_rule_mask must be C-contiguous bool"))?;
+        if rust_rule_mask.shape() != [self.num_envs, num_opps] {
+            return Err(PyValueError::new_err(format!(
+                "expected rust_rule_mask shape ({}, {}), got {:?}",
+                self.num_envs,
+                num_opps,
+                rust_rule_mask.shape()
+            )));
+        }
+        let learner_idx_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_idx_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_idx_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2_out = if return_v2_opp_obs {
+            Some(vec![0.0f32; num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(learner_slice.par_chunks(V3_ACTION_DIM))
+                .zip(opp_slice.par_chunks(num_opps * V3_ACTION_DIM))
+                .zip(rust_mask_slice.par_chunks(num_opps))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            (
+                                                (
+                                                    (
+                                                        (((env_i, learner_nn), opp_nn), rust_mask),
+                                                        obs_slot,
+                                                    ),
+                                                    opp_slot,
+                                                ),
+                                                rew_slot,
+                                            ),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_idx_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        if rust_mask[opi] {
+                            let moves = rule_agent.act(env, p as i32, &pre_caches.base);
+                            for (slot, (src_id, angle, ships)) in
+                                moves.into_iter().take(MAX_ACTIONS).enumerate()
+                            {
+                                action_bufs[p][slot * 3] = src_id as f64;
+                                action_bufs[p][slot * 3 + 1] = angle;
+                                action_bufs[p][slot * 3 + 2] = ships;
+                            }
+                        } else {
+                            let base = opi * V3_ACTION_DIM;
+                            env.compile_v3_action_row_with_caches(
+                                p as i32,
+                                &opp_nn[base..base + V3_ACTION_DIM],
+                                &mut action_bufs[p],
+                                &pre_caches,
+                            );
+                        }
+                        opi += 1;
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = env.compute_v3_step_caches(board_spec);
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = env.compute_v3_step_caches(board_spec);
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == reset_learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &caches,
+                            );
+                            opi += 1;
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &post_caches,
+                            );
+                            opi += 1;
+                        }
+                    }
+                });
+        });
+
+        if let Some(v2_buf) = opp_obs_v2_out.as_mut() {
+            let effective_learners: Vec<i64> = learner_idx_slice
+                .iter()
+                .zip(reset_slice.iter())
+                .zip(done_out.iter())
+                .map(
+                    |((&learner, &reset), &done)| {
+                        if auto_reset && done {
+                            reset
+                        } else {
+                            learner
+                        }
+                    },
+                )
+                .collect();
+            self.fill_current_v2_opp_obs_seated(py, &effective_learners, v2_buf);
+        }
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2_buf) = opp_obs_v2_out {
+            dict.set_item(
+                "opp_obs_v2",
+                v2_buf
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, opponent_actions, rule_name_indices, learner_indices, rule_names, reset_learner_indices=None, return_v2_opp_obs=false))]
+    pub fn step_compile_train_seated_with_multi_rule_opponents<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        opponent_actions: PyReadonlyArray4<f32>,
+        rule_name_indices: PyReadonlyArray2<i32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        rule_names: Vec<String>,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let learner_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        if learner_actions.shape() != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs,
+                V3_MAX_NORMAL_PLANETS,
+                learner_actions.shape()
+            )));
+        }
+        let opp_slice = opponent_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("opponent_actions must be C-contiguous float32"))?;
+        let num_opps = self.num_agents - 1;
+        if opponent_actions.shape() != [self.num_envs, num_opps, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected opponent_actions shape ({}, {}, {}, 3), got {:?}",
+                self.num_envs,
+                num_opps,
+                V3_MAX_NORMAL_PLANETS,
+                opponent_actions.shape()
+            )));
+        }
+        let rule_idx_slice = rule_name_indices
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("rule_name_indices must be C-contiguous int32"))?;
+        if rule_name_indices.shape() != [self.num_envs, num_opps] {
+            return Err(PyValueError::new_err(format!(
+                "expected rule_name_indices shape ({}, {}), got {:?}",
+                self.num_envs,
+                num_opps,
+                rule_name_indices.shape()
+            )));
+        }
+        let learner_idx_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_idx_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_idx_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+        let local_rule_agents: Vec<Box<dyn crate::rule_agents::RuleAgent>>;
+        let rule_agents: &[Box<dyn crate::rule_agents::RuleAgent>] =
+            if !self.cached_rule_agents.is_empty() && self.cached_rule_agent_names == rule_names {
+                &self.cached_rule_agents
+            } else {
+                local_rule_agents = rule_names
+                    .iter()
+                    .map(|n| crate::rule_agents::get_rule_agent(n))
+                    .collect();
+                &local_rule_agents
+            };
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2_out = if return_v2_opp_obs {
+            Some(vec![0.0f32; num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(learner_slice.par_chunks(V3_ACTION_DIM))
+                .zip(opp_slice.par_chunks(num_opps * V3_ACTION_DIM))
+                .zip(rule_idx_slice.par_chunks(num_opps))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            (
+                                                (
+                                                    (
+                                                        (((env_i, learner_nn), opp_nn), rule_idx),
+                                                        obs_slot,
+                                                    ),
+                                                    opp_slot,
+                                                ),
+                                                rew_slot,
+                                            ),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_idx_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    let mut opi = 0usize;
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        let ri = rule_idx[opi];
+                        if ri >= 0 && (ri as usize) < rule_agents.len() {
+                            let moves =
+                                rule_agents[ri as usize].act(env, p as i32, &pre_caches.base);
+                            for (slot, (src_id, angle, ships)) in
+                                moves.into_iter().take(MAX_ACTIONS).enumerate()
+                            {
+                                action_bufs[p][slot * 3] = src_id as f64;
+                                action_bufs[p][slot * 3 + 1] = angle;
+                                action_bufs[p][slot * 3 + 2] = ships;
+                            }
+                        } else if ri == -2 {
+                            // V2 NN format — compile directly using V3 caches
+                            let base = opi * V3_ACTION_DIM;
+                            env.compile_v2_nn_row_as_v3_with_caches(
+                                p as i32,
+                                &opp_nn[base..base + V3_ACTION_DIM],
+                                &mut action_bufs[p],
+                                &pre_caches,
+                            );
+                        } else {
+                            let base = opi * V3_ACTION_DIM;
+                            env.compile_v3_action_row_with_caches(
+                                p as i32,
+                                &opp_nn[base..base + V3_ACTION_DIM],
+                                &mut action_bufs[p],
+                                &pre_caches,
+                            );
+                        }
+                        opi += 1;
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = env.compute_v3_step_caches(board_spec);
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = env.compute_v3_step_caches(board_spec);
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == reset_learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &caches,
+                            );
+                            opi += 1;
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        let mut opi = 0usize;
+                        for p in 0..num_agents {
+                            if p == learner_idx {
+                                continue;
+                            }
+                            let base = opi * V3_OBS_DIM;
+                            env.write_v3_observation(
+                                p as i32,
+                                &mut opp_slot[base..base + V3_OBS_DIM],
+                                &post_caches,
+                            );
+                            opi += 1;
+                        }
+                    }
+                });
+        });
+
+        if let Some(v2_buf) = opp_obs_v2_out.as_mut() {
+            let effective_learners: Vec<i64> = learner_idx_slice
+                .iter()
+                .zip(reset_slice.iter())
+                .zip(done_out.iter())
+                .map(|((&learner, &reset), &done)| if auto_reset && done { reset } else { learner })
+                .collect();
+            self.fill_current_v2_opp_obs_seated(py, &effective_learners, v2_buf);
+        }
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2_buf) = opp_obs_v2_out {
+            dict.set_item(
+                "opp_obs_v2",
+                v2_buf
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    pub fn debug_observation(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+    ) -> PyResult<Py<PyArray1<f32>>> {
+        let env = self
+            .envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let caches = env.compute_v3_step_caches(&self.board_specs[idx]);
+        let mut obs = vec![0.0f32; V3_OBS_DIM];
+        env.write_v3_observation(player_id as i32, &mut obs, &caches);
+        Ok(obs.into_pyarray(py).to_owned().into())
+    }
+
+    pub fn debug_observation_v2_backed(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+    ) -> PyResult<Py<PyArray1<f32>>> {
+        let env = self
+            .envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let caches = env.compute_v3_step_caches(&self.board_specs[idx]);
+        let mut obs = vec![0.0f32; V3_OBS_DIM];
+        env.write_v3_observation_v2_backed(player_id as i32, &mut obs, &caches);
+        Ok(obs.into_pyarray(py).to_owned().into())
+    }
+
+    pub fn debug_observation_v2(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+    ) -> PyResult<Py<PyArray1<f32>>> {
+        let env = self
+            .envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let caches = env.compute_step_caches();
+        let mut obs = vec![0.0f32; OBS_DIM];
+        env.write_normalized_observation_with_caches(player_id as i32, &mut obs, &caches);
+        Ok(obs.into_pyarray(py).to_owned().into())
+    }
+
+    /// Compile one dense V3 NN action row `(V3_MAX_NORMAL_PLANETS, 3)` to
+    /// Kaggle-format moves using the exact training/runtime compiler.
+    pub fn debug_compile_v3_action_row(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+        nn_row: PyReadonlyArray2<f32>,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let shape = nn_row.shape();
+        if shape.len() != 2 || shape[0] != V3_MAX_NORMAL_PLANETS || shape[1] != 3 {
+            return Err(PyValueError::new_err(format!(
+                "nn_row must be ({}, 3) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let nn_row = match nn_row.as_slice() {
+            Ok(s) => s,
+            Err(_) => {
+                return Err(PyValueError::new_err(
+                    "nn_row must be a C-contiguous float32 array",
+                ));
+            }
+        };
+
+        let caches = env.compute_v3_step_caches(&self.board_specs[idx]);
+        let mut out_buf = [0.0f64; ACTION_DIM];
+        env.compile_v3_action_row_with_caches(player_id as i32, nn_row, &mut out_buf, &caches);
+        env.append_v3_comet_evacuations(player_id, &mut out_buf);
+
+        let moves = PyList::empty(py);
+        for chunk in out_buf.chunks_exact(3) {
+            if chunk[0] < 0.0 || chunk[2] <= 0.0 {
+                continue;
+            }
+            moves.append(PyTuple::new(
+                py,
+                &[
+                    (chunk[0] as usize).into_py(py),
+                    chunk[1].into_py(py),
+                    (chunk[2] as i64).into_py(py),
+                ],
+            )?)?;
+        }
+        Ok(moves.into())
+    }
+
+    #[pyo3(signature = (iters=1000, env_idx=0, player_id=0))]
+    pub fn debug_bench_v3_components(
+        &mut self,
+        py: Python<'_>,
+        iters: usize,
+        env_idx: usize,
+        player_id: usize,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get_mut(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let board_spec = self
+            .board_specs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let mut obs = vec![0.0f32; V3_OBS_DIM];
+        let nn = vec![0.0f32; V3_ACTION_DIM];
+        let mut action_buf = vec![0.0f64; ACTION_DIM];
+        let mut random_buf = vec![0.0f32; V3_ACTION_DIM];
+
+        let mut profile_totals = V3CacheProfile::default();
+        let cache_start = std::time::Instant::now();
+        for _ in 0..iters {
+            let mut profile = V3CacheProfile::default();
+            let _ = env.compute_v3_step_caches_with_profile(
+                board_spec,
+                [true, true, true, true],
+                &mut profile,
+            );
+            profile_totals.base_ns += profile.base_ns;
+            profile_totals.partition_ns += profile.partition_ns;
+            profile_totals.aggregate_ns += profile.aggregate_ns;
+            profile_totals.centroid_ns += profile.centroid_ns;
+            profile_totals.feature_matrix_ns += profile.feature_matrix_ns;
+            profile_totals.threat_cache_ns += profile.threat_cache_ns;
+            profile_totals.global_threat_ns += profile.global_threat_ns;
+            profile_totals.pair_pressure_ns += profile.pair_pressure_ns;
+            profile_totals.quadrant_summary_ns += profile.quadrant_summary_ns;
+            profile_totals.expansion_ns += profile.expansion_ns;
+            profile_totals.expansion_route_solves += profile.expansion_route_solves;
+            profile_totals.expansion_sort_comparisons += profile.expansion_sort_comparisons;
+            profile_totals.sqrt_calls_est += profile.sqrt_calls_est;
+            profile_totals.ln_calls_est += profile.ln_calls_est;
+            profile_totals.powf_calls_est += profile.powf_calls_est;
+            profile_totals.atan2_calls_est += profile.atan2_calls_est;
+            profile_totals.sincos_calls_est += profile.sincos_calls_est;
+            profile_totals.planet_pair_scans_est += profile.planet_pair_scans_est;
+            profile_totals.fleet_scans_est += profile.fleet_scans_est;
+        }
+        let cache_ns = cache_start.elapsed().as_nanos() as u64;
+
+        let cache_no_exp_start = std::time::Instant::now();
+        for _ in 0..iters {
+            let _ = env.compute_v3_step_caches_no_expansions(board_spec);
+        }
+        let cache_no_exp_ns = cache_no_exp_start.elapsed().as_nanos() as u64;
+
+        let cache_for_player_start = std::time::Instant::now();
+        for _ in 0..iters {
+            let _ = env.compute_v3_step_caches_for_player(board_spec, player_id);
+        }
+        let cache_for_player_ns = cache_for_player_start.elapsed().as_nanos() as u64;
+
+        let caches = env.compute_v3_step_caches(board_spec);
+        let snapshot_fleet_count = env.fleets.len();
+        let snapshot_planet_count = env.planets.len();
+        let snapshot_comet_count = env.planets.iter().filter(|p| p.is_comet).count();
+        let snapshot_step_count = env.step_count;
+        let snapshot_active_player_count = (0..env.num_agents.min(4))
+            .filter(|&p| caches.owned_planets[p] > 0 || caches.fleet_count[p] > 0)
+            .count();
+        let snapshot_avg_owned_planets = (0..env.num_agents.min(4))
+            .map(|p| caches.owned_planets[p] as f64)
+            .sum::<f64>()
+            / env.num_agents.max(1) as f64;
+        let snapshot_expansion_candidate_count = caches
+            .expansion_candidates
+            .iter()
+            .map(|c| c.len())
+            .sum::<usize>();
+        let obs_start = std::time::Instant::now();
+        for _ in 0..iters {
+            env.write_v3_observation(player_id as i32, &mut obs, &caches);
+        }
+        let obs_ns = obs_start.elapsed().as_nanos() as u64;
+
+        let legacy_obs_start = std::time::Instant::now();
+        for _ in 0..iters {
+            env.write_v3_observation_v2_backed(player_id as i32, &mut obs, &caches);
+        }
+        let legacy_obs_ns = legacy_obs_start.elapsed().as_nanos() as u64;
+
+        let compile_start = std::time::Instant::now();
+        for _ in 0..iters {
+            env.compile_v3_action_row_with_caches(player_id as i32, &nn, &mut action_buf, &caches);
+        }
+        let compile_ns = compile_start.elapsed().as_nanos() as u64;
+
+        let random_start = std::time::Instant::now();
+        for _ in 0..iters {
+            env.fill_random_v3_opp_actions_with_caches(player_id as i32, &mut random_buf, &caches);
+        }
+        let random_ns = random_start.elapsed().as_nanos() as u64;
+
+        let noop_actions = [[0.0_f64; ACTION_DIM]; 4];
+        let mut action_refs: [&[f64]; 4] = [&[]; 4];
+        for p in 0..env.num_agents.min(4) {
+            action_refs[p] = &noop_actions[p][..];
+        }
+        let step_start = std::time::Instant::now();
+        for _ in 0..iters {
+            if env.done {
+                env.reset();
+            }
+            env.step(&action_refs[..env.num_agents.min(4)]);
+        }
+        let step_ns = step_start.elapsed().as_nanos() as u64;
+
+        if let Some(spec) = self.board_specs.get_mut(env_idx) {
+            *spec = env.compute_board_spec_v3();
+        }
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item("iters", iters)?;
+        dict.set_item("compute_v3_step_caches_ns", cache_ns)?;
+        dict.set_item("cache_base_ns", profile_totals.base_ns)?;
+        dict.set_item("cache_partition_ns", profile_totals.partition_ns)?;
+        dict.set_item("cache_aggregate_ns", profile_totals.aggregate_ns)?;
+        dict.set_item("cache_centroid_ns", profile_totals.centroid_ns)?;
+        dict.set_item("cache_feature_matrix_ns", profile_totals.feature_matrix_ns)?;
+        dict.set_item("cache_threat_cache_ns", profile_totals.threat_cache_ns)?;
+        dict.set_item("cache_global_threat_ns", profile_totals.global_threat_ns)?;
+        dict.set_item("cache_pair_pressure_ns", profile_totals.pair_pressure_ns)?;
+        dict.set_item(
+            "cache_quadrant_summary_ns",
+            profile_totals.quadrant_summary_ns,
+        )?;
+        dict.set_item("cache_expansion_ns", profile_totals.expansion_ns)?;
+        dict.set_item("math_sqrt_calls_est", profile_totals.sqrt_calls_est)?;
+        dict.set_item("math_ln_calls_est", profile_totals.ln_calls_est)?;
+        dict.set_item("math_powf_calls_est", profile_totals.powf_calls_est)?;
+        dict.set_item("math_atan2_calls_est", profile_totals.atan2_calls_est)?;
+        dict.set_item("math_sincos_calls_est", profile_totals.sincos_calls_est)?;
+        dict.set_item(
+            "planet_pair_scans_est",
+            profile_totals.planet_pair_scans_est,
+        )?;
+        dict.set_item("fleet_scans_est", profile_totals.fleet_scans_est)?;
+        dict.set_item(
+            "expansion_route_solves",
+            profile_totals.expansion_route_solves,
+        )?;
+        dict.set_item(
+            "expansion_sort_comparisons",
+            profile_totals.expansion_sort_comparisons,
+        )?;
+        dict.set_item("compute_v3_step_caches_no_expansions_ns", cache_no_exp_ns)?;
+        dict.set_item("compute_v3_step_caches_for_player_ns", cache_for_player_ns)?;
+        dict.set_item(
+            "compute_v3_expansions_all_est_ns",
+            cache_ns.saturating_sub(cache_no_exp_ns),
+        )?;
+        dict.set_item(
+            "compute_v3_expansions_one_est_ns",
+            cache_for_player_ns.saturating_sub(cache_no_exp_ns),
+        )?;
+        dict.set_item("write_v3_observation_ns", obs_ns)?;
+        dict.set_item("write_v3_observation_v2_backed_ns", legacy_obs_ns)?;
+        dict.set_item("write_v3_observation_total_ns", obs_ns)?;
+        dict.set_item("compile_v3_action_row_ns", compile_ns)?;
+        dict.set_item("fill_random_v3_opp_actions_ns", random_ns)?;
+        dict.set_item("env_step_noop_ns", step_ns)?;
+        dict.set_item("fleet_count", snapshot_fleet_count)?;
+        dict.set_item("planet_count", snapshot_planet_count)?;
+        dict.set_item("comet_count", snapshot_comet_count)?;
+        dict.set_item("active_player_count", snapshot_active_player_count)?;
+        dict.set_item("avg_owned_planets", snapshot_avg_owned_planets)?;
+        dict.set_item("step_count", snapshot_step_count)?;
+        dict.set_item(
+            "expansion_candidate_count",
+            snapshot_expansion_candidate_count,
+        )?;
+        Ok(dict.into())
+    }
+
+    pub fn debug_v3_threat_cache_parity(
+        &self,
+        py: Python<'_>,
+        env_idx: usize,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let board_spec = self
+            .board_specs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let (max_abs, checked) = env.debug_v3_threat_cache_parity(board_spec);
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item("max_abs", max_abs)?;
+        dict.set_item("checked", checked)?;
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (agent_name, iters=1000, env_idx=0, player_id=0))]
+    pub fn debug_bench_v3_rule_agent(
+        &mut self,
+        py: Python<'_>,
+        agent_name: &str,
+        iters: usize,
+        env_idx: usize,
+        player_id: usize,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
+        let caches = env.compute_step_caches();
+        let start = std::time::Instant::now();
+        let mut total_actions = 0usize;
+        let mut actions = Vec::with_capacity(MAX_ACTIONS);
+        for _ in 0..iters {
+            rule_agent.act_into(env, player_id as i32, &caches, &mut actions);
+            total_actions += actions.len();
+        }
+        let ns = start.elapsed().as_nanos() as u64;
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item("agent", agent_name)?;
+        dict.set_item("iters", iters)?;
+        dict.set_item("rule_agent_act_ns", ns)?;
+        dict.set_item("total_actions", total_actions)?;
+        dict.set_item("fleet_count", env.fleets.len())?;
+        dict.set_item("planet_count", env.planets.len())?;
+        dict.set_item(
+            "comet_count",
+            env.planets.iter().filter(|p| p.is_comet).count(),
+        )?;
+        dict.set_item("step_count", env.step_count)?;
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, learner_indices, reset_learner_indices=None, return_opp_obs=true))]
+    pub fn step_compile_train_seated_with_noop_opponents<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let nn_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        let shape = learner_actions.shape();
+        if shape != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs, V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let opp_chunk_len = if return_opp_obs {
+            num_opps * V3_OBS_DIM
+        } else {
+            1
+        };
+
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * opp_chunk_len];
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(nn_slice.par_chunks(V3_ACTION_DIM))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(opp_chunk_len))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            ((((env_i, learner_nn), obs_slot), opp_slot), rew_slot),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    env.append_v3_comet_evacuations(learner_idx, &mut action_bufs[learner_idx]);
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = if return_opp_obs {
+                        env.compute_v3_step_caches(board_spec)
+                    } else {
+                        env.compute_v3_step_caches_for_player(board_spec, learner_idx)
+                    };
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = if return_opp_obs {
+                            env.compute_v3_step_caches(board_spec)
+                        } else {
+                            env.compute_v3_step_caches_for_player(board_spec, reset_learner_idx)
+                        };
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == reset_learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &post_caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    }
+                });
+        });
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if return_opp_obs {
+            dict.set_item(
+                "opp_obs",
+                opp_obs_out
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, V3_OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        set_v3_batch_stats(&dict, &self.envs, &done_out, 0)?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, learner_indices, reset_learner_indices=None, return_opp_obs=true))]
+    pub fn step_compile_train_seated_with_random_opponents<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let nn_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        let shape = learner_actions.shape();
+        if shape != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs, V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let opp_chunk_len = if return_opp_obs {
+            num_opps * V3_OBS_DIM
+        } else {
+            1
+        };
+
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * opp_chunk_len];
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+        let generated_actions = AtomicU64::new(0);
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(nn_slice.par_chunks(V3_ACTION_DIM))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(opp_chunk_len))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            ((((env_i, learner_nn), obs_slot), opp_slot), rew_slot),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    let mut random_nn = [0.0f32; V3_ACTION_DIM];
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        env.fill_random_v3_opp_actions_with_caches(
+                            p as i32,
+                            &mut random_nn,
+                            &pre_caches,
+                        );
+                        generated_actions.fetch_add(
+                            (0..V3_MAX_NORMAL_PLANETS)
+                                .filter(|src_slot| random_nn[src_slot * 3] > 0.5)
+                                .count() as u64,
+                            Ordering::Relaxed,
+                        );
+                        env.compile_v3_action_row_with_caches(
+                            p as i32,
+                            &random_nn,
+                            &mut action_bufs[p],
+                            &pre_caches,
+                        );
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = if return_opp_obs {
+                        env.compute_v3_step_caches(board_spec)
+                    } else {
+                        env.compute_v3_step_caches_for_player(board_spec, learner_idx)
+                    };
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = if return_opp_obs {
+                            env.compute_v3_step_caches(board_spec)
+                        } else {
+                            env.compute_v3_step_caches_for_player(board_spec, reset_learner_idx)
+                        };
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == reset_learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &post_caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    }
+                });
+        });
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if return_opp_obs {
+            dict.set_item(
+                "opp_obs",
+                opp_obs_out
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, V3_OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        set_v3_batch_stats(
+            &dict,
+            &self.envs,
+            &done_out,
+            generated_actions.load(Ordering::Relaxed),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    #[pyo3(signature = (learner_actions, learner_indices, agent_name, reset_learner_indices=None, return_opp_obs=true))]
+    pub fn step_compile_train_seated_with_rule_opponents<'py>(
+        &mut self,
+        py: Python<'py>,
+        learner_actions: PyReadonlyArray3<f32>,
+        learner_indices: PyReadonlyArray1<i64>,
+        agent_name: &str,
+        reset_learner_indices: Option<PyReadonlyArray1<i64>>,
+        return_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        self.clear_initial_episode_pending();
+        let nn_slice = learner_actions
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("learner_actions must be C-contiguous float32"))?;
+        let shape = learner_actions.shape();
+        if shape != [self.num_envs, V3_MAX_NORMAL_PLANETS, 3] {
+            return Err(PyValueError::new_err(format!(
+                "expected learner_actions shape ({}, {}, 3), got {:?}",
+                self.num_envs, V3_MAX_NORMAL_PLANETS, shape
+            )));
+        }
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        let reset_vec: Vec<i64> = if let Some(arr) = reset_learner_indices {
+            arr.as_slice()
+                .map_err(|_| {
+                    PyValueError::new_err(
+                        "reset_learner_indices must be a C-contiguous int64 array",
+                    )
+                })?
+                .to_vec()
+        } else {
+            learner_slice.to_vec()
+        };
+        let reset_slice = reset_vec.as_slice();
+
+        let num_envs = self.num_envs;
+        let num_agents = self.num_agents;
+        let num_opps = num_agents - 1;
+        let auto_reset = self.auto_reset;
+        let shaping_scale = self.shaping_scale;
+        let agent_name_owned = agent_name.to_string();
+        let rule_agent = crate::rule_agents::get_rule_agent(&agent_name_owned);
+        let opp_chunk_len = if return_opp_obs {
+            num_opps * V3_OBS_DIM
+        } else {
+            1
+        };
+
+        let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut opp_obs_out = vec![0.0f32; num_envs * opp_chunk_len];
+        let mut reward_out = vec![0.0f32; num_envs];
+        let mut done_out = vec![false; num_envs];
+        let mut terminated_out = vec![false; num_envs];
+        let mut truncated_out = vec![false; num_envs];
+        let mut is_success_out = vec![false; num_envs];
+        let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
+        let mut metrics_out = vec![0u32; num_envs * 5];
+        let generated_actions = AtomicU64::new(0);
+
+        py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .zip(self.board_specs.par_iter_mut())
+                .enumerate()
+                .zip(nn_slice.par_chunks(V3_ACTION_DIM))
+                .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(opp_obs_out.par_chunks_mut(opp_chunk_len))
+                .zip(reward_out.par_iter_mut())
+                .zip(done_out.par_iter_mut())
+                .zip(terminated_out.par_iter_mut())
+                .zip(truncated_out.par_iter_mut())
+                .zip(is_success_out.par_iter_mut())
+                .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
+                .zip(metrics_out.par_chunks_mut(5))
+                .for_each(|item| {
+                    let (
+                        (
+                            (
+                                (
+                                    (
+                                        (
+                                            ((((env_i, learner_nn), obs_slot), opp_slot), rew_slot),
+                                            done_slot,
+                                        ),
+                                        term_slot,
+                                    ),
+                                    trunc_slot,
+                                ),
+                                succ_slot,
+                            ),
+                            terminal_slot,
+                        ),
+                        metrics_slot,
+                    ) = item;
+                    let (env_idx, (env, board_spec)) = env_i;
+                    let learner_idx = learner_slice[env_idx] as usize;
+                    let reset_learner_idx = reset_slice[env_idx] as usize;
+                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+                    for p in 0..num_agents {
+                        for a in 0..MAX_ACTIONS {
+                            action_bufs[p][a * 3] = -1.0;
+                        }
+                    }
+                    let learner_invalid = env.compile_v3_action_row_with_caches(
+                        learner_idx as i32,
+                        learner_nn,
+                        &mut action_bufs[learner_idx],
+                        &pre_caches,
+                    );
+                    let mut moves = Vec::with_capacity(MAX_ACTIONS);
+                    for p in 0..num_agents {
+                        if p == learner_idx {
+                            continue;
+                        }
+                        rule_agent.act_into(env, p as i32, &pre_caches.base, &mut moves);
+                        generated_actions.fetch_add(moves.len() as u64, Ordering::Relaxed);
+                        for (slot, (src_id, angle, ships)) in
+                            moves.iter().copied().take(MAX_ACTIONS).enumerate()
+                        {
+                            action_bufs[p][slot * 3] = src_id as f64;
+                            action_bufs[p][slot * 3 + 1] = angle;
+                            action_bufs[p][slot * 3 + 2] = ships;
+                        }
+                    }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
+                    let mut action_refs: [&[f64]; 4] = [&[]; 4];
+                    for p in 0..num_agents {
+                        action_refs[p] = &action_bufs[p][..];
+                    }
+                    let learner_launches = (0..V3_MAX_NORMAL_PLANETS)
+                        .filter(|src_slot| learner_nn[src_slot * 3] > 0.5)
+                        .count() as u32;
+                    let learner_no_op = if learner_launches == 0 { 1 } else { 0 };
+                    let pre_owners = snapshot_planet_owners(env);
+                    let phi_prev = env.phi_prev[learner_idx];
+                    env.step(&action_refs[..num_agents]);
+                    let post_caches = if return_opp_obs {
+                        env.compute_v3_step_caches(board_spec)
+                    } else {
+                        env.compute_v3_step_caches_for_player(board_spec, learner_idx)
+                    };
+                    if env.done {
+                        env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
+                    }
+                    let (captures, losses) =
+                        count_owner_changes(&pre_owners, env, learner_idx as i32);
+                    metrics_slot[0] = learner_invalid;
+                    metrics_slot[1] = learner_no_op;
+                    metrics_slot[2] = learner_launches;
+                    metrics_slot[3] = captures;
+                    metrics_slot[4] = losses;
+                    let mut phi_next_arr = [0.0_f64; 4];
+                    for p in 0..num_agents {
+                        phi_next_arr[p] = env.potential_with_caches(p as i32, &post_caches.base);
+                    }
+                    let phi_next = phi_next_arr[learner_idx];
+                    let terminal = if env.done {
+                        env.rewards[learner_idx]
+                    } else {
+                        0.0
+                    };
+                    let dense = shaping_scale
+                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
+                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *done_slot = env.done;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
+                    *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
+                    if auto_reset && env.done {
+                        env.reset();
+                        *board_spec = env.compute_board_spec_v3();
+                        let caches = if return_opp_obs {
+                            env.compute_v3_step_caches(board_spec)
+                        } else {
+                            env.compute_v3_step_caches_for_player(board_spec, reset_learner_idx)
+                        };
+                        env.write_v3_observation(reset_learner_idx as i32, obs_slot, &caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == reset_learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    } else {
+                        for p in 0..num_agents {
+                            env.phi_prev[p] = phi_next_arr[p];
+                        }
+                        env.write_v3_observation(learner_idx as i32, obs_slot, &post_caches);
+                        if return_opp_obs {
+                            let mut opi = 0usize;
+                            for p in 0..num_agents {
+                                if p == learner_idx {
+                                    continue;
+                                }
+                                let base = opi * V3_OBS_DIM;
+                                env.write_v3_observation(
+                                    p as i32,
+                                    &mut opp_slot[base..base + V3_OBS_DIM],
+                                    &post_caches,
+                                );
+                                opi += 1;
+                            }
+                        }
+                    }
+                });
+        });
+
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if return_opp_obs {
+            dict.set_item(
+                "opp_obs",
+                opp_obs_out
+                    .into_pyarray(py)
+                    .reshape([num_envs, num_opps, V3_OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("reward", reward_out.into_pyarray(py))?;
+        dict.set_item("done", done_out.clone().into_pyarray(py))?;
+        dict.set_item("terminated", terminated_out.into_pyarray(py))?;
+        dict.set_item("truncated", truncated_out.into_pyarray(py))?;
+        dict.set_item("is_success", is_success_out.into_pyarray(py))?;
+        dict.set_item(
+            "terminal_obs",
+            terminal_obs_out
+                .into_pyarray(py)
+                .reshape([num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        self.finalize_step_dict(py, &dict, &metrics_out, &done_out)?;
+        dict.set_item(
+            "learner_metrics",
+            metrics_out.into_pyarray(py).reshape([num_envs, 5]).unwrap(),
+        )?;
+        set_v3_batch_stats(
+            &dict,
+            &self.envs,
+            &done_out,
+            generated_actions.load(Ordering::Relaxed),
+        )?;
+        self.next_seed = self.next_seed.wrapping_add(num_envs as u64);
+        Ok(dict.into())
+    }
+
+    /// Run MCTS-style single-depth lookahead for one environment.
+    ///
+    /// Returns a dict with:
+    ///   "best_action": (44, 3) float32 array (V3 NN action format)
+    ///   "best_value": float32
+    ///   "best_candidate_idx": int
+    ///   "candidate_values": list of float32
+    #[pyo3(signature = (env_idx, player_id, logits, target_mask,
+                        num_candidates=5, num_rollouts=100, rollout_horizon=0,
+                        rollout_type=0, opponent_agent="bleed_advanced", seed=42))]
+    pub fn mcts_step<'py>(
+        &self,
+        py: Python<'py>,
+        env_idx: usize,
+        player_id: usize,
+        logits: PyReadonlyArray2<f32>,
+        target_mask: PyReadonlyArray2<f32>,
+        num_candidates: usize,
+        num_rollouts: usize,
+        rollout_horizon: usize,
+        rollout_type: u8,
+        opponent_agent: &str,
+        seed: u64,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let logits_shape = logits.shape();
+        if logits_shape != [V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET] {
+            return Err(PyValueError::new_err(format!(
+                "logits must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET, logits_shape
+            )));
+        }
+        let mask_shape = target_mask.shape();
+        if mask_shape != [V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM] {
+            return Err(PyValueError::new_err(format!(
+                "target_mask must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM, mask_shape
+            )));
+        }
+        let logits_slice = logits
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("logits must be C-contiguous float32"))?;
+        let mask_slice = target_mask
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("target_mask must be C-contiguous float32"))?;
+        let board_spec = &self.board_specs[env_idx];
+        let opponent_agent_owned = opponent_agent.to_string();
+
+        let config = mcts::MctsConfig {
+            num_candidates,
+            num_rollouts,
+            rollout_horizon,
+            rollout_type,
+            seed,
+            opponent_agent: opponent_agent_owned,
+        };
+
+        let result = py.allow_threads(|| {
+            mcts::mcts_lookahead(
+                env,
+                board_spec,
+                player_id as i32,
+                logits_slice,
+                mask_slice,
+                &config,
+            )
+        });
+
+        let dict = pyo3::types::PyDict::new(py);
+        let best_action_arr: Vec<f32> = result.best_action;
+        dict.set_item(
+            "best_action",
+            numpy::PyArray1::from_vec(py, best_action_arr)
+                .reshape([V3_MAX_NORMAL_PLANETS, 3])
+                .unwrap(),
+        )?;
+        dict.set_item("best_value", result.best_value)?;
+        dict.set_item("best_candidate_idx", result.best_candidate_idx)?;
+        dict.set_item(
+            "candidate_values",
+            numpy::PyArray1::from_vec(py, result.candidate_values),
+        )?;
+        Ok(dict.into())
+    }
+}
+
+#[pyfunction]
+fn convert_v2_action_to_v3(launch: f32, target: f32, bucket: f32) -> [f32; 3] {
+    env_v3::convert_v2_triplet_to_v3(launch, target, bucket)
+}
+
+#[pyfunction]
+fn convert_v3_action_to_v2(launch_mode: f32, target: f32, bucket: f32) -> [f32; 3] {
+    env_v3::convert_v3_triplet_to_v2(launch_mode, target, bucket)
+}
+
 #[pymodule]
-fn orbit_wars_rs(_py: Python, m: &PyModule) -> PyResult<()> {
+fn orbit_wars_rs(_py: Python, m: &pyo3::Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VectorizedOrbitWars>()?;
+    m.add_class::<VectorizedOrbitWarsV3>()?;
     m.add_function(wrap_pyfunction!(point_to_segment_distance, m)?)?;
+    m.add_function(wrap_pyfunction!(convert_v2_action_to_v3, m)?)?;
+    m.add_function(wrap_pyfunction!(convert_v3_action_to_v2, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("ACTION_DIM", ACTION_DIM)?;
     m.add("MAX_PLANETS", MAX_PLANETS)?;
@@ -1987,6 +5856,10 @@ fn orbit_wars_rs(_py: Python, m: &PyModule) -> PyResult<()> {
     m.add("SHAPING_GAMMA", SHAPING_GAMMA)?;
     m.add("INVALID_PENALTY", INVALID_PENALTY)?;
     m.add("REWARD_CLIP", REWARD_CLIP)?;
+    m.add("V3_SHAPING_SCALE", V3_SHAPING_SCALE)?;
+    m.add("V3_SHAPING_GAMMA", V3_SHAPING_GAMMA)?;
+    m.add("V3_INVALID_PENALTY", V3_INVALID_PENALTY)?;
+    m.add("V3_REWARD_CLIP", V3_REWARD_CLIP)?;
     m.add("BOARD_SIZE", env::BOARD_SIZE)?;
     m.add("CENTER", env::CENTER)?;
     m.add("SUN_RADIUS", env::SUN_RADIUS)?;
@@ -1998,5 +5871,22 @@ fn orbit_wars_rs(_py: Python, m: &PyModule) -> PyResult<()> {
     m.add("SHIP_SPEED", env::SHIP_SPEED)?;
     m.add("COMET_SPEED", env::COMET_SPEED)?;
     m.add("COMET_SPAWN_STEPS", env::COMET_SPAWN_STEPS.to_vec())?;
+    m.add("V3_OBS_DIM", V3_OBS_DIM)?;
+    m.add("V3_MAX_NORMAL_PLANETS", V3_MAX_NORMAL_PLANETS)?;
+    m.add("V3_PLANET_FEATS", V3_PLANET_FEATS)?;
+    m.add("V3_GLOBAL_FEATS", V3_GLOBAL_FEATS)?;
+    m.add("V3_LAUNCH_CHOICES", V3_LAUNCH_CHOICES)?;
+    m.add("V3_SHIP_BUCKETS", V3_SHIP_BUCKETS)?;
+    m.add("V3_TARGET_INDEX_DIM", V3_TARGET_INDEX_DIM)?;
+    m.add("V3_TARGET_MASK_BLOCK", V3_TARGET_MASK_BLOCK)?;
+    m.add("V3_ACTION_DIM", V3_ACTION_DIM)?;
+    m.add("V3_ACTION_LOGITS_PER_PLANET", V3_ACTION_LOGITS_PER_PLANET)?;
+    m.add("V3_PLAYER_FEATS", V3_PLAYER_FEATS)?;
+    m.add("V3_QUADRANT_FEATS", V3_QUADRANT_FEATS)?;
+    m.add("V3_BOARDSPEC_FEATS", V3_BOARDSPEC_FEATS)?;
+    m.add("V3_EXPANSION_FEATS", V3_EXPANSION_FEATS)?;
+    m.add("V3_MAX_EXPANSION_CANDIDATES", V3_MAX_EXPANSION_CANDIDATES)?;
+    m.add("V3_MY_PLANET_BLOCK", V3_MY_PLANET_BLOCK)?;
+    m.add("V3_ENEMY_PLANET_BLOCK", V3_ENEMY_PLANET_BLOCK)?;
     Ok(())
 }

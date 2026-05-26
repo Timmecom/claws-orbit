@@ -363,7 +363,7 @@ def _planet_velocity_fields(
         if init_r + float(p_radius[i]) >= ROTATION_RADIUS_LIMIT:
             continue
         init_angle = math.atan2(init_dy, init_dx)
-        prev_angle = init_angle + angular_velocity * float(step_count - 1)
+        prev_angle = init_angle + angular_velocity * float(max(step_count - 2, 0))
         prev_x = CENTER + init_r * math.cos(prev_angle)
         prev_y = CENTER + init_r * math.sin(prev_angle)
         p_vx[i] = float(p_x[i]) - prev_x

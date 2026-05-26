@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+from gymnasium import spaces
+
+THIS_DIR = Path(__file__).resolve().parent
+PYTHON_DIR = THIS_DIR.parent / "python_version"
+if str(PYTHON_DIR) not in sys.path:
+    sys.path.insert(0, str(PYTHON_DIR))
+
+from orbit_env_v3 import (  # noqa: E402
+    EntityTransformerExtractorV3,
+    OrbitWarsTransformerPolicyV3,
+    OrbitWarsTransformerPolicyV3_1,
+    V3_ACTION_DIM,
+    V3_MAX_NORMAL_PLANETS,
+    V3_OBS_DIM,
+    V3_PLANET_FEATS,
+    V3_TARGET_INDEX_DIM,
+    _PerPlanetActionNetV3_1,
+    _TARGET_MASK_OFFSET,
+    V3_1_ACTION_DIM,
+    V3_1_ACTION_LOGITS_PER_PLANET,
+)
+
+
+def _obs_space() -> spaces.Box:
+    return spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
+
+
+def test_v3_extractor_keeps_actor_width_and_adds_pooled_critic_width() -> None:
+    d_model = 16
+    extractor = EntityTransformerExtractorV3(_obs_space(), d_model=d_model, nhead=4, num_layers=1)
+
+    features = extractor(torch.zeros(3, V3_OBS_DIM))
+    actor_dim = 2 * V3_MAX_NORMAL_PLANETS * d_model
+    critic_dim = 5 * d_model
+
+    assert extractor.features_dim == actor_dim + critic_dim
+    assert tuple(features.shape) == (3, actor_dim + critic_dim)
+
+
+def test_reachability_summary_is_opt_in_and_keeps_feature_width() -> None:
+    d_model = 16
+    plain = EntityTransformerExtractorV3(_obs_space(), d_model=d_model, nhead=4, num_layers=1)
+    with_summary = EntityTransformerExtractorV3(
+        _obs_space(),
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+        use_reachability_summary=True,
+    )
+
+    obs = torch.zeros(2, V3_OBS_DIM)
+    obs[:, 0] = 1.0
+    obs[:, V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS] = 1.0
+    obs[:, _TARGET_MASK_OFFSET + V3_TARGET_INDEX_DIM] = 1.0
+
+    assert not hasattr(plain, "reachability_proj")
+    assert hasattr(with_summary, "reachability_proj")
+    assert plain(obs).shape == with_summary(obs).shape
+
+
+def test_relation_target_keys_are_opt_in_and_keep_v31_action_width() -> None:
+    d_model = 16
+    plain = _PerPlanetActionNetV3_1(d_model)
+    relation = _PerPlanetActionNetV3_1(d_model, use_relation_target_keys=True)
+    latent = torch.zeros(3, 2 * V3_MAX_NORMAL_PLANETS * d_model)
+
+    assert hasattr(plain, "k_proj")
+    assert not hasattr(plain, "own_k_proj")
+    assert hasattr(relation, "own_k_proj")
+    assert hasattr(relation, "enemy_k_proj")
+    assert relation(latent).shape == (
+        3,
+        V3_MAX_NORMAL_PLANETS * V3_1_ACTION_LOGITS_PER_PLANET,
+    )
+
+
+def test_v3_policy_critic_width_expands_without_changing_actor_width() -> None:
+    d_model = 16
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_ACTION_DIM,), dtype=np.float32)
+    policy = OrbitWarsTransformerPolicyV3(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+
+    assert policy.mlp_extractor.latent_dim_pi == 2 * V3_MAX_NORMAL_PLANETS * d_model
+    assert policy.mlp_extractor.latent_dim_vf == 5 * d_model
+    assert policy.value_net[0].in_features == 5 * d_model
+
+
+def test_v31_policy_critic_width_expands_without_changing_actor_width() -> None:
+    d_model = 16
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_1_ACTION_DIM,), dtype=np.float32)
+    policy = OrbitWarsTransformerPolicyV3_1(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+
+    assert policy.mlp_extractor.latent_dim_pi == 2 * V3_MAX_NORMAL_PLANETS * d_model
+    assert policy.mlp_extractor.latent_dim_vf == 5 * d_model
+    assert policy.value_net[0].in_features == 5 * d_model
+
+
+def test_pooled_critic_ignores_inactive_planet_feature_changes() -> None:
+    d_model = 16
+    extractor = EntityTransformerExtractorV3(_obs_space(), d_model=d_model, nhead=4, num_layers=1)
+    extractor.eval()
+    mlp = type("_MlpShim", (), {})()
+    mlp.latent_dim_pi = 2 * V3_MAX_NORMAL_PLANETS * d_model
+
+    obs = torch.zeros(1, V3_OBS_DIM)
+    changed = obs.clone()
+    changed[:, 10:40] = 1.0
+
+    with torch.no_grad():
+        base_features = extractor(obs)
+        changed_features = extractor(changed)
+
+    base_critic = base_features[:, mlp.latent_dim_pi:]
+    changed_critic = changed_features[:, mlp.latent_dim_pi:]
+    assert torch.allclose(base_critic, changed_critic, atol=1e-5)

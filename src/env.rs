@@ -139,14 +139,14 @@ impl StepCaches {
 }
 
 // Reward-shaping constants (potential-based, Ng et al. 1999).
-pub const SHAPING_SCALE: f32 = 0.002; // Changed from 0.2
+pub const SHAPING_SCALE: f32 = 0.002;
 // Discount factor used by the potential-based shaping term `F = γΦ' − Φ`.
-// MUST equal the PPO discount applied by the Python trainer (currently
-// 0.995 in `train_self_play_aut.py`) so the Ng/Harada/Russell (1999)
+// MUST equal the PPO discount applied by the Python trainers (currently
+// 0.9975) so the Ng/Harada/Russell (1999)
 // policy-invariance guarantee holds exactly. If you change one, change both.
-pub const SHAPING_GAMMA: f32 = 0.995;
-pub const INVALID_PENALTY: f32 = 0.001; // Changed from 0.01
-pub const REWARD_CLIP: f32 = 1.05; // Changed from 1.2
+pub const SHAPING_GAMMA: f32 = 0.9975;
+pub const INVALID_PENALTY: f32 = 0.001;
+pub const REWARD_CLIP: f32 = 1.05; 
 pub const TERMINAL_WIN: f32 = 1.0;
 pub const TERMINAL_LOSS: f32 = -1.0;
 
@@ -184,6 +184,7 @@ pub struct CometGroup {
     pub path_index: i64, // starts at -1
 }
 
+#[derive(Clone)]
 pub struct OrbitEnv {
     pub planets: Vec<Planet>,
     pub initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)>,
@@ -418,7 +419,8 @@ impl PyRandomRng {
             let random_mod = py.import("random")?;
             let rng = random_mod.getattr("Random")?.call1((seed,))?;
             let state = rng.call_method0("getstate")?;
-            let inner = state.get_item(1)?.downcast::<PyTuple>()?;
+            let inner_obj = state.get_item(1)?;
+            let inner = inner_obj.downcast::<PyTuple>()?;
             let mut mt = [0u32; 624];
             for (idx, slot) in mt.iter_mut().enumerate() {
                 *slot = inner.get_item(idx)?.extract::<u32>()?;
@@ -538,6 +540,45 @@ impl OrbitEnv {
         self.reset_internal();
     }
 
+    pub fn player_scores(&self) -> Vec<f64> {
+        let mut scores = vec![0.0f64; self.num_agents];
+        for p in &self.planets {
+            if p.owner >= 0 && (p.owner as usize) < self.num_agents {
+                scores[p.owner as usize] += p.ships;
+            }
+        }
+        for f in &self.fleets {
+            if f.owner >= 0 && (f.owner as usize) < self.num_agents {
+                scores[f.owner as usize] += f.ships;
+            }
+        }
+        scores
+    }
+
+    pub fn unique_score_winner(&self) -> Option<usize> {
+        let scores = self.player_scores();
+        let max_score = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        if !max_score.is_finite() || max_score <= 0.0 {
+            return None;
+        }
+        let winners: Vec<usize> = scores
+            .iter()
+            .enumerate()
+            .filter_map(|(i, score)| {
+                if (*score - max_score).abs() <= f64::EPSILON {
+                    Some(i)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if winners.len() == 1 {
+            Some(winners[0])
+        } else {
+            None
+        }
+    }
+
     fn reset_internal(&mut self) {
         self.planets.clear();
         self.initial_planets.clear();
@@ -653,8 +694,8 @@ impl OrbitEnv {
         self.remove_expired_comets();
 
         // Spawn comets. Python interpreter: if (step + 1) in COMET_SPAWN_STEPS,
-        // where step == self.step_count + 1 at this point in the Rust step.
-        let spawn_step = self.step_count + 2;
+        // where step is the visible pre-step counter.
+        let spawn_step = self.step_count + 1;
         if COMET_SPAWN_STEPS.contains(&spawn_step) {
             self.spawn_comets(spawn_step);
         }
@@ -673,7 +714,7 @@ impl OrbitEnv {
         }
 
         // 2. Pre-compute planet end-of-tick positions
-        let step_num = self.step_count + 1;
+        let step_num = self.step_count;
         let angular_velocity = self.angular_velocity;
 
         let mut planet_paths: Vec<(f64, f64, f64, f64, bool)> =
@@ -724,11 +765,10 @@ impl OrbitEnv {
         // 2. Fleet Movement + collision
         let max_speed = SHIP_SPEED;
         let log_1000 = 1000f64.ln();
-        // combat_lists: map planet_id -> Vec<Fleet>
-        let mut combat_lists: HashMap<usize, Vec<Fleet>> = HashMap::new();
-        for p in &self.planets {
-            combat_lists.insert(p.id, Vec::new());
-        }
+        // combat_lists: planet-indexed buckets. This avoids rebuilding a
+        // planet-id HashMap on every physics step while preserving the same
+        // collision and combat semantics.
+        let mut combat_lists: Vec<Vec<Fleet>> = vec![Vec::new(); self.planets.len()];
 
         // First pass: compute new positions + handle planet/bounds/sun collisions
         let n_fleets = self.fleets.len();
@@ -759,19 +799,19 @@ impl OrbitEnv {
                 // Check planet collisions first so fast fleets that would
                 // overshoot the board or cross the sun still resolve combat
                 // against any planet they intersect along the way.
-                let mut hit_planet_id: Option<usize> = None;
+                let mut hit_planet_idx: Option<usize> = None;
                 for (pi, p) in self.planets.iter().enumerate() {
                     let (p0x, p0y, p1x, p1y, check) = planet_paths[pi];
                     if !check {
                         continue;
                     }
                     if swept_pair_hit(old_x, old_y, nx, ny, p0x, p0y, p1x, p1y, p.radius) {
-                        hit_planet_id = Some(p.id);
+                        hit_planet_idx = Some(pi);
                         break;
                     }
                 }
-                if let Some(pid) = hit_planet_id {
-                    if let Some(list) = combat_lists.get_mut(&pid) {
+                if let Some(pi) = hit_planet_idx {
+                    if let Some(list) = combat_lists.get_mut(pi) {
                         list.push(fleet_clone);
                     }
                     removed[i] = true;
@@ -826,22 +866,28 @@ impl OrbitEnv {
         });
 
         // 4. Combat resolution
-        for (pid, planet_fleets) in combat_lists.iter() {
+        for (planet_idx, planet_fleets) in combat_lists.iter().enumerate() {
             if planet_fleets.is_empty() {
                 continue;
             }
-            let planet_idx = match self.planets.iter().position(|p| p.id == *pid) {
-                Some(i) => i,
-                None => continue,
-            };
-            let mut player_ships: HashMap<i32, f64> = HashMap::new();
-            for f in planet_fleets {
-                *player_ships.entry(f.owner).or_insert(0.0) += f.ships;
-            }
-            if player_ships.is_empty() {
+            if planet_idx >= self.planets.len() {
                 continue;
             }
-            let mut sorted: Vec<(i32, f64)> = player_ships.into_iter().collect();
+            let mut player_ships = [0.0_f64; 4];
+            for f in planet_fleets {
+                if f.owner >= 0 && (f.owner as usize) < self.num_agents.min(4) {
+                    player_ships[f.owner as usize] += f.ships;
+                }
+            }
+            let mut sorted: Vec<(i32, f64)> = player_ships
+                .iter()
+                .enumerate()
+                .filter(|(_, ships)| **ships > 0.0)
+                .map(|(owner, ships)| (owner as i32, *ships))
+                .collect();
+            if sorted.is_empty() {
+                continue;
+            }
             sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             let (top_player, top_ships) = sorted[0];
             let (survivor_owner, survivor_ships) = if sorted.len() > 1 {
@@ -892,22 +938,11 @@ impl OrbitEnv {
 
         if terminated {
             self.done = true;
-            let mut scores = vec![0.0f64; self.num_agents];
-            for p in &self.planets {
-                if p.owner >= 0 && (p.owner as usize) < self.num_agents {
-                    scores[p.owner as usize] += p.ships;
-                }
-            }
-            for f in &self.fleets {
-                if f.owner >= 0 && (f.owner as usize) < self.num_agents {
-                    scores[f.owner as usize] += f.ships;
-                }
-            }
-            let max_score = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let winner = self.unique_score_winner();
             // ±1.0 terminal reward — magnitude matches the post-clip range
             // [-1.2, +1.2] used by the shaping pipeline.
             for i in 0..self.num_agents {
-                self.rewards[i] = if scores[i] == max_score && max_score > 0.0 {
+                self.rewards[i] = if winner == Some(i) {
                     TERMINAL_WIN
                 } else {
                     TERMINAL_LOSS
@@ -984,14 +1019,22 @@ impl OrbitEnv {
             paths: paths.clone(),
             path_index: -1,
         };
+        let next_id = self.planets.iter().map(|p| p.id).max().unwrap_or(0) + 1;
 
         for i in 0..paths.len() {
             if self.planets.len() >= MAX_PLANETS {
                 break;
             }
-            let pid = self.next_planet_id;
-            self.next_planet_id += 1;
+            let pid = next_id + i;
+            self.next_planet_id = self.next_planet_id.max(pid + 1);
             group.planet_ids.push(pid);
+
+            let (anchor_x, anchor_y) = paths // NEW
+                .get(i)
+                .and_then(|path| path.first())
+                .copied()
+                .unwrap_or((-99.0, -99.0));
+
             self.planets.push(Planet {
                 id: pid,
                 owner: -1,
@@ -1000,8 +1043,8 @@ impl OrbitEnv {
                 radius: COMET_RADIUS,
                 ships: comet_ships as f64,
                 production: COMET_PRODUCTION,
-                init_x: -99.0,
-                init_y: -99.0,
+                init_x: anchor_x,
+                init_y: anchor_y,
                 is_comet: true,
                 vx: 0.0,
                 vy: 0.0,
@@ -1009,8 +1052,8 @@ impl OrbitEnv {
             self.initial_planets.push((
                 pid,
                 -1,
-                -99.0,
-                -99.0,
+                anchor_x,
+                anchor_y,
                 COMET_RADIUS,
                 comet_ships as f64,
                 COMET_PRODUCTION,
@@ -1074,26 +1117,37 @@ impl OrbitEnv {
             nearest_mine: vec![[usize::MAX; 4]; n_planets],
         };
 
-        let mut comet_init_xy: HashMap<usize, (f64, f64)> = HashMap::new();
-        for group in &self.comets {
-            for (local_idx, pid) in group.planet_ids.iter().enumerate() {
-                if let Some(path) = group.paths.get(local_idx) {
-                    if let Some(&(x0, y0)) = path.first() {
-                        comet_init_xy.insert(*pid, (x0, y0));
+        let comet_init_xy = if self.comets.is_empty() {
+            None
+        } else {
+            let mut comet_init_xy: HashMap<usize, (f64, f64)> = HashMap::new();
+            for group in &self.comets {
+                for (local_idx, pid) in group.planet_ids.iter().enumerate() {
+                    if let Some(path) = group.paths.get(local_idx) {
+                        if let Some(&(x0, y0)) = path.first() {
+                            comet_init_xy.insert(*pid, (x0, y0));
+                        }
                     }
                 }
             }
-        }
+            Some(comet_init_xy)
+        };
 
         let n_agents = self.num_agents.min(4);
-        let mut canonical_init_xy: [Vec<(f64, f64)>; 4] =
-            std::array::from_fn(|_| vec![(0.0_f64, 0.0_f64); n_planets]);
+        let mut canonical_init_xy: [Vec<(f64, f64)>; 4] = std::array::from_fn(|player| {
+            if player < n_agents {
+                vec![(0.0_f64, 0.0_f64); n_planets]
+            } else {
+                Vec::new()
+            }
+        });
         for player in 0..n_agents {
             let (xx, xy, yx, yy, ox, oy) = seat_canonical_transform(self.num_agents, player);
             for (i, p) in self.planets.iter().enumerate() {
                 let (init_x, init_y) = if p.is_comet {
                     comet_init_xy
-                        .get(&p.id)
+                        .as_ref()
+                        .and_then(|m| m.get(&p.id))
                         .copied()
                         .unwrap_or((p.init_x, p.init_y))
                 } else {
@@ -2041,9 +2095,16 @@ impl OrbitEnv {
             //
             // If no integer t satisfies the reach (target outruns fleet
             // forever), fall back to the naive direct-aim angle.
+            // At step 0 the engine's rotation formula evaluates to init_angle + ω·0
+            // = init_angle (no movement), so the stored position already equals the
+            // end-of-tick position and we need (t-1) to compensate.  At every later
+            // step the planet genuinely rotates during the launch tick, so the
+            // correct look-ahead is t (the stored pos is 1 angular step behind).
+            let predict_offset: f64 = if self.step_count == 0 { -1.0 } else { 0.0 };
+
             const MAX_INTERCEPT_T: i32 = 250;
             let f_at = |t: f64| -> f64 {
-                let (px, py) = self.predict_target_pos(tgt, t.max(0.0));
+                let (px, py) = self.predict_target_pos(tgt, (t + predict_offset).max(0.0));
                 let ddx = px - src.x;
                 let ddy = py - src.y;
                 (ddx * ddx + ddy * ddy).sqrt() - (r_offset + t * speed)
@@ -2122,7 +2183,7 @@ impl OrbitEnv {
             let (px, py) = if bracket_hi < 0.0 {
                 (tgt.x, tgt.y)
             } else {
-                self.predict_target_pos(tgt, intercept_t.max(0.0))
+                self.predict_target_pos(tgt, (intercept_t + predict_offset).max(0.0))
             };
             let angle = (py - src.y).atan2(px - src.x);
             let dirx = angle.cos();

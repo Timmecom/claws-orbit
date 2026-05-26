@@ -198,6 +198,12 @@ class PPO(OnPolicyAlgorithm):
         entropy_losses = []
         pg_losses, value_losses = [], []
         clip_fractions = []
+        grad_norms = []
+        log_ratio_p01s = []
+        log_ratio_p05s = []
+        log_ratio_p50s = []
+        log_ratio_p95s = []
+        log_ratio_p99s = []
 
         continue_training = True
         # train for n_epochs epochs
@@ -218,8 +224,20 @@ class PPO(OnPolicyAlgorithm):
                 if self.normalize_advantage and len(advantages) > 1:
                     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
-                # ratio between old and new policy, should be one at the first iteration
-                ratio = th.exp(log_prob - rollout_data.old_log_prob)
+                # Ratio between old and new policy, should be one at the first iteration.
+                # Large factorized actions (V3 has 44 per-planet action groups) sum many
+                # log-prob terms, so the joint log-ratio can exceed float32 exp range.
+                log_ratio = log_prob - rollout_data.old_log_prob
+                clipped_log_ratio = th.clamp(log_ratio, -60.0, 60.0)
+                ratio = th.exp(clipped_log_ratio)
+                with th.no_grad():
+                    raw_log_ratio = log_ratio.detach().flatten()
+                    if raw_log_ratio.numel() > 0:
+                        log_ratio_p01s.append(float(th.quantile(raw_log_ratio, 0.01).cpu()))
+                        log_ratio_p05s.append(float(th.quantile(raw_log_ratio, 0.05).cpu()))
+                        log_ratio_p50s.append(float(th.quantile(raw_log_ratio, 0.50).cpu()))
+                        log_ratio_p95s.append(float(th.quantile(raw_log_ratio, 0.95).cpu()))
+                        log_ratio_p99s.append(float(th.quantile(raw_log_ratio, 0.99).cpu()))
 
                 # clipped surrogate loss
                 policy_loss_1 = advantages * ratio
@@ -260,8 +278,7 @@ class PPO(OnPolicyAlgorithm):
                 # and discussion in PR #419: https://github.com/DLR-RM/stable-baselines3/pull/419
                 # and Schulman blog: http://joschu.net/blog/kl-approx.html
                 with th.no_grad():
-                    log_ratio = log_prob - rollout_data.old_log_prob
-                    approx_kl_div = th.mean((th.exp(log_ratio) - 1) - log_ratio).cpu().numpy()
+                    approx_kl_div = th.mean((th.exp(clipped_log_ratio) - 1) - clipped_log_ratio).cpu().numpy()
                     approx_kl_divs.append(approx_kl_div)
 
                 if self.target_kl is not None and approx_kl_div > 1.5 * self.target_kl:
@@ -274,7 +291,8 @@ class PPO(OnPolicyAlgorithm):
                 self.policy.optimizer.zero_grad()
                 loss.backward()
                 # Clip grad norm
-                th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+                grad_norm = th.nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+                grad_norms.append(float(grad_norm))
                 self.policy.optimizer.step()
 
             self._n_updates += 1
@@ -289,6 +307,14 @@ class PPO(OnPolicyAlgorithm):
         self.logger.record("train/value_loss", np.mean(value_losses))
         self.logger.record("train/approx_kl", np.mean(approx_kl_divs))
         self.logger.record("train/clip_fraction", np.mean(clip_fractions))
+        if grad_norms:
+            self.logger.record("train/grad_norm", np.mean(grad_norms))
+        if log_ratio_p50s:
+            self.logger.record("train/raw_log_ratio_p01", np.mean(log_ratio_p01s))
+            self.logger.record("train/raw_log_ratio_p05", np.mean(log_ratio_p05s))
+            self.logger.record("train/raw_log_ratio_p50", np.mean(log_ratio_p50s))
+            self.logger.record("train/raw_log_ratio_p95", np.mean(log_ratio_p95s))
+            self.logger.record("train/raw_log_ratio_p99", np.mean(log_ratio_p99s))
         self.logger.record("train/loss", loss.item())
         self.logger.record("train/explained_variance", explained_var)
         if hasattr(self.policy, "log_std"):

@@ -4,7 +4,12 @@ Quick sanity check that a competitor can play a native Rust match.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR))
 
 from arena_core import (
     POLICY_MODE_CHOICES,
