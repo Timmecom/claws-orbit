@@ -112,6 +112,7 @@ LAUNCH_CHOICES = {{LAUNCH_CHOICES}}
 SHIP_BUCKETS = {{SHIP_BUCKETS}}
 ACTION_CHANNELS = {{ACTION_CHANNELS}}
 _V3_1_MODE = {{V3_1_MODE}}
+_POLICY_KWARGS = {{POLICY_KWARGS}}
 SHIP_BUCKET_FRACS = (0.20, 0.40, 0.60, 0.80, 1.00)
 TARGET_INDEX_DIM = {{TARGET_INDEX_DIM}}
 
@@ -207,7 +208,7 @@ def _load_model():
             return 0.0
 
         policy = OrbitWarsTransformerPolicy(
-            obs_space, act_space, lr_schedule=_lr,
+            obs_space, act_space, lr_schedule=_lr, **_POLICY_KWARGS,
         )
         state_dict = torch.load(
             state_path, map_location='cpu', weights_only=True,

@@ -1,0 +1,25 @@
+{
+  "agents": [
+    "rl/checkpoints/v3/agent1.zip",
+    "rl/checkpoints/v3/agent2.zip",
+    "rl/checkpoints/v3/agent3.zip",
+    "rl/checkpoints/v3/agent4.zip",
+    "rl/checkpoints/v3/agent5.zip",
+    "rl/checkpoints/v3/agent6.zip",
+    "rl/checkpoints/v3/agent7.zip",
+    "rl/checkpoints/v3/agent8.zip"
+  ],
+  "mode": "ranked_rounds",
+  "players": "2",
+  "seed": 0,
+  "env_seed": 5,
+  "device": "cuda",
+  "policy_mode": "stochastic",
+  "stale_time": null,
+  "rounds": 7,
+  "games_per_matchup": 32,
+  "duel_draw_margin": 10,
+  "batch_matchups": 1,
+  "tournament_cache_path": "test_agents_v1/experiment_tournament_cache.json",
+  "results_dir": "test_agents_v1/experiment_tournament_results"
+}

@@ -44,6 +44,7 @@ pub const V3_SHAPING_SCALE: f32 = 0.2;
 pub const V3_SHAPING_GAMMA: f32 = 0.9975;
 pub const V3_INVALID_PENALTY: f32 = 0.0001; // MAX of 0.005*f instead of 0.5*f where f can be greater than 1.
 pub const V3_REWARD_CLIP: f32 = 1.2;
+const V3_COMET_EVAC_THRESHOLD: i64 = 8;
 const V3_CLUSTER_DISTANCE_CLIP: f64 = 25.0;
 const EXACT_COST_D: usize = 140;
 const EXACT_COST_P: usize = 5;
@@ -62,6 +63,20 @@ pub const CLAMP_FACTOR_12000: f64 = 1000.0;
 pub const CLAMP_FACTOR_2500: f64 = 1000.0;
 pub const CLAMP_FACTOR_500: f64 = 1000.0;
 
+pub fn zero_v3_non_core_observation(out: &mut [f32]) {
+    debug_assert_eq!(out.len(), V3_OBS_DIM);
+
+    for block_start in [0, V3_MY_PLANET_BLOCK] {
+        for slot in 0..V3_MAX_NORMAL_PLANETS {
+            let base = block_start + slot * V3_PLANET_FEATS;
+            out[base + 33..base + V3_PLANET_FEATS].fill(0.0);
+        }
+    }
+
+    let non_core_start = V3_MY_PLANET_BLOCK + V3_ENEMY_PLANET_BLOCK;
+    let target_mask_start = V3_OBS_DIM - V3_TARGET_MASK_BLOCK;
+    out[non_core_start..target_mask_start].fill(0.0);
+}
 
 #[inline]
 pub fn convert_v2_triplet_to_v3(launch: f32, target: f32, bucket: f32) -> [f32; 3] {
@@ -1739,7 +1754,11 @@ impl OrbitEnv {
             caches,
         );
         offset += V3_GLOBAL_FEATS;
-        self.write_v3_1_target_mask(p_idx, &mut out[offset..offset + V3_TARGET_MASK_BLOCK], caches);
+        self.write_v3_1_target_mask(
+            p_idx,
+            &mut out[offset..offset + V3_TARGET_MASK_BLOCK],
+            caches,
+        );
     }
 
     pub fn write_v3_observation(&self, player_id: i32, out: &mut [f32], caches: &V3StepCaches) {
@@ -1776,7 +1795,11 @@ impl OrbitEnv {
             caches,
         );
         offset += V3_GLOBAL_FEATS;
-        self.write_v3_1_target_mask(p_idx, &mut out[offset..offset + V3_TARGET_MASK_BLOCK], caches);
+        self.write_v3_1_target_mask(
+            p_idx,
+            &mut out[offset..offset + V3_TARGET_MASK_BLOCK],
+            caches,
+        );
     }
 
     fn write_v3_1_target_mask(&self, player_id: usize, out: &mut [f32], caches: &V3StepCaches) {
@@ -1794,7 +1817,8 @@ impl OrbitEnv {
             let ships = (src.ships * V3_SOURCE_MODE_PCTS[V3_SHIP_BUCKETS - 1])
                 .floor()
                 .clamp(1.0, src.ships);
-            let row = &mut out[src_slot * V3_TARGET_INDEX_DIM..(src_slot + 1) * V3_TARGET_INDEX_DIM];
+            let row =
+                &mut out[src_slot * V3_TARGET_INDEX_DIM..(src_slot + 1) * V3_TARGET_INDEX_DIM];
 
             for target_slot in 0..V3_TARGET_INDEX_DIM {
                 let tgt_idx = if target_slot < V3_MAX_NORMAL_PLANETS {
@@ -1932,27 +1956,35 @@ impl OrbitEnv {
                 out[dst + 10] = (rvy / VEL_SCALE).clamp(-1.0, 1.0);
                 out[dst + 11] = b_norm((p.radius / 5.0).clamp(0.0, 1.0));
                 out[dst + 12] = b_norm((p.production / 5.0).clamp(0.0, 1.0));
-                out[dst + 13] = b_norm((p.ships.min(CLAMP_FACTOR_20000) / CLAMP_FACTOR_20000).clamp(0.0, 1.0));
-                out[dst + 14] = b_norm(((1.0 + p.ships).ln() / CLAMP_FACTOR_20000.ln()).clamp(0.0, 1.0));
+                out[dst + 13] =
+                    b_norm((p.ships.min(CLAMP_FACTOR_20000) / CLAMP_FACTOR_20000).clamp(0.0, 1.0));
+                out[dst + 14] =
+                    b_norm(((1.0 + p.ships).ln() / CLAMP_FACTOR_20000.ln()).clamp(0.0, 1.0));
                 out[dst + 15] = b_norm((p.ships / total_ships).clamp(0.0, 1.0));
                 out[dst + 16] = b_norm((p.production / max_prod).clamp(0.0, 1.0));
                 let cdx = p.x - cx;
                 let cdy = p.y - cy;
                 let rcdx = xx * cdx + xy * cdy;
                 let rcdy = yx * cdx + yy * cdy;
-                out[dst + 17] = (rcdx / (board_half * 2.0)).clamp(-1.0, 1.0) as f32;
-                out[dst + 18] = (rcdy / (board_half * 2.0)).clamp(-1.0, 1.0) as f32;
+                out[dst + 17] = (rcdx / board_half).clamp(-1.0, 1.0) as f32;
+                out[dst + 18] = (rcdy / board_half).clamp(-1.0, 1.0) as f32;
                 let d = (cdx * cdx + cdy * cdy).sqrt();
                 out[dst + 19] = bin_norm(d <= centroid_radius + 1e-9);
-                out[dst + 20] = b_norm((1.0 - (d / r_safe) / 150.0).clamp(0.0, 1.0));
+                out[dst + 20] = b_norm((1.0 - d / r_safe).clamp(0.0, 1.0));
                 out[dst + 21] = bin_norm(
                     point_segment_dist_sq(CENTER, CENTER, p.x, p.y, cx, cy)
                         < crate::env::SUN_RADIUS * crate::env::SUN_RADIUS,
                 );
-                out[dst + 22] =
-                    b_norm((caches.inbound_friendly_ships[planet_idx][p_idx] / CLAMP_FACTOR_5000).min(1.0));
-                out[dst + 23] =
-                    b_norm((caches.inbound_enemy_ships[planet_idx][p_idx] / CLAMP_FACTOR_5000).min(1.0));
+                let counts = base.inbound[planet_idx];
+                let total_in = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
+                let friendly_in = if player_id >= 0 && (player_id as usize) < 4 {
+                    counts[player_id as usize]
+                } else {
+                    0
+                };
+                let enemy_in = total_in - friendly_in;
+                out[dst + 22] = b_norm(((friendly_in as f64) / 10.0).min(1.0));
+                out[dst + 23] = b_norm(((enemy_in as f64) / 10.0).min(1.0));
                 out[dst + 24] = b_norm(((base.n_near[planet_idx] as f64) / 15.0).min(1.0));
                 out[dst + 25] = b_norm(((base.n_mid[planet_idx] as f64) / 50.0).min(1.0));
                 let init_dx = p.init_x - CENTER;
@@ -1961,7 +1993,7 @@ impl OrbitEnv {
                 let rotates = !p.is_comet && (init_r + p.radius < ROTATION_RADIUS_LIMIT);
                 out[dst + 26] = bin_norm(rotates);
                 let r_now = (dx * dx + dy * dy).sqrt();
-                out[dst + 27] = b_norm((r_now / 71.0).clamp(0.0, 1.0));
+                out[dst + 27] = b_norm((r_now / ROTATION_RADIUS_LIMIT).clamp(0.0, 1.0));
                 if r_now > 1e-9 {
                     let cos_t = dx / r_now;
                     let sin_t = dy / r_now;
@@ -1972,11 +2004,22 @@ impl OrbitEnv {
                     out[dst + 29] = 0.0;
                 }
                 out[dst + 30] = ((p.production - base.mean_prod) / 5.0).clamp(-1.0, 1.0) as f32;
-                let eta = (d / SHIP_SPEED).min(200.0);
-                let target_score = target_capture_cost(p.ships, p.production, o, eta) / 500.0;
-                out[dst + 31] = b_norm((target_score).ln().clamp(0.0, 1.0));
-                out[dst + 32] =
-                    bin_norm(caches.path_crosses_sun_from_nearest_own[planet_idx][p_idx]);
+                let target_score = if o < 0 {
+                    (p.ships / p.production.max(1.0)) / 50.0
+                } else {
+                    let eta = (d / SHIP_SPEED).min(200.0);
+                    (p.ships + p.production * eta) / 500.0
+                };
+                out[dst + 31] = b_norm(target_score.clamp(0.0, 1.0));
+                let nearest_own = base.nearest_mine[planet_idx][p_idx];
+                let across_nearest = if nearest_own == usize::MAX {
+                    false
+                } else {
+                    let q = &self.planets[nearest_own];
+                    point_segment_dist_sq(CENTER, CENTER, q.x, q.y, p.x, p.y)
+                        < crate::env::SUN_RADIUS * crate::env::SUN_RADIUS
+                };
+                out[dst + 32] = bin_norm(across_nearest);
                 dst_slot += 1;
             }
             for slot in dst_slot..V3_MAX_NORMAL_PLANETS {
@@ -2115,7 +2158,8 @@ impl OrbitEnv {
             out[base + 18] = b_norm(pair_to_me.border_adjacency / 12.0);
             out[base + 19] = b_norm(pressure_to_me / CLAMP_FACTOR_5000);
             out[base + 20] = b_norm(pressure_from_me / CLAMP_FACTOR_5000);
-            out[base + 21] = b_norm((caches.fleet_ships[pid] - pressure_to_me).max(0.0) / CLAMP_FACTOR_10000);
+            out[base + 21] =
+                b_norm((caches.fleet_ships[pid] - pressure_to_me).max(0.0) / CLAMP_FACTOR_10000);
             out[base + 22] = b_norm(inbound_to_me / CLAMP_FACTOR_5000);
             out[base + 23] = b_norm(frontier_near / CLAMP_FACTOR_5000);
             out[base + 24] = b_norm(hit_25 / CLAMP_FACTOR_12000);
@@ -2470,6 +2514,52 @@ impl OrbitEnv {
         invalid
     }
 
+    pub fn append_v3_comet_evacuations(&self, player_id: usize, out_buf: &mut [f64]) -> u32 {
+        if self.comets.is_empty() || player_id >= self.num_agents {
+            return 0;
+        }
+        debug_assert_eq!(out_buf.len(), ACTION_DIM);
+
+        let mut appended = 0u32;
+        for comet_idx in 0..self.planets.len() {
+            let comet = &self.planets[comet_idx];
+            if !comet.is_comet
+                || comet.owner != player_id as i32
+                || comet.ships < 2.0
+                || action_buf_uses_source(out_buf, comet.id)
+            {
+                continue;
+            }
+            let Some(remaining_life) = self.comet_remaining_life(comet.id) else {
+                continue;
+            };
+            let ships = comet.ships.floor();
+            if ships < 1.0 {
+                continue;
+            }
+            let best_eta = self.best_v3_comet_landing_eta(comet_idx, ships, player_id);
+            let threshold = best_eta
+                .map(|eta| V3_COMET_EVAC_THRESHOLD.max(eta.ceil() as i64 + 2))
+                .unwrap_or(V3_COMET_EVAC_THRESHOLD);
+            if remaining_life > threshold {
+                continue;
+            }
+            let Some((angle, _target_idx)) =
+                self.choose_v3_comet_evacuate_target(comet_idx, ships, player_id, remaining_life)
+            else {
+                continue;
+            };
+            let Some(slot) = first_free_action_slot(out_buf) else {
+                break;
+            };
+            out_buf[slot * 3] = comet.id as f64;
+            out_buf[slot * 3 + 1] = angle;
+            out_buf[slot * 3 + 2] = ships;
+            appended += 1;
+        }
+        appended
+    }
+
     /// Compile a V2-format NN action row directly into the V3 low-level action buffer.
     /// V2 NN row per source: (launch 0/1, target_logit, bucket_v2).
     /// Conversion: launch >= 0.5 → launch_mode 2 (source-pct); bucket_v3 = clamp(bucket_v2 + 1, 1, 4).
@@ -2632,6 +2722,162 @@ fn copy_planet_block_v3(src: &[f32], source_indices: &[usize], env: &OrbitEnv, d
     }
 }
 
+#[inline]
+fn action_buf_uses_source(action_buf: &[f64], source_id: usize) -> bool {
+    action_buf
+        .chunks_exact(3)
+        .any(|chunk| chunk[0] >= 0.0 && chunk[0] as usize == source_id && chunk[2] > 0.0)
+}
+
+#[inline]
+fn first_free_action_slot(action_buf: &[f64]) -> Option<usize> {
+    action_buf
+        .chunks_exact(3)
+        .position(|chunk| chunk[0] < 0.0 || chunk[2] <= 0.0)
+}
+
+fn v3_comet_target_value(p: &Planet, eta: f64) -> f64 {
+    let center = (18.0 - dist(p.x, p.y, CENTER, CENTER) * 0.25).max(0.0);
+    p.production * 8.0 + center + p.ships * 0.15 - eta
+}
+
+impl OrbitEnv {
+    fn comet_remaining_life(&self, planet_id: usize) -> Option<i64> {
+        for group in &self.comets {
+            let Some(local_idx) = group.planet_ids.iter().position(|&pid| pid == planet_id) else {
+                continue;
+            };
+            let path = group.paths.get(local_idx)?;
+            return Some((path.len() as i64 - group.path_index).max(0));
+        }
+        None
+    }
+
+    fn best_v3_comet_landing_eta(
+        &self,
+        comet_idx: usize,
+        ships: f64,
+        player_id: usize,
+    ) -> Option<f64> {
+        let comet = &self.planets[comet_idx];
+        let mut best: Option<f64> = None;
+        for (target_idx, target) in self.planets.iter().enumerate() {
+            if target_idx == comet_idx || target.is_comet {
+                continue;
+            }
+            let route = solve_v3_route(self, comet, target, ships);
+            if route.crosses_sun {
+                continue;
+            }
+            if target.owner == player_id as i32 {
+                best = Some(best.map(|b| b.min(route.eta)).unwrap_or(route.eta));
+                continue;
+            }
+            let max_speed_eta = dist(comet.x, comet.y, target.x, target.y) / SHIP_SPEED;
+            let cost = action_target_capture_cost(
+                target.ships,
+                target.production,
+                target.owner,
+                max_speed_eta,
+            );
+            if ships + 0.5 >= cost {
+                best = Some(best.map(|b| b.min(route.eta)).unwrap_or(route.eta));
+            }
+        }
+        best
+    }
+
+    fn choose_v3_comet_evacuate_target(
+        &self,
+        comet_idx: usize,
+        ships: f64,
+        player_id: usize,
+        remaining_life: i64,
+    ) -> Option<(f64, usize)> {
+        let comet = &self.planets[comet_idx];
+
+        let mut owned_best: Option<(f64, f64, usize)> = None;
+        for (target_idx, target) in self.planets.iter().enumerate() {
+            if target_idx == comet_idx || target.is_comet || target.owner != player_id as i32 {
+                continue;
+            }
+            let route = solve_v3_route(self, comet, target, ships);
+            if route.crosses_sun {
+                continue;
+            }
+            if owned_best
+                .map(|(_, eta, _)| route.eta < eta)
+                .unwrap_or(true)
+            {
+                owned_best = Some((route.angle, route.eta, target_idx));
+            }
+        }
+        if let Some((angle, _eta, target_idx)) = owned_best {
+            return Some((angle, target_idx));
+        }
+
+        let mut capture_best: Option<(f64, f64, usize)> = None;
+        for (target_idx, target) in self.planets.iter().enumerate() {
+            if target_idx == comet_idx || target.is_comet || target.owner == player_id as i32 {
+                continue;
+            }
+            let route = solve_v3_route(self, comet, target, ships);
+            if route.crosses_sun {
+                continue;
+            }
+            let max_speed_eta = dist(comet.x, comet.y, target.x, target.y) / SHIP_SPEED;
+            let cost = action_target_capture_cost(
+                target.ships,
+                target.production,
+                target.owner,
+                max_speed_eta,
+            );
+            if ships + 0.5 < cost {
+                continue;
+            }
+            let score = v3_comet_target_value(target, route.eta);
+            if capture_best
+                .map(|(_, best_score, _)| score > best_score)
+                .unwrap_or(true)
+            {
+                capture_best = Some((route.angle, score, target_idx));
+            }
+        }
+        if let Some((angle, _score, target_idx)) = capture_best {
+            return Some((angle, target_idx));
+        }
+
+        let mut fallback_best: Option<(f64, f64, usize)> = None;
+        for (target_idx, target) in self.planets.iter().enumerate() {
+            if target_idx == comet_idx {
+                continue;
+            }
+            if target.is_comet {
+                let target_life = self.comet_remaining_life(target.id).unwrap_or(0);
+                if target_life <= remaining_life + 3 {
+                    continue;
+                }
+            }
+            let route = solve_v3_route(self, comet, target, ships);
+            if route.crosses_sun {
+                continue;
+            }
+            let rank = if target.is_comet {
+                route.eta + 1000.0
+            } else {
+                route.eta
+            };
+            if fallback_best
+                .map(|(_, best_rank, _)| rank < best_rank)
+                .unwrap_or(true)
+            {
+                fallback_best = Some((route.angle, rank, target_idx));
+            }
+        }
+        fallback_best.map(|(angle, _rank, target_idx)| (angle, target_idx))
+    }
+}
+
 // CHNAGED
 // fn player_order(num_agents: usize, player_id: usize) -> [usize; 4] {
 //     if num_agents == 2 {
@@ -2682,10 +2928,8 @@ fn lookup_exact_cost(d: usize, p: usize, b: usize) -> (u16, u16) {
     let idx = ((d * EXACT_COST_P + (p - 1)) * EXACT_COST_B + b) * EXACT_COST_ENTRY_BYTES;
 
     let cost = u16::from_le_bytes([EXACT_COST_LUT_BYTES[idx], EXACT_COST_LUT_BYTES[idx + 1]]);
-    let threshold = u16::from_le_bytes([
-        EXACT_COST_LUT_BYTES[idx + 2],
-        EXACT_COST_LUT_BYTES[idx + 3],
-    ]);
+    let threshold =
+        u16::from_le_bytes([EXACT_COST_LUT_BYTES[idx + 2], EXACT_COST_LUT_BYTES[idx + 3]]);
 
     (cost, threshold)
 }
@@ -2799,7 +3043,8 @@ fn write_expansion_block(candidates: &[ExpansionCandidate], env: &OrbitEnv, out:
         out[base + 7] = b_norm(c.opponent_eta / 100.0);
         out[base + 8] = s_norm(c.eta_advantage, 100.0);
         out[base + 9] = b_norm(c.safe_send_fraction);
-        out[base + 10] = b_norm((1.0 + c.source_vulnerability_after_launch).ln() / CLAMP_FACTOR_4000.ln());
+        out[base + 10] =
+            b_norm((1.0 + c.source_vulnerability_after_launch).ln() / CLAMP_FACTOR_4000.ln());
         out[base + 11] = b_norm(c.quadrant_id as f64 / 3.0);
         out[base + 12] = bin_norm(c.path_crosses_sun);
         out[base + 13] = b_norm(c.roi);
@@ -2847,9 +3092,16 @@ fn solve_v3_route(env: &OrbitEnv, src: &Planet, tgt: &Planet, ships: f64) -> V3R
     let speed = fleet_speed_v3(ships);
     let r_offset = src.radius + 0.1;
 
+    // At step 0 the engine's rotation formula evaluates to init_angle + ω·0
+    // = init_angle (no movement), so the stored position already equals the
+    // end-of-tick position and we need (t-1) to compensate.  At every later
+    // step the planet genuinely rotates during the launch tick, so the
+    // correct look-ahead is t (the stored pos is 1 angular step behind).
+    let predict_offset: f64 = if env.step_count == 0 { -1.0 } else { 0.0 };
+
     const MAX_INTERCEPT_T: i32 = 250;
     let f_at = |t: f64| -> f64 {
-        let (px, py) = env.predict_target_pos(tgt, t.max(0.0));
+        let (px, py) = env.predict_target_pos(tgt, (t + predict_offset).max(0.0));
         let dx = px - src.x;
         let dy = py - src.y;
         (dx * dx + dy * dy).sqrt() - (r_offset + t * speed)
@@ -2912,7 +3164,7 @@ fn solve_v3_route(env: &OrbitEnv, src: &Planet, tgt: &Planet, ships: f64) -> V3R
     let (tx, ty) = if bracket_hi < 0.0 {
         (tgt.x, tgt.y)
     } else {
-        env.predict_target_pos(tgt, intercept_t.max(0.0))
+        env.predict_target_pos(tgt, (intercept_t + predict_offset).max(0.0))
     };
     let angle = (ty - src.y).atan2(tx - src.x);
     let dirx = angle.cos();
@@ -3521,7 +3773,8 @@ mod tests {
         for &(d, p, b) in &[(12usize, 3usize, 25usize), (75, 5, 400), (139, 5, 999)] {
             let eta = d as f64 / SHIP_SPEED;
             let fast = fast_capture_cost((b.saturating_sub(1)) as f64, p as f64, 1, eta);
-            let exact = self_consistent_capture_cost((b.saturating_sub(1)) as f64, p as f64, 1, eta);
+            let exact =
+                self_consistent_capture_cost((b.saturating_sub(1)) as f64, p as f64, 1, eta);
             assert_eq!(fast, lookup_exact_cost(d, p, b).0 as f64);
             assert_eq!(fast, exact.ceil());
         }

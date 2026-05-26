@@ -1019,13 +1019,14 @@ impl OrbitEnv {
             paths: paths.clone(),
             path_index: -1,
         };
+        let next_id = self.planets.iter().map(|p| p.id).max().unwrap_or(0) + 1;
 
         for i in 0..paths.len() {
             if self.planets.len() >= MAX_PLANETS {
                 break;
             }
-            let pid = self.next_planet_id;
-            self.next_planet_id += 1;
+            let pid = next_id + i;
+            self.next_planet_id = self.next_planet_id.max(pid + 1);
             group.planet_ids.push(pid);
 
             let (anchor_x, anchor_y) = paths // NEW
@@ -2094,9 +2095,16 @@ impl OrbitEnv {
             //
             // If no integer t satisfies the reach (target outruns fleet
             // forever), fall back to the naive direct-aim angle.
+            // At step 0 the engine's rotation formula evaluates to init_angle + ω·0
+            // = init_angle (no movement), so the stored position already equals the
+            // end-of-tick position and we need (t-1) to compensate.  At every later
+            // step the planet genuinely rotates during the launch tick, so the
+            // correct look-ahead is t (the stored pos is 1 angular step behind).
+            let predict_offset: f64 = if self.step_count == 0 { -1.0 } else { 0.0 };
+
             const MAX_INTERCEPT_T: i32 = 250;
             let f_at = |t: f64| -> f64 {
-                let (px, py) = self.predict_target_pos(tgt, t.max(0.0));
+                let (px, py) = self.predict_target_pos(tgt, (t + predict_offset).max(0.0));
                 let ddx = px - src.x;
                 let ddy = py - src.y;
                 (ddx * ddx + ddy * ddy).sqrt() - (r_offset + t * speed)
@@ -2175,7 +2183,7 @@ impl OrbitEnv {
             let (px, py) = if bracket_hi < 0.0 {
                 (tgt.x, tgt.y)
             } else {
-                self.predict_target_pos(tgt, intercept_t.max(0.0))
+                self.predict_target_pos(tgt, (intercept_t + predict_offset).max(0.0))
             };
             let angle = (py - src.y).atan2(px - src.x);
             let dirx = angle.cos();

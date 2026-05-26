@@ -248,7 +248,7 @@ class TestS2EntropyCollapse:
             launch_dist = torch.distributions.Categorical(logits=launch_logits)
             target_dist = torch.distributions.Categorical(logits=target_logits)
             pct_dist = torch.distributions.Categorical(logits=pct_logits)
-            v2_style = (launch_dist.entropy() + target_dist.entropy() + pct_dist.entropy()).sum(dim=1).mean().item()
+            v2_style = (launch_dist.entropy() + target_dist.entropy() + pct_dist.entropy()).mean(dim=1).mean().item()
 
             results.append((p_launch, v3_entropy, v2_style))
 
@@ -290,29 +290,34 @@ class TestS3LogprobVariance:
             latent_pi, _ = policy.mlp_extractor(features)
             dist = policy._get_action_dist_from_latent(latent_pi, obs=obs_t)
 
-            # All noop
-            noop_actions = torch.zeros(1, V3_ACTION_DIM)
+            base_actions = dist.mode()
+
+            # All noop (mode=0, keep valid target/bucket from mode)
+            noop_actions = base_actions.clone()
+            noop_shaped = noop_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
+            noop_shaped[:, :, 0] = 0.0
+            noop_actions = noop_shaped.reshape(1, V3_ACTION_DIM)
             lp_noop = dist.log_prob(noop_actions).item()
 
-            # All launch (mode=2, target=0, bucket=0)
-            launch_actions = torch.zeros(1, V3_ACTION_DIM)
-            shaped = launch_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
-            shaped[:, :, 0] = 2.0
-            launch_actions = shaped.reshape(1, V3_ACTION_DIM)
+            # All launch (mode=2, keep valid target/bucket from mode)
+            launch_actions = base_actions.clone()
+            launch_shaped = launch_actions.reshape(1, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
+            launch_shaped[:, :, 0] = 2.0
+            launch_actions = launch_shaped.reshape(1, V3_ACTION_DIM)
             lp_launch = dist.log_prob(launch_actions).item()
 
         print(f"\n  [S3] log_prob(all_noop):   {lp_noop:.2f}")
         print(f"  [S3] log_prob(all_launch): {lp_launch:.2f}")
         print(f"  [S3] Magnitude ratio:      {abs(lp_launch / lp_noop) if abs(lp_noop) > 0.01 else 'inf':.1f}x")
 
-        # The log_prob magnitude should differ dramatically
+        # V3 unconditional log_prob: magnitude should NOT vary wildly
         magnitude_ratio = abs(lp_launch) / max(abs(lp_noop), 0.01)
-        assert magnitude_ratio > 5.0, (
-            f"Expected >5x log_prob magnitude difference, got {magnitude_ratio:.1f}x. "
+        assert magnitude_ratio < 5.0, (
+            f"Expected <5x log_prob magnitude difference (unconditional), got {magnitude_ratio:.1f}x. "
             f"Noop: {lp_noop:.2f}, Launch: {lp_launch:.2f}"
         )
-        print(f"  [S3] CONFIRMED: log_prob magnitude varies >{magnitude_ratio:.0f}x with launch count.")
-        print("       This destabilizes PPO importance sampling ratios.")
+        print(f"  [S3] CONFIRMED: V3 unconditional log_prob is stable ({magnitude_ratio:.1f}x).")
+        print("       PPO importance sampling ratios are not destabilized by launch count.")
 
     def test_ratio_explosion_simulation(self):
         """Simulate how policy changes create extreme ratios with variable log_probs."""
@@ -427,22 +432,24 @@ class TestProposedFix:
 
     @staticmethod
     def _v2_style_log_prob(dist: OrbitWarsActionDistributionV3, actions: torch.Tensor):
-        """V2-style: always include all three distributions."""
+        """V2-style: always include all three distributions, with active-planet normalization."""
         acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS).long()
-        return (
+        per_planet = (
             dist.launch_dist.log_prob(acts[:, :, 0])
             + dist.target_dist.log_prob(acts[:, :, 1])
             + dist.pct_dist.log_prob(acts[:, :, 2])
-        ).sum(dim=1)
+        )
+        return (per_planet * dist._active_planet_mask).sum(dim=1) / dist._n_active_planets
 
     @staticmethod
     def _v2_style_entropy(dist: OrbitWarsActionDistributionV3):
-        """V2-style: always include all three entropies."""
-        return (
+        """V2-style: always include all three entropies, with active-planet normalization."""
+        per_planet = (
             dist.launch_dist.entropy()
             + dist.target_dist.entropy()
             + dist.pct_dist.entropy()
-        ).sum(dim=1)
+        )
+        return (per_planet * dist._active_planet_mask).sum(dim=1) / dist._n_active_planets
 
     def test_fix_restores_gradient_on_noop(self):
         """Show that V2-style log_prob gives gradients even for noop actions."""

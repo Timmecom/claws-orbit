@@ -5,9 +5,9 @@ mod mcts;
 mod rule_agents;
 
 use env::{
-    CometGroup, Fleet, OrbitEnv, Planet, ACTION_DIM, ENEMY_PLANET_BLOCK, EPISODE_STEPS,
-    GLOBAL_FEATS, INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM,
-    PLANET_FEATS, REWARD_CLIP, SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
+    CometGroup, Fleet, OrbitEnv, Planet, ACTION_DIM, ENEMY_PLANET_BLOCK, GLOBAL_FEATS,
+    INVALID_PENALTY, MAX_ACTIONS, MAX_PLANETS, MY_PLANET_BLOCK, OBS_DIM, PLANET_FEATS, REWARD_CLIP,
+    SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
     IntoPyArray, PyArray1, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
@@ -20,12 +20,12 @@ use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use env_v3::{
-    BoardSpec, V3CacheProfile, V3_ACTION_DIM, V3_ACTION_LOGITS_PER_PLANET, V3_BOARDSPEC_FEATS,
-    V3_ENEMY_PLANET_BLOCK, V3_EXPANSION_FEATS, V3_GLOBAL_FEATS, V3_INVALID_PENALTY,
-    V3_LAUNCH_CHOICES, V3_MAX_EXPANSION_CANDIDATES, V3_MAX_NORMAL_PLANETS, V3_MY_PLANET_BLOCK,
-    V3_OBS_DIM, V3_PLANET_FEATS, V3_PLAYER_FEATS, V3_QUADRANT_FEATS, V3_REWARD_CLIP,
-    V3_SHAPING_GAMMA, V3_SHAPING_SCALE, V3_SHIP_BUCKETS, V3_TARGET_INDEX_DIM,
-    V3_TARGET_MASK_BLOCK,
+    zero_v3_non_core_observation, BoardSpec, V3CacheProfile, V3_ACTION_DIM,
+    V3_ACTION_LOGITS_PER_PLANET, V3_BOARDSPEC_FEATS, V3_ENEMY_PLANET_BLOCK, V3_EXPANSION_FEATS,
+    V3_GLOBAL_FEATS, V3_INVALID_PENALTY, V3_LAUNCH_CHOICES, V3_MAX_EXPANSION_CANDIDATES,
+    V3_MAX_NORMAL_PLANETS, V3_MY_PLANET_BLOCK, V3_OBS_DIM, V3_PLANET_FEATS, V3_PLAYER_FEATS,
+    V3_QUADRANT_FEATS, V3_REWARD_CLIP, V3_SHAPING_GAMMA, V3_SHAPING_SCALE, V3_SHIP_BUCKETS,
+    V3_TARGET_INDEX_DIM, V3_TARGET_MASK_BLOCK,
 };
 
 /// Free-standing point-to-segment distance function mirroring
@@ -2173,6 +2173,19 @@ fn opponent_abs_seat(num_agents: usize, learner_idx: usize, opi: usize) -> usize
     unreachable!("opi out of range")
 }
 
+fn write_v3_observation_maybe_core_only(
+    env: &OrbitEnv,
+    player_id: i32,
+    out: &mut [f32],
+    caches: &env_v3::V3StepCaches,
+    v3_core_only_obs: bool,
+) {
+    env.write_v3_observation(player_id, out, caches);
+    if v3_core_only_obs {
+        zero_v3_non_core_observation(out);
+    }
+}
+
 #[pyclass]
 pub struct VectorizedOrbitWarsV3 {
     envs: Vec<OrbitEnv>,
@@ -2181,6 +2194,7 @@ pub struct VectorizedOrbitWarsV3 {
     num_agents: usize,
     auto_reset: bool,
     v3_fast_math: bool,
+    v3_core_only_obs: bool,
     next_seed: u64,
     initial_episode_pending: bool,
     shaping_scale: f32,
@@ -2292,6 +2306,7 @@ impl VectorizedOrbitWarsV3 {
 
     fn fill_current_all_obs(&self, py: Python<'_>, obs: &mut [f32]) {
         let num_agents = self.num_agents;
+        let v3_core_only_obs = self.v3_core_only_obs;
         py.allow_threads(|| {
             self.envs
                 .par_iter()
@@ -2301,10 +2316,12 @@ impl VectorizedOrbitWarsV3 {
                     let caches = env.compute_v3_step_caches(board_spec);
                     for p in 0..num_agents {
                         let base = p * V3_OBS_DIM;
-                        env.write_v3_observation(
+                        write_v3_observation_maybe_core_only(
+                            env,
                             p as i32,
                             &mut out[base..base + V3_OBS_DIM],
                             &caches,
+                            v3_core_only_obs,
                         );
                     }
                 });
@@ -2321,6 +2338,7 @@ impl VectorizedOrbitWarsV3 {
     ) {
         let num_agents = self.num_agents;
         let num_opps = num_agents - 1;
+        let v3_core_only_obs = self.v3_core_only_obs;
         match opp_obs_v2 {
             Some(v2_out) => py.allow_threads(|| {
                 self.envs
@@ -2334,17 +2352,25 @@ impl VectorizedOrbitWarsV3 {
                         |(((((env_idx, (env, board_spec)), obs_out), opp_out), v2_slot))| {
                             let learner_idx = learner_slice[env_idx] as usize;
                             let caches = env.compute_v3_step_caches(board_spec);
-                            env.write_v3_observation(learner_idx as i32, obs_out, &caches);
+                            write_v3_observation_maybe_core_only(
+                                env,
+                                learner_idx as i32,
+                                obs_out,
+                                &caches,
+                                v3_core_only_obs,
+                            );
                             let mut opi = 0usize;
                             for p in 0..num_agents {
                                 if p == learner_idx {
                                     continue;
                                 }
                                 let base = opi * V3_OBS_DIM;
-                                env.write_v3_observation(
+                                write_v3_observation_maybe_core_only(
+                                    env,
                                     p as i32,
                                     &mut opp_out[base..base + V3_OBS_DIM],
                                     &caches,
+                                    v3_core_only_obs,
                                 );
                                 let v2_base = opi * OBS_DIM;
                                 env.write_normalized_observation_with_caches(
@@ -2367,17 +2393,25 @@ impl VectorizedOrbitWarsV3 {
                     .for_each(|((((env_idx, (env, board_spec)), obs_out), opp_out))| {
                         let learner_idx = learner_slice[env_idx] as usize;
                         let caches = env.compute_v3_step_caches(board_spec);
-                        env.write_v3_observation(learner_idx as i32, obs_out, &caches);
+                        write_v3_observation_maybe_core_only(
+                            env,
+                            learner_idx as i32,
+                            obs_out,
+                            &caches,
+                            v3_core_only_obs,
+                        );
                         let mut opi = 0usize;
                         for p in 0..num_agents {
                             if p == learner_idx {
                                 continue;
                             }
                             let base = opi * V3_OBS_DIM;
-                            env.write_v3_observation(
+                            write_v3_observation_maybe_core_only(
+                                env,
                                 p as i32,
                                 &mut opp_out[base..base + V3_OBS_DIM],
                                 &caches,
+                                v3_core_only_obs,
                             );
                             opi += 1;
                         }
@@ -2498,7 +2532,7 @@ fn set_v3_batch_stats(
 #[pymethods]
 impl VectorizedOrbitWarsV3 {
     #[new]
-    #[pyo3(signature = (num_envs, num_agents=2, seed=42, auto_reset=true, v3_fast_math=false))]
+    #[pyo3(signature = (num_envs, num_agents=2, seed=42, auto_reset=true, v3_fast_math=false, v3_core_only_obs=false))]
     pub fn new(
         py: Python<'_>,
         num_envs: usize,
@@ -2506,6 +2540,7 @@ impl VectorizedOrbitWarsV3 {
         seed: u64,
         auto_reset: bool,
         v3_fast_math: bool,
+        v3_core_only_obs: bool,
     ) -> PyResult<Self> {
         if num_agents != 2 && num_agents != 4 {
             return Err(PyValueError::new_err("num_agents must be 2 or 4"));
@@ -2525,6 +2560,7 @@ impl VectorizedOrbitWarsV3 {
             num_agents,
             auto_reset,
             v3_fast_math,
+            v3_core_only_obs,
             next_seed: seed.wrapping_add(num_envs as u64),
             initial_episode_pending: true,
             shaping_scale: V3_SHAPING_SCALE,
@@ -2571,6 +2607,15 @@ impl VectorizedOrbitWarsV3 {
 
     pub fn set_v3_fast_math(&mut self, enabled: bool) {
         self.v3_fast_math = enabled;
+    }
+
+    #[getter]
+    pub fn v3_core_only_obs(&self) -> bool {
+        self.v3_core_only_obs
+    }
+
+    pub fn set_v3_core_only_obs(&mut self, enabled: bool) {
+        self.v3_core_only_obs = enabled;
     }
 
     #[getter]
@@ -2931,6 +2976,9 @@ impl VectorizedOrbitWarsV3 {
                                 learner_invalid = inv;
                             }
                         }
+                        for p in 0..num_agents {
+                            env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                        }
                         let mut action_refs: [&[f64]; 4] = [&[]; 4];
                         for p in 0..num_agents {
                             action_refs[p] = &action_bufs[p][..];
@@ -2960,8 +3008,7 @@ impl VectorizedOrbitWarsV3 {
 
                         *done_slot = env.done;
                         if env.done {
-                            let truncated = env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                            *term_slot = !truncated;
+                            *term_slot = true;
                             *succ_slot = env.unique_score_winner() == Some(learner_idx);
                         }
 
@@ -3455,6 +3502,9 @@ impl VectorizedOrbitWarsV3 {
                             learner_invalid = inv;
                         }
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -3496,9 +3546,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -3740,6 +3789,9 @@ impl VectorizedOrbitWarsV3 {
                         );
                         opi += 1;
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -3777,9 +3829,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -4058,6 +4109,9 @@ impl VectorizedOrbitWarsV3 {
                         }
                         opi += 1;
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -4095,9 +4149,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -4397,6 +4450,9 @@ impl VectorizedOrbitWarsV3 {
                         }
                         opi += 1;
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -4434,9 +4490,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -4625,6 +4680,7 @@ impl VectorizedOrbitWarsV3 {
         let caches = env.compute_v3_step_caches(&self.board_specs[idx]);
         let mut out_buf = [0.0f64; ACTION_DIM];
         env.compile_v3_action_row_with_caches(player_id as i32, nn_row, &mut out_buf, &caches);
+        env.append_v3_comet_evacuations(player_id, &mut out_buf);
 
         let moves = PyList::empty(py);
         for chunk in out_buf.chunks_exact(3) {
@@ -5003,6 +5059,7 @@ impl VectorizedOrbitWarsV3 {
                         &mut action_bufs[learner_idx],
                         &pre_caches,
                     );
+                    env.append_v3_comet_evacuations(learner_idx, &mut action_bufs[learner_idx]);
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -5044,9 +5101,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -5270,6 +5326,9 @@ impl VectorizedOrbitWarsV3 {
                             &pre_caches,
                         );
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -5311,9 +5370,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();
@@ -5537,6 +5595,9 @@ impl VectorizedOrbitWarsV3 {
                             action_bufs[p][slot * 3 + 2] = ships;
                         }
                     }
+                    for p in 0..num_agents {
+                        env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                    }
                     let mut action_refs: [&[f64]; 4] = [&[]; 4];
                     for p in 0..num_agents {
                         action_refs[p] = &action_bufs[p][..];
@@ -5578,9 +5639,8 @@ impl VectorizedOrbitWarsV3 {
                     let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
                     *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
                     *done_slot = env.done;
-                    let truncated = env.done && env.step_count >= EPISODE_STEPS.saturating_sub(2);
-                    *trunc_slot = truncated;
-                    *term_slot = env.done && !truncated;
+                    *trunc_slot = false;
+                    *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
                     if auto_reset && env.done {
                         env.reset();

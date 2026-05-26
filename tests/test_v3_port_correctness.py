@@ -290,8 +290,8 @@ def test_v3_time_limit_returns_terminal_obs_and_reset_obs_separately():
             break
     assert result is not None
     assert bool(np.asarray(result["done"])[0])
-    assert bool(np.asarray(result["truncated"])[0])
-    assert not bool(np.asarray(result["terminated"])[0])
+    assert not bool(np.asarray(result["truncated"])[0])
+    assert bool(np.asarray(result["terminated"])[0])
     terminal = np.asarray(result["terminal_obs"], dtype=np.float32)[0]
     reset = np.asarray(result["obs"], dtype=np.float32)[0]
     assert terminal[GLOBAL_BASE] > 0.9
@@ -517,7 +517,28 @@ def test_v3_policy_embeddings_and_prenorm_smoke():
     assert hasattr(extractor, "spatial_cluster_embed")
     assert extractor.transformer.layers[0].norm_first is True
     out = extractor(torch.zeros(2, v3.V3_OBS_DIM))
-    assert tuple(out.shape) == (2, 2 * v3.V3_MAX_NORMAL_PLANETS * 32 + 32)
+    assert tuple(out.shape) == (2, 2 * v3.V3_MAX_NORMAL_PLANETS * 32 + 5 * 32)
+
+
+def test_v3_source_conditioned_target_heads_preserve_logit_shapes():
+    torch = pytest.importorskip("torch")
+    import orbit_env_v3 as v3
+
+    latent = torch.zeros(2, 2 * v3.V3_MAX_NORMAL_PLANETS * 32)
+    v3_head = v3._PerPlanetActionNetV3(32, use_source_conditioned_targets=True)
+    v31_head = v3._PerPlanetActionNetV3_1(
+        32,
+        use_relation_target_keys=True,
+        use_source_conditioned_targets=True,
+    )
+    assert tuple(v3_head(latent).shape) == (
+        2,
+        v3.V3_MAX_NORMAL_PLANETS * v3.V3_ACTION_LOGITS_PER_PLANET,
+    )
+    assert tuple(v31_head(latent).shape) == (
+        2,
+        v3.V3_MAX_NORMAL_PLANETS * v3.V3_1_ACTION_LOGITS_PER_PLANET,
+    )
 
 
 def test_v3_as_v2_bridge_distinguishes_launch_modes():

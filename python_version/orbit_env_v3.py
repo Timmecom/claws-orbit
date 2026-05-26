@@ -98,6 +98,18 @@ _QUADS = 4 * V3_QUADRANT_FEATS
 _BOARD = V3_BOARDSPEC_FEATS
 _EXP = V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
 _TARGET_MASK_OFFSET = _MY + _ENEMY + _PLAYERS + _QUADS + _BOARD + _EXP + V3_GLOBAL_FEATS
+_NON_CORE_OFFSET = _MY + _ENEMY
+
+
+def zero_v3_non_core_obs_np(obs: np.ndarray) -> np.ndarray:
+    arr = np.asarray(obs, dtype=np.float32).copy()
+    flat = arr.reshape(-1, V3_OBS_DIM)
+    mine = flat[:, :_MY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    enemy = flat[:, _MY:_MY + _ENEMY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    mine[:, :, 33:] = 0.0
+    enemy[:, :, 33:] = 0.0
+    flat[:, _NON_CORE_OFFSET:_TARGET_MASK_OFFSET] = 0.0
+    return arr
 
 
 def _maybe_autocast(device: torch.device):
@@ -243,24 +255,27 @@ class OrbitWarsActionDistributionV3(Distribution):
         self.launch_dist = torch.distributions.Categorical(logits=self.launch_logits)
         self.target_dist = torch.distributions.Categorical(logits=self.target_logits)
         self.pct_dist = torch.distributions.Categorical(logits=self.pct_logits)
-        active = self.launch_logits[:, :, 1] > -1e8
-        self._n_active_planets = active.sum(dim=1).clamp(min=1).float()
+        active = torch.any(self.launch_logits[:, :, 1:] > -1e8, dim=2).detach()
+        self._active_planet_mask = active.float()
+        self._n_active_planets = self._active_planet_mask.sum(dim=1).clamp(min=1.0)
         return self
 
     def log_prob(self, actions: torch.Tensor):
         acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS).long()
-        return (
+        per_planet = (
             self.launch_dist.log_prob(acts[:, :, 0])
             + self.target_dist.log_prob(acts[:, :, 1])
             + self.pct_dist.log_prob(acts[:, :, 2])
-        ).sum(dim=1)
+        )
+        return (per_planet * self._active_planet_mask).sum(dim=1) / self._n_active_planets
 
     def entropy(self):
-        return (
+        per_planet = (
             self.launch_dist.entropy()
             + self.target_dist.entropy()
             + self.pct_dist.entropy()
-        ).sum(dim=1)
+        )
+        return (per_planet * self._active_planet_mask).sum(dim=1) / self._n_active_planets
 
     def sample(self):
         return torch.stack(
@@ -298,22 +313,25 @@ class OrbitWarsActionDistributionV3_1(Distribution):
         self.target_logits = logits[:, :, V3_1_LAUNCH_CHOICES:V3_1_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM]
         self.launch_dist = torch.distributions.Categorical(logits=self.launch_logits)
         self.target_dist = torch.distributions.Categorical(logits=self.target_logits)
-        active = self.launch_logits[:, :, 1] > -1e8
-        self._n_active_planets = active.sum(dim=1).clamp(min=1).float()
+        active = torch.any(self.launch_logits[:, :, 1:] > -1e8, dim=2).detach()
+        self._active_planet_mask = active.float()
+        self._n_active_planets = self._active_planet_mask.sum(dim=1).clamp(min=1.0)
         return self
 
     def log_prob(self, actions: torch.Tensor):
         acts = actions.reshape(actions.shape[0], V3_MAX_NORMAL_PLANETS, V3_1_ACTION_CHANNELS).long()
-        return (
+        per_planet = (
             self.launch_dist.log_prob(acts[:, :, 0])
             + self.target_dist.log_prob(acts[:, :, 1])
-        ).sum(dim=1)
+        )
+        return (per_planet * self._active_planet_mask).sum(dim=1) / self._n_active_planets
 
     def entropy(self):
-        return (
+        per_planet = (
             self.launch_dist.entropy()
             + self.target_dist.entropy()
-        ).sum(dim=1)
+        )
+        return (per_planet * self._active_planet_mask).sum(dim=1) / self._n_active_planets
 
     def sample(self):
         return torch.stack(
@@ -366,6 +384,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         minimal_infos: bool = False,
         v3_fast_math: bool = False,
         v3_1: bool = False,
+        v3_core_only_obs: bool = False,
     ):
         obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
         if v3_1:
@@ -385,6 +404,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self.minimal_infos = bool(minimal_infos)
         self.v3_fast_math = bool(v3_fast_math)
         self._v3_1 = bool(v3_1)
+        self.v3_core_only_obs = bool(v3_core_only_obs)
         if self.learner_seat_mode not in {"fixed_0", "random_0_1"}:
             raise ValueError("learner_seat_mode must be 'fixed_0' or 'random_0_1'")
         if self.learner_seat_mode == "random_0_1" and self.num_players != 4:
@@ -396,6 +416,8 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self.auto_reset,
             self.v3_fast_math,
         )
+        if self.v3_core_only_obs and hasattr(self.env, "set_v3_core_only_obs"):
+            self.env.set_v3_core_only_obs(True)
         self._use_rust_seats = _RUST_SEATS
         if self._use_rust_seats:
             self.env.set_learner_seat_mode(self.learner_seat_mode)
@@ -431,6 +453,12 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._update_opponent_seats()
         if hasattr(self.opponent_fn, "configure_rust_pool"):
             self.opponent_fn.configure_rust_pool(self.env)
+
+    def _learner_obs(self, obs: np.ndarray) -> np.ndarray:
+        obs = np.asarray(obs, dtype=np.float32)
+        if self.v3_core_only_obs:
+            return zero_v3_non_core_obs_np(obs)
+        return obs
 
     def _needs_opp_obs(self) -> bool:
         return self.num_players > 1 and self.opponent_fn not in (None, "rust_random", "noop")
@@ -484,7 +512,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._ep_launches.fill(0)
         self._ep_captures.fill(0)
         self._ep_losses.fill(0)
-        return np.asarray(result["obs"], dtype=np.float32)
+        return self._learner_obs(result["obs"])
 
     def step_async(self, actions: np.ndarray) -> None:
         arr = np.asarray(actions, dtype=np.float32)
@@ -507,7 +535,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 False,
             )
             self._opp_obs = None
-            obs = np.asarray(result["obs"], dtype=np.float32)
+            obs = self._learner_obs(result["obs"])
             rewards = np.asarray(result["reward"], dtype=np.float32)
             dones = np.asarray(result["done"], dtype=bool)
             self._finish_step_seats(dones)
@@ -524,7 +552,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             )
             self._opp_obs = None
             self._opp_obs_v2 = None
-            obs = np.asarray(result["obs"], dtype=np.float32)
+            obs = self._learner_obs(result["obs"])
             rewards = np.asarray(result["reward"], dtype=np.float32)
             dones = np.asarray(result["done"], dtype=bool)
             self._finish_step_seats(dones)
@@ -541,7 +569,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             )
             self._opp_obs = None
             self._opp_obs_v2 = None
-            obs = np.asarray(result["obs"], dtype=np.float32)
+            obs = self._learner_obs(result["obs"])
             rewards = np.asarray(result["reward"], dtype=np.float32)
             dones = np.asarray(result["done"], dtype=bool)
             self._finish_step_seats(dones)
@@ -598,7 +626,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                             if need_v2
                             else None
                         )
-                        obs = np.asarray(result["obs"], dtype=np.float32)
+                        obs = self._learner_obs(result["obs"])
                         rewards = np.asarray(result["reward"], dtype=np.float32)
                         dones = np.asarray(result["done"], dtype=bool)
                         self._finish_step_seats(dones)
@@ -620,7 +648,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                     if need_v2
                     else None
                 )
-                obs = np.asarray(result["obs"], dtype=np.float32)
+                obs = self._learner_obs(result["obs"])
                 rewards = np.asarray(result["reward"], dtype=np.float32)
                 dones = np.asarray(result["done"], dtype=bool)
                 self._finish_step_seats(dones)
@@ -647,7 +675,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             if self._cached_needs_v2
             else None
         )
-        obs = np.asarray(result["obs"], dtype=np.float32)
+        obs = self._learner_obs(result["obs"])
         rewards = np.asarray(result["reward"], dtype=np.float32)
         dones = np.asarray(result["done"], dtype=bool)
         self._finish_step_seats(dones)
@@ -678,7 +706,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 truncated = result["truncated"]
             except KeyError:
                 truncated = None
-            terminal_obs = np.asarray(terminal_obs, dtype=np.float32) if terminal_obs is not None else obs
+            terminal_obs = self._learner_obs(terminal_obs) if terminal_obs is not None else obs
             is_success = np.asarray(is_success, dtype=bool) if is_success is not None else np.zeros_like(dones, dtype=bool)
             truncated = np.asarray(truncated, dtype=bool) if truncated is not None else np.zeros_like(dones, dtype=bool)
             try:
@@ -760,7 +788,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 is_success_raw = result["is_success"]
             except KeyError:
                 is_success_raw = np.zeros_like(dones)
-            terminal_obs = np.asarray(terminal_obs_raw, dtype=np.float32)
+            terminal_obs = self._learner_obs(terminal_obs_raw)
             truncated = np.asarray(truncated_raw, dtype=bool)
             is_success = np.asarray(is_success_raw, dtype=bool)
             for row, i in enumerate(done_indices):
@@ -802,10 +830,21 @@ class RustOrbitWarsVecEnvV3(VecEnv):
 
 
 class EntityTransformerExtractorV3(BaseFeaturesExtractor):
-    def __init__(self, observation_space, d_model: int = 64, nhead: int = 4, num_layers: int = 3, dropout: float = 0.0):
-        super().__init__(observation_space, features_dim=V3_MAX_NORMAL_PLANETS * 2 * d_model + d_model)
+    def __init__(
+        self,
+        observation_space,
+        d_model: int = 64,
+        nhead: int = 4,
+        num_layers: int = 3,
+        dropout: float = 0.0,
+        use_reachability_summary: bool = False,
+    ):
+        super().__init__(observation_space, features_dim=V3_MAX_NORMAL_PLANETS * 2 * d_model + 5 * d_model)
         self.d_model = d_model
+        self.use_reachability_summary = bool(use_reachability_summary)
         self.planet_proj = nn.Linear(V3_PLANET_FEATS, d_model)
+        if self.use_reachability_summary:
+            self.reachability_proj = nn.Linear(4, d_model)
         self.player_proj = nn.Linear(V3_PLAYER_FEATS, d_model)
         self.quadrant_proj = nn.Linear(V3_QUADRANT_FEATS, d_model)
         self.board_proj = nn.Linear(V3_BOARDSPEC_FEATS, d_model)
@@ -842,9 +881,35 @@ class EntityTransformerExtractorV3(BaseFeaturesExtractor):
         quads = flat[:, o:o + _QUADS].reshape(b, 4, V3_QUADRANT_FEATS); o += _QUADS
         board = flat[:, o:o + _BOARD].reshape(b, 1, V3_BOARDSPEC_FEATS); o += _BOARD
         exp = flat[:, o:o + _EXP].reshape(b, V3_MAX_EXPANSION_CANDIDATES, V3_EXPANSION_FEATS); o += _EXP
-        glob = flat[:, o:o + V3_GLOBAL_FEATS]
+        glob = flat[:, o:o + V3_GLOBAL_FEATS]; o += V3_GLOBAL_FEATS
+        target_mask = flat[:, o:o + V3_TARGET_MASK_BLOCK].reshape(
+            b, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM
+        )
         mine_t = self.planet_proj(mine) + self.side_embed.weight[0] + self.token_type_embed.weight[0]
         enemy_t = self.planet_proj(enemy) + self.side_embed.weight[1] + self.token_type_embed.weight[0]
+        if self.use_reachability_summary:
+            source_active = mine[:, :, 0] > 0
+            own_active = mine[:, :, 0] > 0
+            enemy_active_for_summary = enemy[:, :, 0] > 0
+            valid = target_mask > 0.0
+            own_valid = valid[:, :, :V3_MAX_NORMAL_PLANETS] & own_active[:, None, :]
+            enemy_valid = valid[:, :, V3_MAX_NORMAL_PLANETS:] & enemy_active_for_summary[:, None, :]
+            own_denom = own_active.sum(dim=1, keepdim=True).to(mine.dtype).clamp(min=1.0)
+            enemy_denom = enemy_active_for_summary.sum(dim=1, keepdim=True).to(mine.dtype).clamp(min=1.0)
+            any_denom = (own_denom + enemy_denom).clamp(min=1.0)
+            own_count = own_valid.sum(dim=2).to(mine.dtype)
+            enemy_count = enemy_valid.sum(dim=2).to(mine.dtype)
+            reach = torch.stack(
+                [
+                    (own_count + enemy_count > 0).to(mine.dtype),
+                    (own_count + enemy_count) / any_denom,
+                    own_count / own_denom,
+                    enemy_count / enemy_denom,
+                ],
+                dim=2,
+            )
+            reach = reach * source_active.unsqueeze(-1).to(reach.dtype)
+            mine_t = mine_t + self.reachability_proj(reach)
         owner_m = torch.clamp(((mine[:, :, 44] + 1.0) * 2.0).round().long(), 0, 4)
         owner_e = torch.clamp(((enemy[:, :, 44] + 1.0) * 2.0).round().long(), 0, 4)
         mine_t = mine_t + self.owner_relation_embed(owner_m)
@@ -869,42 +934,156 @@ class EntityTransformerExtractorV3(BaseFeaturesExtractor):
         pad[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS] = planet_active
         pad[:, -V3_MAX_EXPANSION_CANDIDATES:] = exp[:, :, 0] <= 0
         enc = self.transformer(tokens, src_key_padding_mask=pad)
-        planet_out = enc[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS, :].reshape(b, -1)
+        planet_tokens = enc[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS, :]
+        mine_tokens = planet_tokens[:, :V3_MAX_NORMAL_PLANETS, :]
+        enemy_tokens = planet_tokens[:, V3_MAX_NORMAL_PLANETS:, :]
+        mine_active = mine[:, :, 0] > 0
+        enemy_active = enemy[:, :, 0] > 0
+
+        def masked_mean(token_values: torch.Tensor, active_mask: torch.Tensor) -> torch.Tensor:
+            mask = active_mask.unsqueeze(-1).to(token_values.dtype)
+            return (token_values * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1.0)
+
+        def masked_max(token_values: torch.Tensor, active_mask: torch.Tensor) -> torch.Tensor:
+            any_active = active_mask.any(dim=1, keepdim=True)
+            masked = token_values.masked_fill(~active_mask.unsqueeze(-1), -1.0e4)
+            pooled = masked.max(dim=1).values
+            return torch.where(any_active, pooled, torch.zeros_like(pooled))
+
+        planet_out = planet_tokens.reshape(b, -1)
         cls_out = enc[:, 0, :]
-        return torch.cat([planet_out, cls_out], dim=1)
+        critic_out = torch.cat(
+            [
+                cls_out,
+                masked_mean(mine_tokens, mine_active),
+                masked_mean(enemy_tokens, enemy_active),
+                masked_max(mine_tokens, mine_active),
+                masked_max(enemy_tokens, enemy_active),
+            ],
+            dim=1,
+        )
+        return torch.cat([planet_out, critic_out], dim=1)
 
 
 class _PerPlanetActionNetV3(nn.Module):
-    def __init__(self, d_model: int):
+    def __init__(
+        self,
+        d_model: int,
+        use_relation_target_keys: bool = False,
+        use_source_conditioned_targets: bool = False,
+    ):
         super().__init__()
         self.d_model = d_model
+        self.use_relation_target_keys = bool(use_relation_target_keys)
+        self.use_source_conditioned_targets = bool(use_source_conditioned_targets)
         self.launch_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_LAUNCH_CHOICES))
         self.ship_pct_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_SHIP_BUCKETS))
-        self.q_proj = nn.Linear(d_model, d_model)
-        self.k_proj = nn.Linear(d_model, d_model)
+        if self.use_source_conditioned_targets:
+            self.source_query_proj = nn.Linear(d_model, d_model)
+            self.source_gate_proj = nn.Linear(d_model, d_model)
+            if self.use_relation_target_keys:
+                self.own_target_proj = nn.Linear(d_model, d_model)
+                self.enemy_target_proj = nn.Linear(d_model, d_model)
+            else:
+                self.target_proj = nn.Linear(d_model, d_model)
+        else:
+            self.q_proj = nn.Linear(d_model, d_model)
+        if self.use_relation_target_keys and not self.use_source_conditioned_targets:
+            self.own_k_proj = nn.Linear(d_model, d_model)
+            self.enemy_k_proj = nn.Linear(d_model, d_model)
+        elif not self.use_source_conditioned_targets:
+            self.k_proj = nn.Linear(d_model, d_model)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         tokens = x.reshape(x.shape[0], 2 * V3_MAX_NORMAL_PLANETS, self.d_model)
         mine = tokens[:, :V3_MAX_NORMAL_PLANETS]
         launch = self.launch_net(mine)
         ship = self.ship_pct_net(mine)
-        target = torch.matmul(self.q_proj(mine), self.k_proj(tokens).transpose(1, 2)) / (self.d_model ** 0.5)
+        if self.use_source_conditioned_targets:
+            if self.use_relation_target_keys:
+                target_repr = torch.cat(
+                    [
+                        self.own_target_proj(tokens[:, :V3_MAX_NORMAL_PLANETS]),
+                        self.enemy_target_proj(tokens[:, V3_MAX_NORMAL_PLANETS:]),
+                    ],
+                    dim=1,
+                )
+            else:
+                target_repr = self.target_proj(tokens)
+            source_query = self.source_query_proj(mine) * torch.sigmoid(self.source_gate_proj(mine))
+            target = torch.matmul(source_query, target_repr.transpose(1, 2)) / (self.d_model ** 0.5)
+        elif self.use_relation_target_keys:
+            target_keys = torch.cat(
+                [
+                    self.own_k_proj(tokens[:, :V3_MAX_NORMAL_PLANETS]),
+                    self.enemy_k_proj(tokens[:, V3_MAX_NORMAL_PLANETS:]),
+                ],
+                dim=1,
+            )
+        else:
+            target_keys = self.k_proj(tokens)
+        if not self.use_source_conditioned_targets:
+            target = torch.matmul(self.q_proj(mine), target_keys.transpose(1, 2)) / (self.d_model ** 0.5)
         return torch.cat([launch, target, ship], dim=-1).reshape(x.shape[0], -1)
 
 
 class _PerPlanetActionNetV3_1(nn.Module):
-    def __init__(self, d_model: int):
+    def __init__(
+        self,
+        d_model: int,
+        use_relation_target_keys: bool = False,
+        use_source_conditioned_targets: bool = False,
+    ):
         super().__init__()
         self.d_model = d_model
+        self.use_relation_target_keys = bool(use_relation_target_keys)
+        self.use_source_conditioned_targets = bool(use_source_conditioned_targets)
         self.launch_net = nn.Sequential(nn.Linear(d_model, d_model), nn.ReLU(), nn.Linear(d_model, V3_1_LAUNCH_CHOICES))
-        self.q_proj = nn.Linear(d_model, d_model)
-        self.k_proj = nn.Linear(d_model, d_model)
+        if self.use_source_conditioned_targets:
+            self.source_query_proj = nn.Linear(d_model, d_model)
+            self.source_gate_proj = nn.Linear(d_model, d_model)
+            if self.use_relation_target_keys:
+                self.own_target_proj = nn.Linear(d_model, d_model)
+                self.enemy_target_proj = nn.Linear(d_model, d_model)
+            else:
+                self.target_proj = nn.Linear(d_model, d_model)
+        else:
+            self.q_proj = nn.Linear(d_model, d_model)
+        if self.use_relation_target_keys and not self.use_source_conditioned_targets:
+            self.own_k_proj = nn.Linear(d_model, d_model)
+            self.enemy_k_proj = nn.Linear(d_model, d_model)
+        elif not self.use_source_conditioned_targets:
+            self.k_proj = nn.Linear(d_model, d_model)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         tokens = x.reshape(x.shape[0], 2 * V3_MAX_NORMAL_PLANETS, self.d_model)
         mine = tokens[:, :V3_MAX_NORMAL_PLANETS]
         launch = self.launch_net(mine)
-        target = torch.matmul(self.q_proj(mine), self.k_proj(tokens).transpose(1, 2)) / (self.d_model ** 0.5)
+        if self.use_source_conditioned_targets:
+            if self.use_relation_target_keys:
+                target_repr = torch.cat(
+                    [
+                        self.own_target_proj(tokens[:, :V3_MAX_NORMAL_PLANETS]),
+                        self.enemy_target_proj(tokens[:, V3_MAX_NORMAL_PLANETS:]),
+                    ],
+                    dim=1,
+                )
+            else:
+                target_repr = self.target_proj(tokens)
+            source_query = self.source_query_proj(mine) * torch.sigmoid(self.source_gate_proj(mine))
+            target = torch.matmul(source_query, target_repr.transpose(1, 2)) / (self.d_model ** 0.5)
+        elif self.use_relation_target_keys:
+            target_keys = torch.cat(
+                [
+                    self.own_k_proj(tokens[:, :V3_MAX_NORMAL_PLANETS]),
+                    self.enemy_k_proj(tokens[:, V3_MAX_NORMAL_PLANETS:]),
+                ],
+                dim=1,
+            )
+        else:
+            target_keys = self.k_proj(tokens)
+        if not self.use_source_conditioned_targets:
+            target = torch.matmul(self.q_proj(mine), target_keys.transpose(1, 2)) / (self.d_model ** 0.5)
         return torch.cat([launch, target], dim=-1).reshape(x.shape[0], -1)
 
 
@@ -912,7 +1091,7 @@ class _EntityMlpExtractorV3(nn.Module):
     def __init__(self, d_model: int):
         super().__init__()
         self.latent_dim_pi = 2 * V3_MAX_NORMAL_PLANETS * d_model
-        self.latent_dim_vf = d_model
+        self.latent_dim_vf = 5 * d_model
 
     def forward(self, features: torch.Tensor):
         return self.forward_actor(features), self.forward_critic(features)
@@ -934,18 +1113,27 @@ class OrbitWarsTransformerPolicyV3(ActorCriticPolicy):
         nhead: int = 4,
         num_layers: int = 3,
         dropout: float = 0.0,
+        use_reachability_summary: bool = False,
+        use_relation_target_keys: bool = False,
+        use_source_conditioned_targets: bool = False,
         log_std_init: float = 0.0,
         log_std_min: float = -4.0,
         log_std_max: float = 0.0,
         **kwargs,
     ):
         self.d_model = d_model
+        self.use_relation_target_keys = bool(use_relation_target_keys)
+        self.use_source_conditioned_targets = bool(use_source_conditioned_targets)
         self.clip_action_net_separately = True
         self.clip_actor_features_with_action_net = True
         _ = (log_std_init, log_std_min, log_std_max)
         kwargs["features_extractor_class"] = EntityTransformerExtractorV3
         kwargs["features_extractor_kwargs"] = dict(
-            d_model=d_model, nhead=nhead, num_layers=num_layers, dropout=dropout
+            d_model=d_model,
+            nhead=nhead,
+            num_layers=num_layers,
+            dropout=dropout,
+            use_reachability_summary=use_reachability_summary,
         )
         kwargs["net_arch"] = []
         super().__init__(observation_space, action_space, lr_schedule, **kwargs)
@@ -955,9 +1143,14 @@ class OrbitWarsTransformerPolicyV3(ActorCriticPolicy):
 
     def _build(self, lr_schedule: Schedule) -> None:
         self._build_mlp_extractor()
-        self.action_net = _PerPlanetActionNetV3(self.d_model)
+        self.action_net = _PerPlanetActionNetV3(
+            self.d_model,
+            use_relation_target_keys=self.use_relation_target_keys,
+            use_source_conditioned_targets=self.use_source_conditioned_targets,
+        )
+        critic_dim = self.mlp_extractor.latent_dim_vf
         self.value_net = nn.Sequential(
-            nn.Linear(self.d_model, self.d_model),
+            nn.Linear(critic_dim, self.d_model),
             nn.ReLU(),
             nn.Linear(self.d_model, 1),
         )
@@ -1023,18 +1216,27 @@ class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
         nhead: int = 4,
         num_layers: int = 3,
         dropout: float = 0.0,
+        use_reachability_summary: bool = False,
+        use_relation_target_keys: bool = False,
+        use_source_conditioned_targets: bool = False,
         log_std_init: float = 0.0,
         log_std_min: float = -4.0,
         log_std_max: float = 0.0,
         **kwargs,
     ):
         self.d_model = d_model
+        self.use_relation_target_keys = bool(use_relation_target_keys)
+        self.use_source_conditioned_targets = bool(use_source_conditioned_targets)
         self.clip_action_net_separately = True
         self.clip_actor_features_with_action_net = True
         _ = (log_std_init, log_std_min, log_std_max)
         kwargs["features_extractor_class"] = EntityTransformerExtractorV3
         kwargs["features_extractor_kwargs"] = dict(
-            d_model=d_model, nhead=nhead, num_layers=num_layers, dropout=dropout
+            d_model=d_model,
+            nhead=nhead,
+            num_layers=num_layers,
+            dropout=dropout,
+            use_reachability_summary=use_reachability_summary,
         )
         kwargs["net_arch"] = []
         super().__init__(observation_space, action_space, lr_schedule, **kwargs)
@@ -1044,9 +1246,14 @@ class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
 
     def _build(self, lr_schedule: Schedule) -> None:
         self._build_mlp_extractor()
-        self.action_net = _PerPlanetActionNetV3_1(self.d_model)
+        self.action_net = _PerPlanetActionNetV3_1(
+            self.d_model,
+            use_relation_target_keys=self.use_relation_target_keys,
+            use_source_conditioned_targets=self.use_source_conditioned_targets,
+        )
+        critic_dim = self.mlp_extractor.latent_dim_vf
         self.value_net = nn.Sequential(
-            nn.Linear(self.d_model, self.d_model),
+            nn.Linear(critic_dim, self.d_model),
             nn.ReLU(),
             nn.Linear(self.d_model, 1),
         )

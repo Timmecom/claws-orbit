@@ -82,14 +82,14 @@ EPISODE_INFO_KEYS = (
     "planet_losses",
 )
 
-STEPS_PER_GEN = 2_000_000
+STEPS_PER_GEN = 5_000_000
 SELF_PLAY_FALLBACK = "rust_random"
-DEFAULT_BETA = 0.1
+DEFAULT_BETA = 0.05
 
 TRANSFORMER_KWARGS = dict(
-    d_model=64,
+    d_model=128,
     nhead=4,
-    num_layers=3,
+    num_layers=2,
     dropout=0.0,
 )
 
@@ -102,127 +102,492 @@ V2_RULE_NAMES = tuple(sorted(V2_RULE_BASED_OPPONENTS.keys()))
 
 PHASES: list[dict[str, Any]] = [
     {
-        "name": "Phase 1 — Direct Noop",
-        "gen_count": 4,#0-3
+        "name": "Testing Phase",
+        "gen_count": 13, #0-12
         "opponents": [
-            "direct_noop"
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": None,#0.02,
-    },
-    {
-        "name": "Phase 2 — Grinding 1",
-        "gen_count": 2,#4-5
-        "opponents": [
-            "direct_noop",
             "rust_rule:pressure",
             "rust_rule:greedy_expand",
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.008,
-        "target_kl": 0.02,
-        "mix_opponents_per_episode": True,
-    },
-    {
-        "name": "Phase 3 — Direct Noop II",
-        "gen_count": 1,#6
-        "opponents": [
-            "direct_noop"
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": 0.02,
-    },
-    {
-        "name": "Phase 4 — Grinding 2a",
-        "gen_count": 2,#7-8
-        "opponents": [
-            "direct_noop",
-            "rust_rule:pressure",
-            "rust_rule:greedy_expand",
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.008,
-        "target_kl": 0.02,
-        "mix_opponents_per_episode": True,
-    },
-    {
-        "name": "Phase 4 — Grinding 2b",
-        "gen_count": 4,#9-12
-        "opponents": [
-            "direct_noop",
-            "rust_rule:pressure",
-            "rust_rule:greedy_expand",
+            # "rust_random",
             "rust_rule:bleed_basic",
             "rust_rule:bleed_03b",
             "rust_rule:bleed_03h",
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.008,
-        "target_kl": 0.05,
-        "mix_opponents_per_episode": True,
-    },
-    {
-        "name": "Phase 4 — Direct Noop III",
-        "gen_count": 1,#13
-        "opponents": [
             "direct_noop"
             ],
-        "num_players": "both",
-        "p_2p": 0.54,
+        "num_players": 2,
         "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": 0.02,
-    },
-    {
-        "name": "Phase 4 — Grinding 2c",
-        "gen_count": 4,#14-17
-        "single_gen_run": True,
-        "opponents": [
-            "direct_noop",
-            "rust_rule:pressure",
-            "rust_rule:greedy_expand",
-            "rust_rule:bleed_basic",
-            "rust_rule:bleed_03b",
-            # "rust_rule:bleed_03h",
-            ],
-        "num_players": "both",
-        "p_2p": 0.54,
-        "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": None,#0.02,
+        "beta": 0.05,
+        "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
     },
     {
-        "name": "Phase 4 — Grinding 2c2",
-        "gen_count": 4,#18-21
-        "single_gen_run": True,
+        "name": "Testing Phase II",
+        "gen_count": 2, #13-14
         "opponents": [
-            "direct_noop",
             "rust_rule:pressure",
             "rust_rule:greedy_expand",
+            # "rust_random",
             "rust_rule:bleed_basic",
             "rust_rule:bleed_03b",
             "rust_rule:bleed_03h",
+            "direct_noop"
             ],
-        "num_players": 2,#"both",
-        # "p_2p": 0.54,
+        "num_players": "both",
+        "p_2p": 0.8,
         "log_std_init": None,
-        "ent_coef": 0.01,
-        "target_kl": None,#0.02,
+        "beta": 0.05,
+        "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
     },
+    {
+        "name": "Testing Phase III",
+        "gen_count": 4, #15-18
+        "opponents": [
+            "rust_rule:pressure",
+            "rust_rule:greedy_expand",
+            # "rust_random",
+            "rust_rule:bleed_basic",
+            "rust_rule:bleed_03b",
+            "rust_rule:bleed_03h",
+            "direct_noop"
+            ],
+        "num_players": "both",
+        "p_2p": 0.65,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 1,# 19
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_4.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_6.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                ],
+                "promoted_weight": 1.0
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 2,# 20-21
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_4.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_10.zip",
+                ],
+                "promoted_weight": 1.0
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 4,# 22-25
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 1.0
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 1,# 26
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_22.zip",
+                ],
+                "promoted_weight": 1.0
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2,# 27-28
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.65,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2,# 29-30
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.55,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2,# 31-32
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Testing Phase VI",
+        "gen_count": 2,# 33-34
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.35,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    # {
+    #     "name": "Phase 1 — Direct Noop",
+    #     "gen_count": 7,#0-6
+    #     "opponents": [
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_random",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         "rust_rule:bleed_03h",
+    #         "direct_noop"
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.001,
+    #     "target_kl": None,#0.02,
+    # },
+    # {
+    #     "name": "V1 self pool",
+    #     "gen_count": 2,# 7-8
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "latest_weight": 0.8,
+    #             "recent_k": 0,
+    #             "recent_weight": -0.2,
+    #             "rust_rules": ["bleed_03h"],
+    #             "rust_rule_weight": -0.02,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stroke1__77.zip",
+    #             ],
+    #             "promoted_weight": -0.88
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.001,
+    #     "target_kl": None,
+    # },
+    # {
+    #     "name": "V1.1 self pool",
+    #     "gen_count": 2,# 9-10
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "latest_weight": 0.8,
+    #             "recent_k": 0,
+    #             "recent_weight": -0.2,
+    #             "rust_rules": ["bleed_03h"],
+    #             "rust_rule_weight": -0.02,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stroke1__77.zip",
+    #             ],
+    #             "promoted_weight": -0.88
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.80,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.001,
+    #     "target_kl": None,
+    # },
+    # {
+    #     "name": "Phase 2 — Grinding 2",
+    #     "gen_count": 8,#11-18
+    #     "opponents": [
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_random",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         "rust_rule:bleed_03h",
+    #         "direct_noop",
+    #         "direct_noop"
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.001,
+    #     "target_kl": 0.008,#0.02,
+    # },
+    # {
+    #     "name": "Phase 2 — Grinding 1",
+    #     "gen_count": 2,#4-5
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.008,
+    #     "target_kl": 0.02,
+    #     "mix_opponents_per_episode": True,
+    # },
+    # {
+    #     "name": "Phase 3 — Direct Noop II",
+    #     "gen_count": 1,#6
+    #     "opponents": [
+    #         "direct_noop"
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    # },
+    # {
+    #     "name": "Phase 4 — Grinding 2a",
+    #     "gen_count": 2,#7-8
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.008,
+    #     "target_kl": 0.02,
+    #     "mix_opponents_per_episode": True,
+    # },
+    # {
+    #     "name": "Phase 4 — Grinding 2b",
+    #     "gen_count": 4,#9-12
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         "rust_rule:bleed_03h",
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.008,
+    #     "target_kl": 0.05,
+    #     "mix_opponents_per_episode": True,
+    # },
+    # {
+    #     "name": "Phase 4 — Direct Noop III",
+    #     "gen_count": 1,#13
+    #     "opponents": [
+    #         "direct_noop"
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": 0.02,
+    # },
+    # {
+    #     "name": "Phase 4 — Grinding 2c",
+    #     "gen_count": 4,#14-17
+    #     "single_gen_run": True,
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         # "rust_rule:bleed_03h",
+    #         ],
+    #     "num_players": "both",
+    #     "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": None,#0.02,
+    #     "mix_opponents_per_episode": True,
+    # },
+    # {
+    #     "name": "Phase 4 — Grinding 2c2",
+    #     "gen_count": 4,#18-21
+    #     "single_gen_run": True,
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         "rust_rule:bleed_03h",
+    #         ],
+    #     "num_players": 2,#"both",
+    #     # "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": None,#0.02,
+    #     "mix_opponents_per_episode": True,
+    # },
+    # {
+    #     "name": "Phase 4 — Grinding 2c3",
+    #     "gen_count": 4,#22-25
+    #     "single_gen_run": True,
+    #     "opponents": [
+    #         "direct_noop",
+    #         "rust_rule:pressure",
+    #         "rust_rule:greedy_expand",
+    #         "rust_rule:bleed_basic",
+    #         "rust_rule:bleed_03b",
+    #         "rust_rule:bleed_03h",
+    #         ],
+    #     "num_players": 2,#"both",
+    #     # "p_2p": 0.54,
+    #     "log_std_init": None,
+    #     "ent_coef": 0.01,
+    #     "target_kl": None,#0.02,
+    #     "mix_opponents_per_episode": True,
+    # },
     # {
     #     "name": "Phase 4 — Grinding 2c2",
     #     "gen_count": 0,#18-21
@@ -402,30 +767,30 @@ PHASES: list[dict[str, Any]] = [
     # #     "target_kl": 0.015,
     # # },
     # {
-    #     "name": "V3 self pool",
-    #     "gen_count": 6,# 78 - 83
+    #     "name": "V1 self pool",
+    #     "gen_count": 10,# 78 - 83
     #     "opponents": [
     #         {
     #             "type": "self_pool",
-    #             "latest_weight": 0.1,
+    #             "latest_weight": 0.8,
     #             "recent_k": 0,
-    #             "recent_weight": -0.1,
+    #             "recent_weight": -0.2,
     #             "rust_rules": ["bleed_03h"],
-    #             "rust_rule_weight": 0.02,
+    #             "rust_rule_weight": -0.02,
     #             "promoted_models": [
     #                 "/rl/checkpoints/v3/stroke1__77.zip",
     #                 # "/rl/checkpoints/v3/stroke1__18.zip",
     #                 # "/rl/checkpoints/v3/stroke1__56.zip",
     #                 # "/rl/checkpoints/v3/stroke1__21.zip"
     #             ],
-    #             "promoted_weight": 0.88
+    #             "promoted_weight": -0.88
     #         }
     #     ],
-    #     "num_players": 4,
-    #     "learner_seat_mode": "random_0_1",
+    #     "num_players": 2,
+    #     # "learner_seat_mode": "random_0_1",
     #     "log_std_init": None,
     #     "ent_coef": 0.06,
-    #     "target_kl": 0.01,
+    #     "target_kl": 0.02,
     # },
     # {
     #     "name": "V3.2 self pool",
@@ -1740,6 +2105,7 @@ def build_checkpoint_metadata(
     num_players: int | str,
     total_timesteps: int,
     checkpoint_kind: str,
+    obs_mode: str = "full",
 ) -> dict:
     return {
         "run_name": run_name,
@@ -1755,6 +2121,7 @@ def build_checkpoint_metadata(
         "recommended_policy_mode": "stochastic",
         "source": "python_version/train_v3.py",
         "space_version": "v3.1" if V3_1 else "v3",
+        "obs_mode": str(obs_mode),
     }
 
 
@@ -1766,9 +2133,48 @@ def main() -> None:
     parser.add_argument("--num-envs", type=int, default=128)
     parser.add_argument("--load-model", type=str, default=None)
     parser.add_argument("--start-gen", type=int, default=0)
-    parser.add_argument("--n-steps", type=int, default=0)
+    parser.add_argument("--n-steps", type=int, default=256)
     parser.add_argument("--batch-size", type=int, default=4096)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
+    parser.add_argument("--nhead", type=int, default=TRANSFORMER_KWARGS["nhead"])
+    parser.add_argument("--num-layers", type=int, default=TRANSFORMER_KWARGS["num_layers"])
+    parser.add_argument("--dropout", type=float, default=TRANSFORMER_KWARGS["dropout"])
+    parser.add_argument(
+        "--use-reachability-summary",
+        action="store_true",
+        help="Inject per-source V3/V3.1 target-mask reachability summaries into planet token embeddings.",
+    )
+    parser.add_argument(
+        "--use-relation-target-keys",
+        action="store_true",
+        help="Use separate own-target and enemy-target key projections in the V3/V3.1 target head.",
+    )
+    parser.add_argument(
+        "--use-source-conditioned-targets",
+        action="store_true",
+        help="Score each V3/V3.1 target from an explicit source-target pair representation.",
+    )
+    parser.add_argument(
+        "--v3-core-only-obs",
+        action="store_true",
+        help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
+    )
+    parser.add_argument("--n-epochs", type=int, default=2)
+    parser.add_argument("--clip-range", type=float, default=0.2)
+    parser.add_argument("--vf-coef", type=float, default=0.5)
+    parser.add_argument(
+        "--shaping-beta-override",
+        type=float,
+        default=None,
+        help="Override the active phase shaping beta for an isolated experiment without editing PHASES.",
+    )
+    parser.add_argument(
+        "--ent-coef-override",
+        type=float,
+        default=None,
+        help="Override the active phase entropy coefficient for an isolated experiment without editing PHASES.",
+    )
     parser.add_argument("--checkpoints-per-gen", type=int, default=5)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/v3")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
@@ -1789,6 +2195,12 @@ def main() -> None:
         help="Reuse VecNormalize within the same phase, fresh on phase transitions. Default: True.",
     )
     parser.add_argument(
+        "--normalize-reward",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Normalize rewards with VecNormalize. Default: False (exp071 profile).",
+    )
+    parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
@@ -1802,6 +2214,10 @@ def main() -> None:
         raise ValueError("--checkpoints-per-gen must be >= 1")
     if args.promoted_sample_k < 0:
         raise ValueError("--promoted-sample-k must be >= 0; use 0 to keep all promoted models")
+    if args.shaping_beta_override is not None and not (0.0 <= args.shaping_beta_override <= 1.0):
+        raise ValueError("--shaping-beta-override must be in [0, 1]")
+    if args.ent_coef_override is not None and args.ent_coef_override < 0.0:
+        raise ValueError("--ent-coef-override must be >= 0")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
@@ -1817,6 +2233,15 @@ def main() -> None:
     print(f"  Envs           : {args.num_envs}")
     print(f"  n_steps        : {auto_n_steps}  (rollout = {args.num_envs * auto_n_steps:,})")
     print(f"  batch_size     : {args.batch_size}")
+    print(
+        f"  transformer    : d_model={args.d_model} nhead={args.nhead} "
+        f"layers={args.num_layers} dropout={args.dropout} "
+        f"reach_summary={args.use_reachability_summary} "
+        f"relation_keys={args.use_relation_target_keys} "
+        f"source_conditioned_targets={args.use_source_conditioned_targets} "
+        f"obs_mode={'v2_core_only' if args.v3_core_only_obs else 'full'}"
+    )
+    print(f"  PPO update     : n_epochs={args.n_epochs} clip_range={args.clip_range} vf_coef={args.vf_coef}")
     print(f"  promoted sample: k={args.promoted_sample_k}  seed={args.promoted_sample_seed}  (0 = all)")
     print(f"  total_timesteps: {args.total_timesteps:,}")
     print(f"  checkpoints/gen: {args.checkpoints_per_gen}")
@@ -1826,7 +2251,11 @@ def main() -> None:
         _rew_mode = "reuse within phase, fresh on phase transition"
     else:
         _rew_mode = "fresh per generation"
-    print(f"  reward stats   : {_rew_mode}")
+    print(f"  reward stats   : {_rew_mode}; norm_reward={args.normalize_reward}")
+    if args.shaping_beta_override is not None:
+        print(f"  beta override  : {args.shaping_beta_override:.4f}")
+    if args.ent_coef_override is not None:
+        print(f"  ent override   : {args.ent_coef_override:.6f}")
     print(f"  optimizer      : {'fresh per generation' if args.fresh_optimizer_per_gen else 'carry across generations'}")
     print(f"  total vgens    : {total_virtual_gens}  (schedule entries={len(gen_schedule)}, start={args.start_gen})")
     print("=" * 68)
@@ -1882,8 +2311,14 @@ def main() -> None:
         if sched["num_players"] == "both":
             print(f"  p_2p        : {sched['p_2p']:.3f}")
         print(f"  Learner Seat: {sched['learner_seat_mode']}")
-        print(f"  beta        : {sched['beta']:.4f}")
-        print(f"  ent_coef    : {sched['ent_coef']}")
+        effective_beta = (
+            float(args.shaping_beta_override)
+            if args.shaping_beta_override is not None
+            else float(sched["beta"])
+        )
+        print(f"  beta        : {effective_beta:.4f}" + ("  (override)" if args.shaping_beta_override is not None else ""))
+        ent_coef = args.ent_coef_override if args.ent_coef_override is not None else sched["ent_coef"]
+        print(f"  ent_coef    : {ent_coef}" + ("  (override)" if args.ent_coef_override is not None else ""))
         print(f"  target_kl   : {sched['target_kl']}")
         print("=" * 68)
 
@@ -1915,6 +2350,7 @@ def main() -> None:
                     learner_seat_mode=seat_mode,
                     minimal_infos=not _FULL_INFOS,
                     v3_1=V3_1,
+                    v3_core_only_obs=args.v3_core_only_obs,
                 )
 
             vec = MixedNumPlayersVecEnv(
@@ -1946,6 +2382,7 @@ def main() -> None:
                 learner_seat_mode=sched["learner_seat_mode"],
                 minimal_infos=not _FULL_INFOS,
                 v3_1=V3_1,
+                v3_core_only_obs=args.v3_core_only_obs,
             )
         log_cuda_memory(f"gen {gen} after pool build", device=device)
         env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)
@@ -1965,7 +2402,7 @@ def main() -> None:
             reuse_reason = "same phase" if not args.reuse_vecnormalize else "global reuse"
             print(f"  [vecnormalize] Loaded reward stats from {prior_vecnorm} ({reuse_reason})")
         else:
-            env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0, gamma=0.9975)
+            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=0.9975)
             if gen == 0:
                 reason = "first generation"
             elif not should_reuse:
@@ -1973,8 +2410,16 @@ def main() -> None:
             else:
                 reason = "no prior stats found"
             print(f"  [vecnormalize] Fresh reward stats ({reason})")
-        apply_phase_beta(env, sched["beta"])
-        print(f"  [phase] shaping beta = {sched['beta']:.4f}")
+        effective_beta = (
+            float(args.shaping_beta_override)
+            if args.shaping_beta_override is not None
+            else float(sched["beta"])
+        )
+        apply_phase_beta(env, effective_beta)
+        if args.shaping_beta_override is not None:
+            print(f"  [phase] shaping beta = {effective_beta:.4f} (override; phase beta {sched['beta']:.4f})")
+        else:
+            print(f"  [phase] shaping beta = {effective_beta:.4f}")
 
         ppo_kwargs = dict(
             policy=ActivePolicyClass,
@@ -1985,14 +2430,23 @@ def main() -> None:
             learning_rate=args.learning_rate,
             n_steps=auto_n_steps,
             batch_size=args.batch_size,
-            n_epochs=2,
+            n_epochs=args.n_epochs,
             gamma=0.9975,
             gae_lambda=0.95,
-            clip_range=0.2,
+            clip_range=args.clip_range,
             clip_range_vf=None,
             normalize_advantage=True,
-            ent_coef=sched["ent_coef"],
-            policy_kwargs={**TRANSFORMER_KWARGS},
+            vf_coef=args.vf_coef,
+            ent_coef=ent_coef,
+            policy_kwargs=dict(
+                d_model=args.d_model,
+                nhead=args.nhead,
+                num_layers=args.num_layers,
+                dropout=args.dropout,
+                use_reachability_summary=args.use_reachability_summary,
+                use_relation_target_keys=args.use_relation_target_keys,
+                use_source_conditioned_targets=args.use_source_conditioned_targets,
+            ),
         )
         if sched["target_kl"] is not None:
             ppo_kwargs["target_kl"] = sched["target_kl"]
@@ -2059,6 +2513,7 @@ def main() -> None:
                         num_players=sched["num_players"],
                         total_timesteps=num_timesteps,
                         checkpoint_kind=checkpoint_kind,
+                        obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                     )
                 return _factory
 
@@ -2086,6 +2541,7 @@ def main() -> None:
                 num_players=sched["num_players"],
                 total_timesteps=num_timesteps,
                 checkpoint_kind=checkpoint_kind,
+                obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),

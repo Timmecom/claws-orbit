@@ -157,6 +157,14 @@ class Competitor:
     def act(self, obs_batch: np.ndarray) -> np.ndarray:
         d = self._dims
         obs_batch = np.asarray(obs_batch, dtype=np.float32).reshape(-1, d["obs_dim"])
+        if (
+            self.space_version in ("v3", "v3.1")
+            and self.metadata is not None
+            and self.metadata.get("obs_mode") == "v2_core_only"
+        ):
+            from orbit_env_v3 import zero_v3_non_core_obs_np
+
+            obs_batch = zero_v3_non_core_obs_np(obs_batch)
         batched = self.actor(obs_batch[:, None, :])
         return np.asarray(batched[:, 0], dtype=np.float32).reshape(
             -1, d["max_planets"], d["action_channels"]

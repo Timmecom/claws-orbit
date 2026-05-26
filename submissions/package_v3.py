@@ -190,7 +190,12 @@ def transform_orbit_env_v3(src: str, consts: dict, is_v3_1: bool = False) -> str
     )
 
 
-def _render_main_v3(deterministic: bool, require_rust_obs: bool, is_v3_1: bool = False) -> str:
+def _render_main_v3(
+    deterministic: bool,
+    require_rust_obs: bool,
+    is_v3_1: bool = False,
+    policy_kwargs: dict | None = None,
+) -> str:
     path = Path(__file__).resolve().parent / _MAIN_TEMPLATE_FILENAME
     if not path.exists():
         raise SystemExit(f"V3 main.py template not found at {path}")
@@ -234,6 +239,7 @@ def _render_main_v3(deterministic: bool, require_rust_obs: bool, is_v3_1: bool =
         "TARGET_INDEX_DIM": int(consts["V3_TARGET_INDEX_DIM"]),
         "ACTION_CHANNELS": action_channels,
         "V3_1_MODE": is_v3_1,
+        "POLICY_KWARGS": policy_kwargs or {},
     }
     for name, value in replacements.items():
         rendered = rendered.replace(f"{{{{{name}}}}}", repr(value))
@@ -251,6 +257,30 @@ def _read_meta(zip_path: Path) -> dict:
         return json.loads(sidecar.read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+def _read_checkpoint_data(zip_path: Path) -> dict:
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            return json.loads(zf.read("data"))
+    except Exception:
+        return {}
+
+
+def _extract_policy_kwargs(ckpt_data: dict) -> dict:
+    raw = ckpt_data.get("policy_kwargs")
+    if not isinstance(raw, dict):
+        return {}
+    allowed = {
+        "d_model",
+        "nhead",
+        "num_layers",
+        "dropout",
+        "use_reachability_summary",
+        "use_relation_target_keys",
+        "use_source_conditioned_targets",
+    }
+    return {key: raw[key] for key in allowed if key in raw}
 
 
 def _native_extension_files(pkg_dir: Path) -> list[Path]:
@@ -461,6 +491,7 @@ def main() -> None:
 
     consts = capture_constants()
     meta = _read_meta(ckpt)
+    policy_kwargs = _extract_policy_kwargs(_read_checkpoint_data(ckpt))
     is_v3_1 = meta.get("space_version") == "v3.1"
     deterministic, mode_source = resolve_policy_mode(args.policy_mode, meta)
     version_tag = "v3_1" if is_v3_1 else "v3"
@@ -525,6 +556,7 @@ def main() -> None:
             deterministic,
             require_rust_obs=rust_bundled and not args.allow_python_obs_fallback,
             is_v3_1=is_v3_1,
+            policy_kwargs=policy_kwargs,
         )
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package_v3] generated main.py ({len(main_src):,} chars)")
