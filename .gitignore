@@ -45,6 +45,9 @@ CHECKLIST.md
 testing.txt
 test_agents_v1/Tounament Logs.md
 
+*.err.log
+*.out.log
+
 audit/
 
 answering_jane.py
