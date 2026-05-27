@@ -340,7 +340,7 @@ PHASES: list[dict[str, Any]] = [
     },
     {
         "name": "Testing Phase V",
-        "gen_count": 2, # 31-32
+        "gen_count": 5, # 31-35
         "opponents": [
             {
                 "type": "self_pool",
@@ -350,8 +350,8 @@ PHASES: list[dict[str, Any]] = [
                 "rust_rules": ["bleed_03h"],
                 "rust_rule_weight": 0.1,
                 "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_19.zip",
                     f"{CKPT_DIR}/stoke_testing_2_25.zip",
-                    f"{CKPT_DIR}/stoke_testing_2_27.zip",
                     f"{CKPT_DIR}/stoke_testing_2_30.zip",
                 ],
                 "promoted_weight": 0.9,
@@ -367,7 +367,7 @@ PHASES: list[dict[str, Any]] = [
     },
     {
         "name": "Testing Phase VI",
-        "gen_count": 5, # 33-37
+        "gen_count": 5, # 36-40
         "opponents": [
             {
                 "type": "self_pool",
@@ -393,7 +393,7 @@ PHASES: list[dict[str, Any]] = [
     },
     {
         "name": "Testing Phase VII",
-        "gen_count": 5, # 38-42
+        "gen_count": 5, # 41-45
         "opponents": [
             {
                 "type": "self_pool",
@@ -1464,12 +1464,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="V3 self-play curriculum over Rust OrbitWars (A100).")
     parser.add_argument("--run-name", type=str, default="v3_a100__")
     parser.add_argument("--total-timesteps", type=int, default=STEPS_PER_GEN)
-    parser.add_argument("--num-envs", type=int, default=1024)
+    parser.add_argument("--num-envs", type=int, default=256)
     parser.add_argument("--load-model", type=str, default=None)
     parser.add_argument("--start-gen", type=int, default=0)
-    parser.add_argument("--n-steps", type=int, default=512)
-    parser.add_argument("--batch-size", type=int, default=16384)
-    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--n-steps", type=int, default=256)
+    parser.add_argument("--batch-size", type=int, default=8192)
+    parser.add_argument("--learning-rate", type=float, default=1.2e-4)
     parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
     parser.add_argument("--nhead", type=int, default=TRANSFORMER_KWARGS["nhead"])
     parser.add_argument("--num-layers", type=int, default=TRANSFORMER_KWARGS["num_layers"])
@@ -1494,7 +1494,7 @@ def main() -> None:
         action="store_true",
         help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
     )
-    parser.add_argument("--n-epochs", type=int, default=4)
+    parser.add_argument("--n-epochs", type=int, default=2)
     parser.add_argument("--clip-range", type=float, default=0.2)
     parser.add_argument("--vf-coef", type=float, default=0.5)
     parser.add_argument(
