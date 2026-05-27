@@ -93,7 +93,7 @@ def main() -> int:
     )
     try:
         assert proc.stdout is not None
-        for line in proc.stdout:
+        for line in iter(proc.stdout.readline, ""):
             sys.stdout.write(line)
             sys.stdout.flush()
             for m in KV_PATTERN.finditer(line):

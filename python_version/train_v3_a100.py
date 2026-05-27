@@ -1514,7 +1514,7 @@ def main() -> None:
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
     parser.add_argument("--opponent-device", type=str, default="cuda")
     parser.add_argument("--num-rayon-threads", type=int, default=28)
-    parser.add_argument("--compile-policy", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--compile-policy", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--promoted-sample-k", type=int, default=4,
                         help="Randomly sample this many promoted checkpoint models per generation. 0 = use all promoted models.")
     parser.add_argument("--promoted-sample-seed", type=int, default=1337,
