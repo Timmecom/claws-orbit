@@ -1,0 +1,10 @@
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /home/st6324034/.netrc.
+wandb: Currently logged in as: orbit2026kaggle (orbit2026kaggle-japan-today) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.27.0
+wandb: Run data is saved locally in /home/st6324034/orbit/claws-orbit/wandb/run-20260527_180052-w3plbt0e
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run stoke_testing_2_backfill
+wandb: ⭐️ View project at https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl
+wandb: 🚀 View run at https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl/runs/w3plbt0e
+[logtail] run url: https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl/runs/w3plbt0e
+[logtail] backfill done: 282 blocks logged, cum_step=18481152

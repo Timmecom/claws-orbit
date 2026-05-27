@@ -1,0 +1,16 @@
+{
+  "run_name": "stoke_testing_2_",
+  "generation": 32,
+  "phase_index": 9,
+  "phase_name": "Testing Phase V",
+  "opponent_tag": "pool[v3_self_pool[k=0]]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": "both",
+  "total_timesteps": 5000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3_a100.py",
+  "space_version": "v3.1",
+  "obs_mode": "full"
+}

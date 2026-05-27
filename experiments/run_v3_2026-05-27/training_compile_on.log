@@ -1,0 +1,344 @@
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /home/st6324034/.netrc.
+wandb: Currently logged in as: orbit2026kaggle (orbit2026kaggle-japan-today) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: setting up run 1g8a35d0
+wandb: Tracking run with wandb version 0.27.0
+wandb: Run data is saved locally in /home/st6324034/orbit/claws-orbit/wandb/run-20260527_121044-1g8a35d0
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run stoke_testing_2_
+wandb: ⭐️ View project at https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl
+wandb: 🚀 View run at https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl/runs/1g8a35d0
+[wandb-wrap] run url: https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl/runs/1g8a35d0
+[wandb-wrap] train_script: /home/st6324034/orbit/claws-orbit/python_version/train_v3_a100.py
+[wandb-wrap] exec: /home/st6324034/orbit/claws-orbit/.venv/bin/python -u /home/st6324034/orbit/claws-orbit/python_version/train_v3_a100.py --run-name stoke_testing_2_ --run-name stoke_testing_2_ --load-model experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip --start-gen 31 --save-dir experiments/run_v3_2026-05-27/checkpoints --log-dir experiments/run_v3_2026-05-27/tb_logs
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+Users of this version of Gym should be able to simply replace 'import gym' with 'import gymnasium as gym' in the vast majority of cases.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+====================================================================
+  V3 trainer     : python_version/train_v3_a100.py
+  PyTorch device : CUDA
+  GPU            : NVIDIA A100 80GB PCIe MIG 7g.79gb
+  Envs           : 1024
+  n_steps        : 512  (rollout = 524,288)
+  batch_size     : 16384
+  transformer    : d_model=128 nhead=4 layers=2 dropout=0.0 reach_summary=False relation_keys=False source_conditioned_targets=False obs_mode=full
+  PPO update     : n_epochs=4 clip_range=0.2 vf_coef=0.5
+  promoted sample: k=4  seed=1337  (0 = all)
+  total_timesteps: 5,000,000
+  checkpoints/gen: 5
+  reward stats   : reuse within phase, fresh on phase transition; norm_reward=False
+  optimizer      : carry across generations
+  Rayon threads  : 28
+  compile_policy : True
+  TF32           : cudnn=True  matmul=True
+  total vgens    : 43  (schedule entries=43, start=31)
+====================================================================
+    vgen   0     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   1     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   2     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   3     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   4     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   5     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   6     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   7     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   8     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen   9     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen  10     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen  11     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen  12     | Testing Phase                opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=2 ent=0.001 kl=None
+    vgen  13     | Testing Phase II             opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  14     | Testing Phase II             opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  15     | Testing Phase III            opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  16     | Testing Phase III            opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  17     | Testing Phase III            opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  18     | Testing Phase III            opp='pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  19     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  20     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  21     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  22     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  23     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  24     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  25     | Testing Phase IV             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  26     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  27     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  28     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  29     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  30     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  31     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None  <--
+    vgen  32     | Testing Phase V              opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  33     | Testing Phase VI             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  34     | Testing Phase VI             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  35     | Testing Phase VI             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  36     | Testing Phase VI             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  37     | Testing Phase VI             opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  38     | Testing Phase VII            opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  39     | Testing Phase VII            opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  40     | Testing Phase VII            opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  41     | Testing Phase VII            opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+    vgen  42     | Testing Phase VII            opp='pool[v3_self_pool[k=0]]' mode=mixed_phase_pool seat=fixed_0    p=both ent=0.001 kl=None
+====================================================================
+
+====================================================================
+  GEN  31 | Testing Phase V
+  Opponent    : 'pool[v3_self_pool[k=0]]'
+  Num Players : both
+  p_2p        : 0.450
+  Learner Seat: fixed_0
+  beta        : 0.0500
+  ent_coef    : 0.001
+  target_kl   : None
+====================================================================
+  [cuda mem] gen 31 before pool build: allocated=0.00 GiB reserved=0.00 GiB
+  [phase-opponent-pool-v3] materializing 4 entries for generation 31
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:rust_rule:bleed_03h  source=phase[0]:self_pool:rust_rule
+  [phase-opponent-pool-v3] V3 checkpoint opponents on cuda: 3
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip
+  [phase-opponent-pool-v3] members:
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:rust_rule:bleed_03h                           weight=0.100  obs=rust_rule  from=phase[0]:self_pool:rust_rule
+  [phase-opponent-pool-v3] needs_v2_obs=False
+  [phase-opponent-pool-v3] materializing 4 entries for generation 31
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip  source=phase[0]:self_pool:promoted[3/3]
+    candidate: self_pool:rust_rule:bleed_03h  source=phase[0]:self_pool:rust_rule
+  [phase-opponent-pool-v3] V3 checkpoint opponents on cuda: 3
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip
+    * self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip
+  [phase-opponent-pool-v3] members:
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:promoted:experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip weight=0.300  obs=v3  from=phase[0]:self_pool:promoted[3/3]
+    - self_pool:rust_rule:bleed_03h                           weight=0.100  obs=rust_rule  from=phase[0]:self_pool:rust_rule
+  [phase-opponent-pool-v3] needs_v2_obs=False
+  [cuda mem] gen 31 after pool build: allocated=0.00 GiB reserved=0.00 GiB
+  [vecnormalize] Fresh reward stats (phase transition)
+  [phase] shaping beta = 0.0500
+  [load model] Initializing V3 policy from experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip
+Using cuda device
+  [compile] policy compiled with torch.compile(mode='reduce-overhead')
+  Training for 5,000,000 steps (TB tag: gen31_Testing_Phase_V)
+Logging to experiments/run_v3_2026-05-27/tb_logs/stoke_testing_2_/gen31_Testing_Phase_V_10
+Traceback (most recent call last):
+  File "/home/st6324034/orbit/claws-orbit/python_version/train_v3_a100.py", line 1932, in <module>
+    main()
+  File "/home/st6324034/orbit/claws-orbit/python_version/train_v3_a100.py", line 1904, in main
+    model.learn(
+  File "/home/st6324034/orbit/claws-orbit/python_version/sb4/ppo/ppo.py", line 337, in learn
+    return super().learn(
+           ^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/python_version/sb4/common/on_policy_algorithm.py", line 324, in learn
+    continue_training = self.collect_rollouts(self.env, callback, self.rollout_buffer, n_rollout_steps=self.n_steps)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/python_version/sb4/common/on_policy_algorithm.py", line 202, in collect_rollouts
+    actions, values, log_probs = self.policy(obs_tensor)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1553, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1562, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 433, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1553, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1562, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 1116, in __call__
+    return self._torchdynamo_orig_callable(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 948, in __call__
+    result = self._inner_convert(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 472, in __call__
+    return _compile(
+           ^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_utils_internal.py", line 84, in wrapper_function
+    return StrobelightCompileTimeProfiler.profile_compile_time(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_strobelight/compile_time_profiler.py", line 129, in profile_compile_time
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 817, in _compile
+    guarded_code = compile_inner(code, one_graph, hooks, transform)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 636, in compile_inner
+    out_code = transform_code_object(code, transform)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/bytecode_transformation.py", line 1185, in transform_code_object
+    transformations(instructions, code_options)
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 178, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/convert_frame.py", line 582, in transform
+    tracer.run()
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 2451, in run
+    super().run()
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 893, in run
+    while self.step():
+          ^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 805, in step
+    self.dispatch_table[inst.opcode](self, inst)
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 497, in wrapper
+    return handle_graph_break(self, inst, speculation.reason)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py", line 566, in handle_graph_break
+    self.output.compile_subgraph(self, reason=reason)
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/output_graph.py", line 1123, in compile_subgraph
+    self.compile_and_call_fx_graph(tx, pass2.graph_output_vars(), root)
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/output_graph.py", line 1318, in compile_and_call_fx_graph
+    compiled_fn = self.call_user_compiler(gm)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/output_graph.py", line 1409, in call_user_compiler
+    raise BackendCompilerFailed(self.compiler_fn, e).with_traceback(
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/output_graph.py", line 1390, in call_user_compiler
+    compiled_fn = compiler_fn(gm, self.example_inputs())
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/repro/after_dynamo.py", line 129, in __call__
+    compiled_gm = compiler_fn(gm, example_inputs)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/__init__.py", line 1951, in __call__
+    return compile_fx(model_, inputs_, config_patches=self.config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1261, in compile_fx
+    return compile_fx(
+           ^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1505, in compile_fx
+    return aot_autograd(
+           ^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/backends/common.py", line 69, in __call__
+    cg = aot_module_simplified(gm, example_inputs, **self.kwargs)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_functorch/aot_autograd.py", line 954, in aot_module_simplified
+    compiled_fn, _ = create_aot_dispatcher_function(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_functorch/aot_autograd.py", line 687, in create_aot_dispatcher_function
+    compiled_fn, fw_metadata = compiler_fn(
+                               ^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/jit_compile_runtime_wrappers.py", line 168, in aot_dispatch_base
+    compiled_fw = compiler(fw_module, updated_flat_args)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1410, in fw_compiler_base
+    return inner_compile(
+           ^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/repro/after_aot.py", line 84, in debug_wrapper
+    inner_compiled_fn = compiler_fn(gm, example_inputs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/debug.py", line 304, in inner
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 527, in compile_fx_inner
+    compiled_graph = fx_codegen_and_compile(
+                     ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/.pyenv/versions/3.12.13/lib/python3.12/contextlib.py", line 81, in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 831, in fx_codegen_and_compile
+    compiled_fn = graph.compile_to_fn()
+                  ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1751, in compile_to_fn
+    return self.compile_to_module().call
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py", line 231, in time_wrapper
+    r = func(*args, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1701, in compile_to_module
+    mod = PyCodeCache.load_by_key_path(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/codecache.py", line 3073, in load_by_key_path
+    mod = _reload_python_module(key, path)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/runtime/compile_tasks.py", line 45, in _reload_python_module
+    exec(code, mod.__dict__, mod.__dict__)
+  File "/tmp/torchinductor_st6324034/57/c57xidnq4jiu47rcjfvchpggd3hbkrbysm6lpvyzp4ukxqjwfytp.py", line 1877, in <module>
+    async_compile.wait(globals())
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/async_compile.py", line 247, in wait
+    scope[key] = result.result()
+                 ^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/codecache.py", line 3435, in result
+    self.kernel.precompile()
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/runtime/triton_heuristics.py", line 232, in precompile
+    compiled_binary, launcher = self._precompile_config(
+                                ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/torch/_inductor/runtime/triton_heuristics.py", line 440, in _precompile_config
+    binary._init_handles()
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py", line 376, in _init_handles
+    self.module, self.function, self.n_regs, self.n_spills = driver.active.utils.load_binary(
+                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch._dynamo.exc.BackendCompilerFailed: backend='inductor' raised:
+RuntimeError: Triton Error [CUDA]: device kernel image is invalid
+
+Set TORCH_LOGS="+dynamo" and TORCHDYNAMO_VERBOSE=1 for more information
+
+
+You can suppress this exception and fall back to eager by setting:
+    import torch._dynamo
+    torch._dynamo.config.suppress_errors = True
+
+Exception ignored in: <function tqdm.__del__ at 0x14dc68437560>
+Traceback (most recent call last):
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/tqdm/std.py", line 1148, in __del__
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/tqdm/rich.py", line 121, in close
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/progress.py", line 1190, in __exit__
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/progress.py", line 1176, in stop
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/live.py", line 165, in stop
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/live.py", line 276, in refresh
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/console.py", line 1705, in print
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/console.py", line 1557, in _collect_renderables
+  File "/home/st6324034/orbit/claws-orbit/.venv/lib/python3.12/site-packages/rich/protocol.py", line 27, in rich_cast
+ImportError: sys.meta_path is None, Python is likely shutting down
+wandb: updating run metadata
+wandb: uploading wandb-summary.json; uploading config.yaml; uploading output.log
+wandb: uploading summary, console lines 120-327
+wandb: 🚀 View run stoke_testing_2_ at: https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl/runs/1g8a35d0
+wandb: ⭐️ View project at: https://wandb.ai/orbit2026kaggle-japan-today/orbit-rl
+wandb: Synced 5 W&B file(s), 0 media file(s), 0 artifact file(s) and 0 other file(s)
+wandb: Find logs at: ./wandb/run-20260527_121044-1g8a35d0/logs
