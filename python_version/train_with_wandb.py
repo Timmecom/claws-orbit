@@ -36,7 +36,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 TRAIN_SCRIPT = REPO_ROOT / "python_version" / "train_v3_a100.py"
 
 # Match sb3 key=value rows like "|    ep_rew_mean     | -0.5     |"
-KV_PATTERN = re.compile(r"\|\s*([A-Za-z_][\w/]*)\s*\|\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*\|")
+# Key starts with [\w] not [A-Za-z_] so digit-prefixed keys like 2p/win_rate are captured.
+KV_PATTERN = re.compile(r"\|\s*([\w][\w/]*)\s*\|\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*\|")
 
 
 def main() -> int:
