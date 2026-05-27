@@ -363,7 +363,7 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.05,
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,
+        "target_kl": 0.01,
     },
     {
         "name": "Testing Phase VI",
@@ -389,7 +389,7 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.05,
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,
+        "target_kl": 0.01,
     },
     {
         "name": "Testing Phase VII",
@@ -415,7 +415,7 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.05,
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,
+        "target_kl": 0.01,
     },
 ]
 
