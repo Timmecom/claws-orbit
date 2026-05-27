@@ -1,0 +1,16 @@
+{
+  "run_name": "stoke_testing_2_",
+  "generation": 7,
+  "phase_index": 0,
+  "phase_name": "Testing Phase",
+  "opponent_tag": "pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:bleed_03h, direct_noop]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": 2,
+  "total_timesteps": 5000000,
+  "checkpoint_kind": "final",
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3.py",
+  "space_version": "v3.1",
+  "obs_mode": "full"
+}

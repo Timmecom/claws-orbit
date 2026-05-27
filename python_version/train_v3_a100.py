@@ -1,0 +1,1932 @@
+"""
+train_v3_a100.py - Phase-based V3 self-play curriculum over the Rust V3 env.
+
+A100 80GB variant of train_v3.py. Identical logic and curriculum, with
+defaults tuned for A100 + EPYC 7453 (28-core): larger batch sizes,
+more parallel envs, TF32 enabled, RAYON thread count, and optional
+torch.compile.
+"""
+from __future__ import annotations
+
+import argparse
+import gc
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import sys
+from typing import Any
+
+def _early_cli_int(flag: str, default: int) -> int:
+    prefix = f"{flag}="
+    argv = sys.argv[1:]
+    for idx, token in enumerate(argv):
+        if token == flag and idx + 1 < len(argv):
+            try:
+                return int(argv[idx + 1])
+            except ValueError:
+                return default
+        if token.startswith(prefix):
+            try:
+                return int(token[len(prefix):])
+            except ValueError:
+                return default
+    return default
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) in sys.path:
+    sys.path.remove(str(THIS_DIR))
+sys.path.insert(0, str(THIS_DIR))
+for module_name, module in list(sys.modules.items()):
+    if module_name == "sb4" or module_name.startswith("sb4.") or module_name == "orbit_env":
+        module_file = getattr(module, "__file__", "") or ""
+        if str(THIS_DIR) not in module_file:
+            del sys.modules[module_name]
+
+os.environ.setdefault("RAYON_NUM_THREADS", str(_early_cli_int("--num-rayon-threads", 28)))
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
+if sys.platform.startswith("linux"):
+    try:
+        os.nice(-5)
+    except OSError:
+        pass
+
+import numpy as np
+import torch
+
+torch.backends.cudnn.benchmark = True
+torch.backends.cudnn.allow_tf32 = True
+torch.backends.cuda.matmul.allow_tf32 = True
+torch.set_float32_matmul_precision("high")
+
+from sb4 import PPO
+from sb4.common.callbacks import CallbackList, CheckpointCallback
+from sb4.common.vec_env import VecMonitor, VecNormalize
+
+from mixed_vec_env import MixedNumPlayersVecEnv
+from mode_logging_callback import ModeLoggingCallback
+from orbit_env import RULE_BASED_OPPONENTS as V2_RULE_BASED_OPPONENTS
+from orbit_env_v3 import (
+    OrbitWarsTransformerPolicyV3,
+    OrbitWarsTransformerPolicyV3_1,
+    RustOrbitWarsVecEnvV3,
+    RustRuleOpponent,
+    SB3OpponentV3,
+    SB3OpponentV3_1,
+    V2AsV3Opponent,
+    _load_custom_objects,
+    _FULL_INFOS,
+)
+
+V3_1 = True
+
+ActivePolicyClass = OrbitWarsTransformerPolicyV3_1 if V3_1 else OrbitWarsTransformerPolicyV3
+
+EPISODE_INFO_KEYS = (
+    "mode",
+    "is_success",
+    "invalid_action_rate",
+    "no_op_rate",
+    "launches_per_step",
+    "planet_captures",
+    "planet_losses",
+)
+
+STEPS_PER_GEN = 5_000_000
+SELF_PLAY_FALLBACK = "rust_random"
+DEFAULT_BETA = 0.05
+
+TRANSFORMER_KWARGS = dict(
+    d_model=128,
+    nhead=4,
+    num_layers=2,
+    dropout=0.0,
+)
+
+V2_OPPS = [
+    "rl/checkpoints/training_stage_1/smoke7__13.zip",
+    "rl/checkpoints/training_stage_1/smoke7__16.zip",
+    "rl/checkpoints/training_stage_1/smoke7__21.zip",
+]
+V2_RULE_NAMES = tuple(sorted(V2_RULE_BASED_OPPONENTS.keys()))
+
+CKPT_DIR = "experiments/run_v3_2026-05-27/checkpoints"
+
+PHASES: list[dict[str, Any]] = [
+    {
+        "name": "Testing Phase",
+        "gen_count": 13, #0-12
+        "opponents": [
+            "rust_rule:pressure",
+            "rust_rule:greedy_expand",
+            "rust_rule:bleed_basic",
+            "rust_rule:bleed_03b",
+            "rust_rule:bleed_03h",
+            "direct_noop",
+        ],
+        "num_players": 2,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase II",
+        "gen_count": 2, #13-14
+        "opponents": [
+            "rust_rule:pressure",
+            "rust_rule:greedy_expand",
+            "rust_rule:bleed_basic",
+            "rust_rule:bleed_03b",
+            "rust_rule:bleed_03h",
+            "direct_noop",
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase III",
+        "gen_count": 4, #15-18
+        "opponents": [
+            "rust_rule:pressure",
+            "rust_rule:greedy_expand",
+            "rust_rule:bleed_basic",
+            "rust_rule:bleed_03b",
+            "rust_rule:bleed_03h",
+            "direct_noop",
+        ],
+        "num_players": "both",
+        "p_2p": 0.65,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 1, # 19
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_4.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_6.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_7.zip",
+                ],
+                "promoted_weight": 1.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 2, # 20-21
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_4.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_12.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_10.zip",
+                ],
+                "promoted_weight": 1.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase IV",
+        "gen_count": 4, # 22-25
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_12.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_14.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 1.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 1, # 26
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": -0.02,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_14.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_19.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_22.zip",
+                ],
+                "promoted_weight": 1.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.8,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2, # 27-28
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_12.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_14.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.65,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2, # 29-30
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.8,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.2,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_12.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_14.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_19.zip",
+                ],
+                "promoted_weight": 0.8,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.55,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase V",
+        "gen_count": 2, # 31-32
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": -0.4,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.1,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_25.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_27.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_30.zip",
+                ],
+                "promoted_weight": 0.9,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase VI",
+        "gen_count": 5, # 33-37
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": 0.2,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.1,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_ckpt_gen25_3999744_steps.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_29.zip",
+                ],
+                "promoted_weight": 0.7,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.35,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+    {
+        "name": "Testing Phase VII",
+        "gen_count": 5, # 38-42
+        "opponents": [
+            {
+                "type": "self_pool",
+                "latest_weight": 0.3,
+                "recent_k": 0,
+                "recent_weight": -0.2,
+                "rust_rules": ["bleed_03h"],
+                "rust_rule_weight": 0.1,
+                "promoted_models": [
+                    f"{CKPT_DIR}/stoke_testing_2_30.zip",
+                    f"{CKPT_DIR}/stoke_testing_2_35.zip",
+                ],
+                "promoted_weight": 0.6,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.35,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,
+    },
+]
+
+
+def checkpoint_metadata_path(model_path: str) -> Path:
+    path = Path(model_path)
+    return path.with_suffix(path.suffix + ".meta.json")
+
+
+def write_checkpoint_metadata(model_path: str, metadata: dict) -> None:
+    checkpoint_metadata_path(model_path).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+
+def read_checkpoint_metadata(model_path: str) -> dict[str, Any] | None:
+    meta_path = checkpoint_metadata_path(model_path)
+    if not meta_path.is_file():
+        return None
+    try:
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError(f"Failed to read checkpoint metadata for {model_path!r}: {exc}") from exc
+
+
+def resolve_repo_path_spec(spec: Any) -> Any:
+    if not isinstance(spec, str):
+        return spec
+    text = spec.strip()
+    if not text:
+        return spec
+    path = Path(text)
+    if path.is_file():
+        return str(path)
+    repo_relative = text.replace("\\", "/").lstrip("/")
+    candidate = (THIS_DIR.parent / repo_relative).resolve()
+    if candidate.is_file() or text.startswith(("/", "\\")):
+        return str(candidate)
+    return spec
+
+
+def checkpoint_opponent_class(model_path: str, *, space_version: str | None = None):
+    if space_version is None:
+        metadata = read_checkpoint_metadata(model_path)
+        space_version = metadata.get("space_version") if metadata else None
+    if space_version is None:
+        space_version = "v3.1" if V3_1 else "v3"
+    normalized = str(space_version).strip().lower()
+    if normalized in ("v3.1", "v3_1", "3.1"):
+        return SB3OpponentV3_1
+    if normalized in ("v3", "3"):
+        return SB3OpponentV3
+    raise ValueError(f"Unsupported checkpoint space_version {space_version!r} for {model_path!r}")
+
+
+def checkpoint_opponent(model_path: str, *, deterministic: bool = False, space_version: str | None = None):
+    resolved = resolve_repo_path_spec(model_path)
+    cls = checkpoint_opponent_class(str(resolved), space_version=space_version)
+    return cls(str(resolved), deterministic=deterministic)
+
+
+class MetadataCheckpointCallback(CheckpointCallback):
+    def __init__(self, metadata_factory, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.metadata_factory = metadata_factory
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.save_freq == 0:
+            model_path = self._checkpoint_path(extension="zip")
+            self.model.save(model_path)
+            write_checkpoint_metadata(model_path, self.metadata_factory(self.num_timesteps, "periodic"))
+            if self.verbose >= 2:
+                print(f"Saving model checkpoint to {model_path}")
+        return True
+
+
+class VirtualGenCheckpointCallback(CheckpointCallback):
+    """Saves periodic checkpoints and emits virtual-gen boundary checkpoints.
+
+    For a merged phase with N virtual gens and T total timesteps, at each
+    T/N boundary the current model is saved as ``{run_name}{vgen}.zip``
+    with proper metadata — matching the naming that non-merged gens produce.
+    """
+
+    def __init__(
+        self,
+        *,
+        save_freq: int,
+        save_path: str,
+        name_prefix: str,
+        run_name: str,
+        virtual_gen_ids: list[int],
+        steps_per_virtual_gen: int,
+        metadata_factory_for_gen,
+        vecnormalize_env=None,
+        save_vecnormalize: bool = False,
+    ):
+        super().__init__(
+            save_freq=save_freq,
+            save_path=save_path,
+            name_prefix=name_prefix,
+            verbose=0,
+        )
+        self.run_name = run_name
+        self.virtual_gen_ids = list(virtual_gen_ids)
+        self.steps_per_virtual_gen = steps_per_virtual_gen
+        self.metadata_factory_for_gen = metadata_factory_for_gen
+        self.vecnormalize_env = vecnormalize_env
+        self._save_vecnormalize = save_vecnormalize
+        self._next_vgen_idx = 0
+        self._next_vgen_boundary = steps_per_virtual_gen
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.save_freq == 0:
+            model_path = self._checkpoint_path(extension="zip")
+            self.model.save(model_path)
+            vgen = self.virtual_gen_ids[min(self._next_vgen_idx, len(self.virtual_gen_ids) - 1)]
+            meta_fn = self.metadata_factory_for_gen(vgen)
+            write_checkpoint_metadata(model_path, meta_fn(self.num_timesteps, "periodic"))
+
+        while (
+            self._next_vgen_idx < len(self.virtual_gen_ids)
+            and self.num_timesteps >= self._next_vgen_boundary
+        ):
+            vgen = self.virtual_gen_ids[self._next_vgen_idx]
+            gen_path = os.path.join(self.save_path, f"{self.run_name}{vgen}.zip")
+            self.model.save(gen_path)
+            meta_fn = self.metadata_factory_for_gen(vgen)
+            write_checkpoint_metadata(gen_path, meta_fn(self.num_timesteps, "virtual_gen_boundary"))
+            print(f"  [single_gen_run] Virtual gen {vgen} checkpoint -> {gen_path}")
+            if self._save_vecnormalize and self.vecnormalize_env is not None:
+                vn_path = vecnormalize_path(self.save_path, self.run_name, vgen)
+                self.vecnormalize_env.save(vn_path)
+            self._next_vgen_idx += 1
+            self._next_vgen_boundary = (self._next_vgen_idx + 1) * self.steps_per_virtual_gen
+
+        return True
+
+
+class OpponentPoolV3:
+    uses_rust_rule_pool = True
+
+    def __init__(self, entries: list[dict[str, Any]]):
+        if not entries:
+            raise ValueError("OpponentPoolV3 requires at least one entry")
+        weights = np.asarray([float(e["weight"]) for e in entries], dtype=np.float64)
+        total = float(weights.sum())
+        if total <= 0:
+            raise ValueError("OpponentPoolV3 total weight must be > 0")
+        self.entries = entries
+        self.probs = weights / total
+        self.uses_v2_obs_pool = any(e.get("obs_version") == "v2" for e in entries)
+        self._assignments: np.ndarray | None = None
+        rule_name_set: list[str] = []
+        rule_name_map: dict[str, int] = {}
+        self._entry_rule_index: list[int] = []
+        for e in entries:
+            if e.get("obs_version") == "rust_rule" and isinstance(e.get("opponent"), RustRuleOpponent):
+                name = e["opponent"].name
+                if name not in rule_name_map:
+                    rule_name_map[name] = len(rule_name_set)
+                    rule_name_set.append(name)
+                self._entry_rule_index.append(rule_name_map[name])
+            else:
+                self._entry_rule_index.append(-1)
+        self.rust_rule_names: list[str] = rule_name_set
+        self.rust_rule_name = rule_name_set[0] if len(rule_name_set) == 1 else None
+        self.last_rust_rule_mask: np.ndarray | None = None
+        self.last_rule_name_indices: np.ndarray | None = None
+        self._rust_pool_env = None
+
+    def configure_rust_pool(self, env) -> None:
+        pool_spec = []
+        for idx, e in enumerate(self.entries):
+            obs_ver = e.get("obs_version", "v3")
+            if obs_ver == "rust_rule":
+                kind = "rust_rule"
+                rule_idx = self._entry_rule_index[idx]
+            elif obs_ver == "v2":
+                kind = "v2_checkpoint"
+                rule_idx = -1
+            else:
+                kind = "v3_checkpoint"
+                rule_idx = -1
+            pool_spec.append((kind, float(e["weight"]), rule_idx, idx))
+        env.configure_opponent_pool(pool_spec, self.rust_rule_names)
+        self._rust_pool_env = env
+
+    def reset_assignments(self, num_envs: int, num_opps: int) -> None:
+        if self._rust_pool_env is not None:
+            return
+        self._assignments = np.random.choice(len(self.entries), size=(num_envs, num_opps), p=self.probs).astype(np.int32)
+
+    def on_episode_end(self, done_mask: np.ndarray) -> None:
+        if self._rust_pool_env is not None:
+            done = np.asarray(done_mask, dtype=bool).reshape(-1)
+            if done.any():
+                self._rust_pool_env.resample_done_pool_assignments(done)
+            return
+        if self._assignments is None:
+            return
+        done = np.asarray(done_mask, dtype=bool).reshape(-1)
+        if done.any():
+            self._assignments[done] = np.random.choice(
+                len(self.entries), size=(int(done.sum()), self._assignments.shape[1]), p=self.probs
+            )
+
+    def __call__(self, obs: np.ndarray, obs_v2: np.ndarray | None = None) -> np.ndarray:
+        if self.uses_v2_obs_pool and obs_v2 is None:
+            raise RuntimeError("OpponentPoolV3 requires V2 obs but obs_v2 is None")
+        batch, num_opps, _ = obs.shape
+
+        # Use Rust pool for assignments if configured
+        if self._rust_pool_env is not None:
+            pool_state = self._rust_pool_env.get_pool_assignments_and_rule_indices()
+            assignments = np.asarray(pool_state["assignments"], dtype=np.int32)
+            rule_name_indices = np.asarray(pool_state["rule_name_indices"], dtype=np.int32)
+        else:
+            if self._assignments is None or self._assignments.shape != (batch, num_opps):
+                self.reset_assignments(batch, num_opps)
+            assignments = self._assignments
+            rule_name_indices = np.full((batch, num_opps), -1, dtype=np.int32)
+
+        out = np.empty((batch, num_opps, 44, 3), dtype=np.float32)
+        rust_mask = np.zeros((batch, num_opps), dtype=bool)
+        flat_assign = assignments.reshape(batch * num_opps)
+        flat_out = out.reshape(batch * num_opps, 1, 44, 3)
+        flat_rust_mask = rust_mask.reshape(batch * num_opps)
+        flat_rule_idx = rule_name_indices.reshape(batch * num_opps)
+        flat_obs = obs.reshape(batch * num_opps, 1, obs.shape[-1])
+        flat_obs_v2 = None
+        if obs_v2 is not None:
+            flat_obs_v2 = obs_v2.reshape(batch * num_opps, 1, obs_v2.shape[-1])
+        for idx, entry in enumerate(self.entries):
+            where = np.flatnonzero(flat_assign == idx)
+            if len(where) == 0:
+                continue
+            if entry.get("obs_version") == "v2":
+                if flat_obs_v2 is None:
+                    raise RuntimeError("OpponentPoolV3 entry requires V2 opponent observations, but none were provided.")
+                opp = entry["opponent"]
+                if hasattr(opp, "predict_v2_raw") and self.uses_rust_rule_pool:
+                    flat_out[where] = opp.predict_v2_raw(flat_obs_v2[where])
+                    flat_rust_mask[where] = True
+                    flat_rule_idx[where] = -2
+                else:
+                    flat_out[where] = opp(flat_obs_v2[where])
+            elif entry.get("obs_version") == "rust_rule":
+                flat_out[where] = 0.0
+                flat_rust_mask[where] = True
+                if self._rust_pool_env is None:
+                    flat_rule_idx[where] = self._entry_rule_index[idx]
+            else:
+                flat_out[where] = entry["opponent"](flat_obs[where])
+        self.last_rust_rule_mask = rust_mask
+        self.last_rule_name_indices = rule_name_indices
+        return out
+
+    def close(self) -> None:
+        for entry in self.entries:
+            close_fn = getattr(entry.get("opponent"), "close", None)
+            if callable(close_fn):
+                close_fn()
+        self.entries.clear()
+        self._assignments = None
+
+
+def iter_rust_envs(vec_env):
+    raw = vec_env
+    while hasattr(raw, "venv"):
+        raw = raw.venv
+    if isinstance(raw, MixedNumPlayersVecEnv):
+        for sub in raw.sub_envs:
+            yield sub.env
+    elif isinstance(raw, RustOrbitWarsVecEnvV3):
+        yield raw.env
+    else:
+        inner = getattr(raw, "env", None)
+        if inner is not None:
+            yield inner
+
+
+def apply_phase_beta(vec_env, beta: float) -> None:
+    for rust_env in iter_rust_envs(vec_env):
+        if hasattr(rust_env, "set_shaping_scale"):
+            rust_env.set_shaping_scale(float(beta))
+
+
+def apply_std_override(model, std_value: float) -> None:
+    if std_value is None or not hasattr(model.policy, "log_std"):
+        return
+    with torch.no_grad():
+        model.policy.log_std.fill_(math.log(float(std_value)))
+    optimizer = getattr(model.policy, "optimizer", None)
+    if optimizer is not None:
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                if param is model.policy.log_std:
+                    state = optimizer.state[param]
+                    if state:
+                        state["exp_avg"].zero_()
+                        state["exp_avg_sq"].zero_()
+    print(f"  [std override] std forced to {float(std_value):.4f}")
+
+
+def resolve_torch_device(device_name: str, *, learner_device: torch.device) -> torch.device:
+    name = str(device_name).strip().lower()
+    if name in {"auto", "learner", "same"}:
+        return learner_device
+    if name.startswith("cuda") and not torch.cuda.is_available():
+        print(f"  [device] requested opponent device {device_name!r} but CUDA is unavailable; using CPU")
+        return torch.device("cpu")
+    return torch.device(device_name)
+
+
+def _stable_generation_seed(base_seed: int, generation: int, source_prefix: str) -> int:
+    payload = f"{base_seed}:{generation}:{source_prefix}".encode("utf-8")
+    return int.from_bytes(hashlib.sha256(payload).digest()[:8], "big")
+
+
+def sample_promoted_models_for_generation(
+    promoted_models: list[Any],
+    *,
+    promoted_sample_k: int,
+    promoted_sample_seed: int,
+    current_generation: int,
+    source_prefix: str,
+) -> list[Any]:
+    models = list(promoted_models)
+    if promoted_sample_k <= 0 or len(models) <= promoted_sample_k:
+        return models
+    rng = random.Random(_stable_generation_seed(promoted_sample_seed, current_generation, source_prefix))
+    return rng.sample(models, promoted_sample_k)
+
+
+def summarize_opponent_spec(spec: Any) -> str:
+    if isinstance(spec, str):
+        return spec
+    if isinstance(spec, dict):
+        typ = spec.get("type", "dict")
+        if typ == "self_pool":
+            return f"v3_self_pool[k={spec.get('recent_k', 0)}]"
+        if typ == "rust_rule":
+            return f"rust_rule:{spec.get('name', 'bleed_03h')}"
+        return typ
+    return repr(spec)
+
+def summarize_opponent_specs(specs: list[Any]) -> str:
+    return "pool[" + ", ".join(summarize_opponent_spec(spec) for spec in specs) + "]"
+
+
+# def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+#     schedule = []
+#     for phase_idx, phase in enumerate(phases):
+#         opponents = phase["opponents"]
+#         for local_gen in range(phase["gen_count"]):
+#             opponent_spec = opponents[local_gen % len(opponents)]
+#             schedule.append(
+#                 {
+#                     "phase_idx": phase_idx,
+#                     "phase_name": phase["name"],
+#                     "opponent_spec": opponent_spec,
+#                     "opponent_label": summarize_opponent_spec(opponent_spec),
+#                     "opponent_mode": opponent_spec.get("type", "fixed") if isinstance(opponent_spec, dict) else "fixed",
+#                     "num_players": phase.get("num_players", 2),
+#                     "learner_seat_mode": phase.get("learner_seat_mode", "fixed_0"),
+#                     "ent_coef": phase.get("ent_coef", 0.0),
+#                     "target_kl": phase.get("target_kl"),
+#                 }
+#             )
+#     return schedule
+
+def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    schedule = []
+    gen_cursor = 0
+    for phase_idx, phase in enumerate(phases):
+        opponents = phase["opponents"]
+        std_val = phase.get("log_std_init")
+        ent_coef = phase.get("ent_coef", 0.0)
+        target_kl = phase.get("target_kl")
+        num_players = phase.get("num_players", 2)
+        if num_players not in (2, 4, "both"):
+            raise ValueError(
+                f"num_players must be 2, 4, or 'both' in phase {phase['name']!r}, got {num_players!r}"
+            )
+        p_2p = phase.get("p_2p")
+        if num_players == "both":
+            if p_2p is None:
+                raise ValueError(f"phase {phase['name']!r} sets num_players='both' but is missing p_2p")
+            p_2p = float(p_2p)
+            if not (0.0 < p_2p < 1.0):
+                raise ValueError(f"p_2p must be in (0, 1) in phase {phase['name']!r}, got {p_2p}")
+        beta = float(phase.get("beta", DEFAULT_BETA))
+        mix_opponents_per_episode = bool(phase.get("mix_opponents_per_episode", False))
+        learner_seat_mode = str(phase.get("learner_seat_mode", "fixed_0"))
+        if learner_seat_mode not in {"fixed_0", "random_0_1"}:
+            raise ValueError(f"Unknown learner_seat_mode {learner_seat_mode!r} in phase {phase['name']!r}")
+        if learner_seat_mode == "random_0_1" and num_players == 2:
+            raise ValueError(f"learner_seat_mode='random_0_1' is not valid for num_players=2 in phase {phase['name']!r}")
+
+        single_gen_run = bool(phase.get("single_gen_run", False))
+        gen_count = phase["gen_count"]
+
+        if single_gen_run and gen_count > 0:
+            if mix_opponents_per_episode:
+                opponent_spec = None
+                opponent_specs = list(opponents)
+                opponent_label = summarize_opponent_specs(opponent_specs)
+                opponent_mode = "mixed_phase_pool"
+            else:
+                opponent_spec = opponents[0]
+                opponent_specs = [opponent_spec]
+                opponent_label = summarize_opponent_spec(opponent_spec)
+                opponent_mode = (
+                    opponent_spec.get("type", "fixed")
+                    if isinstance(opponent_spec, dict)
+                    else "fixed"
+                )
+
+            virtual_gen_ids = list(range(gen_cursor, gen_cursor + gen_count))
+            schedule.append(
+                {
+                    "phase_idx": phase_idx,
+                    "phase_name": phase["name"],
+                    "opponent_spec": opponent_spec,
+                    "opponent_specs": opponent_specs,
+                    "opponent_label": opponent_label,
+                    "opponent_mode": opponent_mode,
+                    "mix_opponents_per_episode": mix_opponents_per_episode,
+                    "num_players": num_players,
+                    "p_2p": p_2p,
+                    "beta": beta,
+                    "learner_seat_mode": learner_seat_mode,
+                    "apply_std_init": (std_val is not None),
+                    "log_std_init": std_val,
+                    "ent_coef": ent_coef,
+                    "target_kl": target_kl,
+                    "single_gen_run": True,
+                    "merged_gen_count": gen_count,
+                    "virtual_gen_ids": virtual_gen_ids,
+                }
+            )
+            gen_cursor += gen_count
+        else:
+            for local_gen in range(gen_count):
+                if mix_opponents_per_episode:
+                    opponent_spec = None
+                    opponent_specs = list(opponents)
+                    opponent_label = summarize_opponent_specs(opponent_specs)
+                    opponent_mode = "mixed_phase_pool"
+                else:
+                    opponent_spec = opponents[local_gen % len(opponents)]
+                    opponent_specs = [opponent_spec]
+                    opponent_label = summarize_opponent_spec(opponent_spec)
+                    opponent_mode = (
+                        opponent_spec.get("type", "fixed")
+                        if isinstance(opponent_spec, dict)
+                        else "fixed"
+                    )
+
+                schedule.append(
+                    {
+                        "phase_idx": phase_idx,
+                        "phase_name": phase["name"],
+                        "opponent_spec": opponent_spec,
+                        "opponent_specs": opponent_specs,
+                        "opponent_label": opponent_label,
+                        "opponent_mode": opponent_mode,
+                        "mix_opponents_per_episode": mix_opponents_per_episode,
+                        "num_players": num_players,
+                        "p_2p": p_2p,
+                        "beta": beta,
+                        "learner_seat_mode": learner_seat_mode,
+                        "apply_std_init": (local_gen == 0 and std_val is not None),
+                        "log_std_init": std_val,
+                        "ent_coef": ent_coef,
+                        "target_kl": target_kl,
+                        "single_gen_run": False,
+                        "merged_gen_count": 1,
+                        "virtual_gen_ids": [gen_cursor],
+                    }
+                )
+                gen_cursor += 1
+    return schedule
+
+
+def collect_prior_checkpoints(save_dir: str, run_name: str, before_generation: int) -> list[str]:
+    records = []
+    for meta_path in Path(save_dir).glob("*.zip.meta.json"):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        model_path = meta_path.with_suffix("").with_suffix("")
+        if not model_path.is_file() or meta.get("run_name") != run_name:
+            continue
+        generation = int(meta.get("generation", -1))
+        if generation < before_generation:
+            records.append((generation, int(meta.get("total_timesteps", 0)), str(model_path.resolve())))
+    records.sort(reverse=True)
+    return [r[2] for r in records]
+
+
+def resolve_single_opponent(spec: Any, *, device: torch.device):
+    if spec in (None, "rust_random"):
+        return "rust_random"
+    if spec == "noop":
+        return "noop"
+    if spec == "direct_noop":
+        return "direct_noop"
+    if isinstance(spec, RustRuleOpponent):
+        return spec
+    if isinstance(spec, str):
+        if spec.startswith("rust_rule:"):
+            return RustRuleOpponent(spec.split(":", 1)[1])
+        if spec in V2_RULE_BASED_OPPONENTS:
+            return V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[spec])
+        if spec.endswith(".zip"):
+            return checkpoint_opponent(spec, deterministic=False)
+        raise ValueError(f"Unknown V3 opponent spec: {spec!r}")
+    if isinstance(spec, dict):
+        typ = spec.get("type")
+        if typ == "rust_rule":
+            return RustRuleOpponent(spec.get("name", "bleed_03h"))
+        if typ == "v2_checkpoint":
+            return V2AsV3Opponent(resolve_repo_path_spec(spec["path"]))
+        if typ == "v2_rule":
+            name = spec["name"]
+            if name not in V2_RULE_BASED_OPPONENTS:
+                raise ValueError(f"Unknown V2 rule opponent: {name!r}")
+            return V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[name])
+        if typ == "v3_checkpoint":
+            return checkpoint_opponent(
+                spec["path"],
+                deterministic=bool(spec.get("deterministic", False)),
+                space_version=spec.get("space_version"),
+            )
+    raise ValueError(f"Unknown V3 opponent spec: {spec!r}")
+
+class DirectNoopV3Opponent:
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        batch, num_opps, _ = obs.shape
+        return np.zeros((batch, num_opps, 44, 3), dtype=np.float32)
+
+
+def _log_pool_entries_v3(header: str, entries: list[dict[str, Any]]) -> None:
+    total = sum(float(entry["weight"]) for entry in entries)
+    print(header)
+    if total <= 0:
+        print("    (no positive-weight entries)")
+        return
+    for entry in sorted(entries, key=lambda e: float(e["weight"]), reverse=True):
+        source = entry.get("source")
+        source_str = f"  from={source}" if source else ""
+        deterministic = " deterministic" if entry.get("deterministic") else ""
+        obs_version = entry.get("obs_version", "v3")
+        weight = float(entry["weight"]) / total
+        print(
+            f"    - {entry['label']:<55} weight={weight:.3f}  "
+            f"obs={obs_version}{source_str}{deterministic}"
+        )
+
+
+def _log_checkpoint_opponents_v3(entries: list[dict[str, Any]], *, device: torch.device, header: str) -> None:
+    checkpoint_labels = [
+        entry["label"]
+        for entry in entries
+        if isinstance(entry.get("opponent"), (SB3OpponentV3, SB3OpponentV3_1))
+    ]
+    print(f"  [{header}] V3 checkpoint opponents on {device}: {len(checkpoint_labels)}")
+    for label in checkpoint_labels:
+        print(f"    * {label}")
+
+
+def build_phase_opponent_pool_v3(
+    *,
+    opponent_specs: list[Any],
+    latest_model_path: str | None,
+    current_generation: int,
+    save_dir: str,
+    run_name: str,
+    device: torch.device,
+    promoted_sample_k: int = 0,
+    promoted_sample_seed: int = 0,
+):
+    entries: list[dict[str, Any]] = []
+
+    def add_entry(
+        label: str,
+        opponent: Any,
+        weight: float = 1.0,
+        obs_version: str | None = None,
+        *,
+        source: str | None = None,
+        deterministic: bool = False,
+    ):
+        entry = {
+            "label": label,
+            "opponent": opponent,
+            "weight": float(weight),
+        }
+        if obs_version is not None:
+            entry["obs_version"] = obs_version
+        if source is not None:
+            entry["source"] = source
+        if deterministic:
+            entry["deterministic"] = True
+        entries.append(entry)
+
+    for idx, spec in enumerate(opponent_specs):
+        source = f"phase[{idx}]"
+        # Latest self checkpoint.
+        if spec == "self":
+            if latest_model_path:
+                add_entry("self:latest", checkpoint_opponent(latest_model_path), 1.0, source=source)
+            else:
+                # Important: rust_random is not callable inside OpponentPoolV3.
+                # Use direct noop fallback inside a mixed Python pool.
+                add_entry("fallback:direct_noop", DirectNoopV3Opponent(), 1.0, source=source)
+            continue
+
+        # Direct noop can be represented as a Python callable.
+        if spec in ("noop", "direct_noop"):
+            add_entry(str(spec), DirectNoopV3Opponent(), 1.0, source=source)
+            continue
+
+        # A top-level "rust_random" works when passed directly to RustOrbitWarsVecEnvV3,
+        # but it is not callable inside OpponentPoolV3.
+        if spec == "rust_random":
+            raise ValueError(
+                "Cannot use 'rust_random' inside mix_opponents_per_episode yet. "
+                "Use direct_noop, a checkpoint, V2 rule/checkpoint, or one rust_rule instead."
+            )
+
+        # String specs.
+        if isinstance(spec, str):
+            if spec.startswith("rust_rule:"):
+                name = spec.split(":", 1)[1]
+                add_entry(f"rust_rule:{name}", RustRuleOpponent(name), 1.0, obs_version="rust_rule", source=source)
+                continue
+
+            if spec in V2_RULE_BASED_OPPONENTS:
+                add_entry(
+                    f"v2_rule:{spec}",
+                    V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[spec]),
+                    1.0,
+                    obs_version="v2",
+                    source=source,
+                )
+                continue
+
+            if spec.endswith(".zip"):
+                # Plain .zip string means V3 checkpoint, matching resolve_single_opponent().
+                add_entry(f"v3:{spec}", checkpoint_opponent(spec, deterministic=False), 1.0, source=source)
+                continue
+
+            raise ValueError(f"Unknown mixed V3 opponent spec: {spec!r}")
+
+        # Dict specs.
+        if isinstance(spec, dict):
+            typ = spec.get("type")
+
+            if typ == "rust_rule":
+                name = spec.get("name", "bleed_03h")
+                add_entry(f"rust_rule:{name}", RustRuleOpponent(name), 1.0, obs_version="rust_rule", source=source)
+                continue
+
+            if typ == "v2_checkpoint":
+                add_entry(
+                    f"v2:{spec['path']}",
+                    V2AsV3Opponent(resolve_repo_path_spec(spec["path"])),
+                    float(spec.get("weight", 1.0)),
+                    obs_version="v2",
+                    source=source,
+                )
+                continue
+
+            if typ == "v2_rule":
+                name = spec["name"]
+                if name not in V2_RULE_BASED_OPPONENTS:
+                    raise ValueError(f"Unknown V2 rule opponent: {name!r}")
+                add_entry(
+                    f"v2_rule:{name}",
+                    V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[name]),
+                    float(spec.get("weight", 1.0)),
+                    obs_version="v2",
+                    source=source,
+                )
+                continue
+
+            if typ == "v3_checkpoint":
+                deterministic = bool(spec.get("deterministic", False))
+                add_entry(
+                    f"v3:{spec['path']}",
+                    checkpoint_opponent(
+                        spec["path"],
+                        deterministic=deterministic,
+                        space_version=spec.get("space_version"),
+                    ),
+                    float(spec.get("weight", 1.0)),
+                    source=source,
+                    deterministic=deterministic,
+                )
+                continue
+
+            if typ == "self_pool":
+                deterministic = bool(spec.get("deterministic", False))
+                latest_weight = float(spec.get("latest_weight", 0.0))
+                if latest_model_path and latest_weight > 0:
+                    add_entry(
+                        "self_pool:latest",
+                        checkpoint_opponent(latest_model_path, deterministic=deterministic),
+                        latest_weight,
+                        source=f"{source}:self_pool:latest",
+                        deterministic=deterministic,
+                    )
+
+                best_model_path = spec.get("best_model_path")
+                best_weight = float(spec.get("best_weight", 0.0))
+                if best_model_path and best_weight > 0:
+                    add_entry(
+                        f"self_pool:best:{best_model_path}",
+                        checkpoint_opponent(str(best_model_path), deterministic=deterministic),
+                        best_weight,
+                        source=f"{source}:self_pool:best",
+                        deterministic=deterministic,
+                    )
+
+                promoted_models = list(spec.get("promoted_models", []))
+                promoted_weight = float(spec.get("promoted_weight", 0.0))
+                if promoted_models and promoted_weight > 0:
+                    selected = sample_promoted_models_for_generation(
+                        promoted_models,
+                        promoted_sample_k=promoted_sample_k,
+                        promoted_sample_seed=promoted_sample_seed,
+                        current_generation=current_generation,
+                        source_prefix="phase:self_pool:promoted",
+                    )
+                    if len(selected) != len(promoted_models):
+                        print(
+                            f"  [self-pool-v3] promoted sample: {len(selected)}/{len(promoted_models)} "
+                            f"models (gen={current_generation}, seed={promoted_sample_seed})"
+                        )
+                    each = promoted_weight / len(selected)
+                    for path in selected:
+                        add_entry(
+                            f"self_pool:promoted:{path}",
+                            checkpoint_opponent(str(path), deterministic=deterministic),
+                            each,
+                            source=f"{source}:self_pool:promoted[{len(selected)}/{len(promoted_models)}]",
+                            deterministic=deterministic,
+                        )
+
+                recent = collect_prior_checkpoints(save_dir, run_name, current_generation)
+                recent_k = int(spec.get("recent_k", 0) or 0)
+                recent_weight = float(spec.get("recent_weight", 0.0))
+                if recent and recent_k > 0 and recent_weight > 0:
+                    chosen = recent[:recent_k]
+                    each = recent_weight / len(chosen)
+                    for path in chosen:
+                        add_entry(
+                            f"self_pool:recent:{path}",
+                            checkpoint_opponent(path, deterministic=deterministic),
+                            each,
+                            source=f"{source}:self_pool:recent",
+                            deterministic=deterministic,
+                        )
+
+                v2_models = list(spec.get("v2_models", []))
+                v2_weight = float(spec.get("v2_weight", 0.0))
+                if v2_models and v2_weight > 0:
+                    each = v2_weight / len(v2_models)
+                    for path in v2_models:
+                        add_entry(
+                            f"self_pool:v2:{path}",
+                            V2AsV3Opponent(resolve_repo_path_spec(path)),
+                            each,
+                            obs_version="v2",
+                            source=f"{source}:self_pool:v2",
+                        )
+
+                v2_rules = list(spec.get("v2_rules", []))
+                rule_agents = list(spec.get("rule_agents", []))
+                if rule_agents and not v2_rules:
+                    v2_rules = rule_agents
+                v2_rule_weight = float(spec.get("v2_rule_weight", 0.0))
+                if v2_rule_weight <= 0:
+                    v2_rule_weight = float(spec.get("rule_weight", 0.0))
+                if v2_rules and v2_rule_weight > 0:
+                    each = v2_rule_weight / len(v2_rules)
+                    for name in v2_rules:
+                        if name not in V2_RULE_BASED_OPPONENTS:
+                            raise ValueError(f"Unknown V2 rule opponent in self_pool: {name!r}")
+                        add_entry(
+                            f"self_pool:v2_rule:{name}",
+                            V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[name]),
+                            each,
+                            obs_version="v2",
+                            source=f"{source}:self_pool:v2_rule",
+                        )
+
+                rust_rules = list(spec.get("rust_rules", []))
+                rust_rule_weight = float(spec.get("rust_rule_weight", 0.0))
+                if rust_rules and rust_rule_weight > 0:
+                    each = rust_rule_weight / len(rust_rules)
+                    for rr_name in rust_rules:
+                        add_entry(
+                            f"self_pool:rust_rule:{rr_name}",
+                            RustRuleOpponent(rr_name),
+                            each,
+                            obs_version="rust_rule",
+                            source=f"{source}:self_pool:rust_rule",
+                        )
+
+                continue
+
+            raise ValueError(f"Unknown mixed V3 opponent dict type: {typ!r}")
+
+        raise ValueError(f"Unknown mixed V3 opponent spec: {spec!r}")
+
+    if not entries:
+        raise ValueError("Mixed V3 opponent phase produced an empty opponent pool")
+
+    print(f"  [phase-opponent-pool-v3] materializing {len(entries)} entries for generation {current_generation}")
+    for entry in entries:
+        print(f"    candidate: {entry['label']}  source={entry.get('source', 'phase')}")
+    _log_checkpoint_opponents_v3(entries, device=device, header="phase-opponent-pool-v3")
+    _log_pool_entries_v3("  [phase-opponent-pool-v3] members:", entries)
+
+    pool = OpponentPoolV3(entries)
+    print(f"  [phase-opponent-pool-v3] needs_v2_obs={pool.uses_v2_obs_pool}")
+    return pool
+
+def resolve_gen_opponent(
+    opponent_spec: Any,
+    *,
+    opponent_specs: list[Any] | None = None,
+    mix_opponents_per_episode: bool = False,
+    latest_model_path: str | None,
+    current_generation: int,
+    save_dir: str,
+    run_name: str,
+    device: torch.device,
+    promoted_sample_k: int = 0,
+    promoted_sample_seed: int = 0,
+):
+    if mix_opponents_per_episode:
+        return build_phase_opponent_pool_v3(
+            opponent_specs=list(opponent_specs or []),
+            latest_model_path=latest_model_path,
+            current_generation=current_generation,
+            save_dir=save_dir,
+            run_name=run_name,
+            device=device,
+            promoted_sample_k=promoted_sample_k,
+            promoted_sample_seed=promoted_sample_seed,
+        )
+     
+    if opponent_spec == "self":
+        return checkpoint_opponent(latest_model_path, deterministic=False) if latest_model_path else "rust_random"
+    if isinstance(opponent_spec, dict) and opponent_spec.get("type") == "self_pool":
+        entries = []
+        deterministic = bool(opponent_spec.get("deterministic", False))
+        latest_weight = float(opponent_spec.get("latest_weight", 0.0))
+        if latest_model_path and latest_weight > 0:
+            entries.append({
+                "label": f"latest:{latest_model_path}",
+                "opponent": checkpoint_opponent(latest_model_path, deterministic=deterministic),
+                "weight": latest_weight,
+                "source": "self_pool:latest",
+                "deterministic": deterministic,
+            })
+        best_model_path = opponent_spec.get("best_model_path")
+        best_weight = float(opponent_spec.get("best_weight", 0.0))
+        if best_model_path and best_weight > 0:
+            entries.append({
+                "label": f"best:{best_model_path}",
+                "opponent": checkpoint_opponent(str(best_model_path), deterministic=deterministic),
+                "weight": best_weight,
+                "source": "self_pool:best",
+                "deterministic": deterministic,
+            })
+        promoted_models = list(opponent_spec.get("promoted_models", []))
+        promoted_weight = float(opponent_spec.get("promoted_weight", 0.0))
+        if promoted_models and promoted_weight > 0:
+            selected = sample_promoted_models_for_generation(
+                promoted_models,
+                promoted_sample_k=promoted_sample_k,
+                promoted_sample_seed=promoted_sample_seed,
+                current_generation=current_generation,
+                source_prefix="self_pool:promoted",
+            )
+            if len(selected) != len(promoted_models):
+                print(
+                    f"  [self-pool-v3] promoted sample: {len(selected)}/{len(promoted_models)} "
+                    f"models (gen={current_generation}, seed={promoted_sample_seed})"
+                )
+            for path in selected:
+                entries.append({
+                    "label": f"promoted:{path}",
+                    "opponent": checkpoint_opponent(str(path), deterministic=deterministic),
+                    "weight": promoted_weight / len(selected),
+                    "source": f"self_pool:promoted[{len(selected)}/{len(promoted_models)}]",
+                    "deterministic": deterministic,
+                })
+        recent = collect_prior_checkpoints(save_dir, run_name, current_generation)
+        recent_k = int(opponent_spec.get("recent_k", 0) or 0)
+        recent_weight = float(opponent_spec.get("recent_weight", 0.0))
+        if recent and recent_k > 0 and recent_weight > 0:
+            chosen = recent[:recent_k]
+            for path in chosen:
+                entries.append({
+                    "label": f"recent:{path}",
+                    "opponent": checkpoint_opponent(path, deterministic=deterministic),
+                    "weight": recent_weight / len(chosen),
+                    "source": "self_pool:recent",
+                    "deterministic": deterministic,
+                })
+        v2_models = list(opponent_spec.get("v2_models", []))
+        v2_weight = float(opponent_spec.get("v2_weight", 0.0))
+        if v2_models and v2_weight > 0:
+            for path in v2_models:
+                entries.append({
+                    "label": f"v2:{path}",
+                    "opponent": V2AsV3Opponent(resolve_repo_path_spec(path)),
+                    "weight": v2_weight / len(v2_models),
+                    "obs_version": "v2",
+                    "source": "self_pool:v2",
+                })
+        v2_rules = list(opponent_spec.get("v2_rules", []))
+        rule_agents = list(opponent_spec.get("rule_agents", []))
+        if rule_agents and not v2_rules:
+            v2_rules = rule_agents
+        v2_rule_weight = float(opponent_spec.get("v2_rule_weight", 0.0))
+        if v2_rule_weight <= 0:
+            v2_rule_weight = float(opponent_spec.get("rule_weight", 0.0))
+        if v2_rules and v2_rule_weight > 0:
+            for name in v2_rules:
+                if name not in V2_RULE_BASED_OPPONENTS:
+                    raise ValueError(f"Unknown V2 rule opponent in self_pool: {name!r}")
+                entries.append({
+                    "label": f"v2_rule:{name}",
+                    "opponent": V2AsV3Opponent(V2_RULE_BASED_OPPONENTS[name]),
+                    "weight": v2_rule_weight / len(v2_rules),
+                    "obs_version": "v2",
+                    "source": "self_pool:v2_rule",
+                })
+        rules = list(opponent_spec.get("rust_rules", []))
+        rule_weight = float(opponent_spec.get("rust_rule_weight", 0.0))
+        if rules and rule_weight > 0:
+            if len(rules) != 1:
+                raise ValueError("Direct Rust rule opponent phases currently support exactly one rule agent.")
+            if entries:
+                entries.append({
+                    "label": f"rust_rule:{rules[0]}",
+                    "opponent": RustRuleOpponent(rules[0]),
+                    "weight": rule_weight,
+                    "obs_version": "rust_rule",
+                    "source": "self_pool:rust_rule",
+                })
+            else:
+                print(f"  [self-pool-v3] direct Rust rule only: {rules[0]} weight=1.000 obs=rust_rule")
+                return RustRuleOpponent(rules[0])
+        if not entries:
+            print("  [self-pool-v3] no valid members; falling back to 'rust_random'")
+            return "rust_random"
+        print(f"  [self-pool-v3] materializing {len(entries)} entries for generation {current_generation}")
+        for entry in entries:
+            print(f"    candidate: {entry['label']}  source={entry.get('source', 'self_pool')}")
+        _log_checkpoint_opponents_v3(entries, device=device, header="self-pool-v3")
+        _log_pool_entries_v3("  [self-pool-v3] members:", entries)
+        return OpponentPoolV3(entries)
+    return resolve_single_opponent(opponent_spec, device=device)
+
+
+def vecnormalize_path(save_dir: str, run_name: str, generation: int) -> str:
+    return os.path.join(save_dir, f"{run_name}{generation}.vecnormalize.pkl")
+
+
+def log_cuda_memory(stage: str, *, device: torch.device) -> None:
+    if device.type == "cuda" and torch.cuda.is_available():
+        print(
+            f"  [cuda mem] {stage}: allocated={torch.cuda.memory_allocated(device)/(1024**3):.2f} GiB "
+            f"reserved={torch.cuda.memory_reserved(device)/(1024**3):.2f} GiB"
+        )
+
+
+def cleanup_generation_resources(env: Any | None, opponent_fn: Any | None, *, device: torch.device, generation: int) -> None:
+    if env is not None:
+        env.close()
+    if opponent_fn is not None:
+        close_fn = getattr(opponent_fn, "close", None)
+        if callable(close_fn):
+            close_fn()
+    gc.collect()
+    if device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    log_cuda_memory(f"gen {generation} after cleanup", device=device)
+
+
+def build_checkpoint_metadata(
+    *,
+    run_name: str,
+    generation: int,
+    phase_index: int,
+    phase_name: str,
+    opponent_tag: str,
+    opponent_mode: str,
+    learner_seat_mode: str,
+    num_players: int | str,
+    total_timesteps: int,
+    checkpoint_kind: str,
+    obs_mode: str = "full",
+) -> dict:
+    return {
+        "run_name": run_name,
+        "generation": int(generation),
+        "phase_index": int(phase_index),
+        "phase_name": str(phase_name),
+        "opponent_tag": str(opponent_tag),
+        "opponent_mode": str(opponent_mode),
+        "learner_seat_mode": str(learner_seat_mode),
+        "num_players": num_players if isinstance(num_players, str) else int(num_players),
+        "total_timesteps": int(total_timesteps),
+        "checkpoint_kind": str(checkpoint_kind),
+        "recommended_policy_mode": "stochastic",
+        "source": "python_version/train_v3_a100.py",
+        "space_version": "v3.1" if V3_1 else "v3",
+        "obs_mode": str(obs_mode),
+    }
+
+
+def maybe_compile_policy(model: PPO, enabled: bool) -> None:
+    if not enabled:
+        return
+    if not hasattr(torch, "compile"):
+        print("  [compile] skipped: torch.compile unavailable in this PyTorch build")
+        return
+    try:
+        model.policy = torch.compile(model.policy, mode="reduce-overhead", fullgraph=False)
+        print("  [compile] policy compiled with torch.compile(mode='reduce-overhead')")
+    except Exception as exc:
+        print(f"  [compile] skipped: {exc}")
+
+
+def main() -> None:
+    gen_schedule = build_gen_schedule(PHASES)
+    parser = argparse.ArgumentParser(description="V3 self-play curriculum over Rust OrbitWars (A100).")
+    parser.add_argument("--run-name", type=str, default="v3_a100__")
+    parser.add_argument("--total-timesteps", type=int, default=STEPS_PER_GEN)
+    parser.add_argument("--num-envs", type=int, default=1024)
+    parser.add_argument("--load-model", type=str, default=None)
+    parser.add_argument("--start-gen", type=int, default=0)
+    parser.add_argument("--n-steps", type=int, default=512)
+    parser.add_argument("--batch-size", type=int, default=16384)
+    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
+    parser.add_argument("--nhead", type=int, default=TRANSFORMER_KWARGS["nhead"])
+    parser.add_argument("--num-layers", type=int, default=TRANSFORMER_KWARGS["num_layers"])
+    parser.add_argument("--dropout", type=float, default=TRANSFORMER_KWARGS["dropout"])
+    parser.add_argument(
+        "--use-reachability-summary",
+        action="store_true",
+        help="Inject per-source V3/V3.1 target-mask reachability summaries into planet token embeddings.",
+    )
+    parser.add_argument(
+        "--use-relation-target-keys",
+        action="store_true",
+        help="Use separate own-target and enemy-target key projections in the V3/V3.1 target head.",
+    )
+    parser.add_argument(
+        "--use-source-conditioned-targets",
+        action="store_true",
+        help="Score each V3/V3.1 target from an explicit source-target pair representation.",
+    )
+    parser.add_argument(
+        "--v3-core-only-obs",
+        action="store_true",
+        help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
+    )
+    parser.add_argument("--n-epochs", type=int, default=4)
+    parser.add_argument("--clip-range", type=float, default=0.2)
+    parser.add_argument("--vf-coef", type=float, default=0.5)
+    parser.add_argument(
+        "--shaping-beta-override",
+        type=float,
+        default=None,
+        help="Override the active phase shaping beta for an isolated experiment without editing PHASES.",
+    )
+    parser.add_argument(
+        "--ent-coef-override",
+        type=float,
+        default=None,
+        help="Override the active phase entropy coefficient for an isolated experiment without editing PHASES.",
+    )
+    parser.add_argument("--checkpoints-per-gen", type=int, default=5)
+    parser.add_argument("--save-dir", type=str, default="rl/checkpoints/v3_a100")
+    parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
+    parser.add_argument("--opponent-device", type=str, default="cuda")
+    parser.add_argument("--num-rayon-threads", type=int, default=28)
+    parser.add_argument("--compile-policy", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--promoted-sample-k", type=int, default=4,
+                        help="Randomly sample this many promoted checkpoint models per generation. 0 = use all promoted models.")
+    parser.add_argument("--promoted-sample-seed", type=int, default=1337,
+                        help="Base seed for deterministic per-generation promoted checkpoint sampling.")
+    parser.add_argument(
+        "--reuse-vecnormalize",
+        action="store_true",
+        help="Load/save VecNormalize reward stats across ALL generations unconditionally.",
+    )
+    parser.add_argument(
+        "--reuse-vecnormalize-within-phase",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Reuse VecNormalize within the same phase, fresh on phase transitions. Default: True.",
+    )
+    parser.add_argument(
+        "--normalize-reward",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Normalize rewards with VecNormalize. Default: False (exp071 profile).",
+    )
+    parser.add_argument(
+        "--fresh-optimizer-per-gen",
+        action="store_true",
+        help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
+    )
+    args = parser.parse_args()
+
+    total_virtual_gens = sum(s["merged_gen_count"] for s in gen_schedule)
+    if args.start_gen >= total_virtual_gens:
+        raise ValueError(f"--start-gen {args.start_gen} >= total virtual generations {total_virtual_gens}")
+    if args.checkpoints_per_gen <= 0:
+        raise ValueError("--checkpoints-per-gen must be >= 1")
+    if args.promoted_sample_k < 0:
+        raise ValueError("--promoted-sample-k must be >= 0; use 0 to keep all promoted models")
+    if args.shaping_beta_override is not None and not (0.0 <= args.shaping_beta_override <= 1.0):
+        raise ValueError("--shaping-beta-override must be in [0, 1]")
+    if args.ent_coef_override is not None and args.ent_coef_override < 0.0:
+        raise ValueError("--ent-coef-override must be >= 0")
+    if args.num_rayon_threads <= 0:
+        raise ValueError("--num-rayon-threads must be >= 1")
+
+    os.environ["RAYON_NUM_THREADS"] = str(args.num_rayon_threads)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
+    auto_n_steps = max(500, 65536 // max(args.num_envs, 1)) if args.n_steps <= 0 else args.n_steps
+    Path(args.save_dir).mkdir(parents=True, exist_ok=True)
+    log_dir = os.path.join(args.log_dir, args.run_name)
+
+    print("=" * 68)
+    print(f"  V3 trainer     : python_version/train_v3_a100.py")
+    print(f"  PyTorch device : {device.type.upper()}")
+    if device.type == "cuda":
+        print(f"  GPU            : {torch.cuda.get_device_name(0)}")
+    print(f"  Envs           : {args.num_envs}")
+    print(f"  n_steps        : {auto_n_steps}  (rollout = {args.num_envs * auto_n_steps:,})")
+    print(f"  batch_size     : {args.batch_size}")
+    print(
+        f"  transformer    : d_model={args.d_model} nhead={args.nhead} "
+        f"layers={args.num_layers} dropout={args.dropout} "
+        f"reach_summary={args.use_reachability_summary} "
+        f"relation_keys={args.use_relation_target_keys} "
+        f"source_conditioned_targets={args.use_source_conditioned_targets} "
+        f"obs_mode={'v2_core_only' if args.v3_core_only_obs else 'full'}"
+    )
+    print(f"  PPO update     : n_epochs={args.n_epochs} clip_range={args.clip_range} vf_coef={args.vf_coef}")
+    print(f"  promoted sample: k={args.promoted_sample_k}  seed={args.promoted_sample_seed}  (0 = all)")
+    print(f"  total_timesteps: {args.total_timesteps:,}")
+    print(f"  checkpoints/gen: {args.checkpoints_per_gen}")
+    if args.reuse_vecnormalize:
+        _rew_mode = "reuse always"
+    elif args.reuse_vecnormalize_within_phase:
+        _rew_mode = "reuse within phase, fresh on phase transition"
+    else:
+        _rew_mode = "fresh per generation"
+    print(f"  reward stats   : {_rew_mode}; norm_reward={args.normalize_reward}")
+    if args.shaping_beta_override is not None:
+        print(f"  beta override  : {args.shaping_beta_override:.4f}")
+    if args.ent_coef_override is not None:
+        print(f"  ent override   : {args.ent_coef_override:.6f}")
+    print(f"  optimizer      : {'fresh per generation' if args.fresh_optimizer_per_gen else 'carry across generations'}")
+    print(f"  Rayon threads  : {os.environ.get('RAYON_NUM_THREADS')}")
+    print(f"  compile_policy : {args.compile_policy}")
+    print(f"  TF32           : cudnn={torch.backends.cudnn.allow_tf32}  matmul={torch.backends.cuda.matmul.allow_tf32}")
+    print(f"  total vgens    : {total_virtual_gens}  (schedule entries={len(gen_schedule)}, start={args.start_gen})")
+    print("=" * 68)
+    for si, sched in enumerate(gen_schedule):
+        vgens = sched["virtual_gen_ids"]
+        if sched["single_gen_run"]:
+            gen_label = f"vgen {vgens[0]:>3}-{vgens[-1]:>3}"
+        else:
+            gen_label = f"vgen {vgens[0]:>3}    "
+        mark = "  <--" if args.start_gen in vgens else ""
+        print(
+            f"    {gen_label} | {sched['phase_name']:<28} "
+            f"opp={sched['opponent_label']!r:<24} mode={sched['opponent_mode']:<10} "
+            f"seat={sched['learner_seat_mode']:<10} p={sched['num_players']} "
+            f"ent={sched['ent_coef']} kl={sched['target_kl']}"
+            f"{'  MERGED' if sched['single_gen_run'] else ''}{mark}"
+        )
+    print("=" * 68)
+
+    # Map --start-gen (virtual gen number) to schedule index
+    start_sched_idx = 0
+    for si, sched in enumerate(gen_schedule):
+        if args.start_gen in sched["virtual_gen_ids"]:
+            start_sched_idx = si
+            break
+
+    latest_model_path = args.load_model
+    if latest_model_path and not os.path.isfile(latest_model_path):
+        raise FileNotFoundError(f"--load-model missing: {latest_model_path}")
+    if latest_model_path is None and args.start_gen > 0:
+        latest_model_path = os.path.join(args.save_dir, f"{args.run_name}{args.start_gen - 1}.zip")
+        if not os.path.isfile(latest_model_path):
+            raise FileNotFoundError(f"resume checkpoint missing: {latest_model_path}")
+
+    model = None
+    env = None
+    opponent_fn = None
+    for si in range(start_sched_idx, len(gen_schedule)):
+        sched = gen_schedule[si]
+        vgens = sched["virtual_gen_ids"]
+        gen = vgens[0]
+        last_vgen = vgens[-1]
+        merged = sched["single_gen_run"]
+        merged_n = sched["merged_gen_count"]
+
+        print("\n" + "=" * 68)
+        if merged:
+            print(f"  MERGED GEN {gen:>3}-{last_vgen:>3} | {sched['phase_name']}  (single_gen_run, {merged_n} virtual gens)")
+        else:
+            print(f"  GEN {gen:>3} | {sched['phase_name']}")
+        print(f"  Opponent    : {sched['opponent_label']!r}")
+        print(f"  Num Players : {sched['num_players']}")
+        if sched["num_players"] == "both":
+            print(f"  p_2p        : {sched['p_2p']:.3f}")
+        print(f"  Learner Seat: {sched['learner_seat_mode']}")
+        effective_beta = (
+            float(args.shaping_beta_override)
+            if args.shaping_beta_override is not None
+            else float(sched["beta"])
+        )
+        print(f"  beta        : {effective_beta:.4f}" + ("  (override)" if args.shaping_beta_override is not None else ""))
+        ent_coef = args.ent_coef_override if args.ent_coef_override is not None else sched["ent_coef"]
+        print(f"  ent_coef    : {ent_coef}" + ("  (override)" if args.ent_coef_override is not None else ""))
+        print(f"  target_kl   : {sched['target_kl']}")
+        print("=" * 68)
+
+        effective_timesteps = args.total_timesteps * merged_n
+
+        log_cuda_memory(f"gen {gen} before pool build", device=device)
+        seed_base = gen * args.num_envs * 100
+        if sched["num_players"] == "both":
+            def _make_subenv(num_players: int, n_envs: int, seed: int):
+                opp_fn = resolve_gen_opponent(
+                    sched["opponent_spec"],
+                    opponent_specs=sched.get("opponent_specs"),
+                    mix_opponents_per_episode=sched.get("mix_opponents_per_episode", False),
+                    latest_model_path=latest_model_path,
+                    current_generation=gen,
+                    save_dir=args.save_dir,
+                    run_name=args.run_name,
+                    device=opponent_device,
+                    promoted_sample_k=args.promoted_sample_k,
+                    promoted_sample_seed=args.promoted_sample_seed,
+                )
+                seat_mode = "fixed_0" if num_players == 2 else sched["learner_seat_mode"]
+                return RustOrbitWarsVecEnvV3(
+                    num_envs=n_envs,
+                    num_players=num_players,
+                    opponent_fn=opp_fn,
+                    seed=seed,
+                    auto_reset=True,
+                    learner_seat_mode=seat_mode,
+                    minimal_infos=not _FULL_INFOS,
+                    v3_1=V3_1,
+                    v3_core_only_obs=args.v3_core_only_obs,
+                )
+
+            vec = MixedNumPlayersVecEnv(
+                num_envs=args.num_envs,
+                p_2p=sched["p_2p"],
+                seed=seed_base,
+                build_subenv=_make_subenv,
+            )
+            opponent_fn = None
+        else:
+            opponent_fn = resolve_gen_opponent(
+                sched["opponent_spec"],
+                opponent_specs=sched.get("opponent_specs"),
+                mix_opponents_per_episode=sched.get("mix_opponents_per_episode", False),
+                latest_model_path=latest_model_path,
+                current_generation=gen,
+                save_dir=args.save_dir,
+                run_name=args.run_name,
+                device=opponent_device,
+                promoted_sample_k=args.promoted_sample_k,
+                promoted_sample_seed=args.promoted_sample_seed,
+            )
+            vec = RustOrbitWarsVecEnvV3(
+                num_envs=args.num_envs,
+                num_players=sched["num_players"],
+                opponent_fn=opponent_fn,
+                seed=seed_base,
+                auto_reset=True,
+                learner_seat_mode=sched["learner_seat_mode"],
+                minimal_infos=not _FULL_INFOS,
+                v3_1=V3_1,
+                v3_core_only_obs=args.v3_core_only_obs,
+            )
+        log_cuda_memory(f"gen {gen} after pool build", device=device)
+        env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)
+        prior_vgen = gen - 1
+        prior_vecnorm = vecnormalize_path(args.save_dir, args.run_name, prior_vgen)
+        same_phase = (
+            si > 0
+            and gen_schedule[si - 1]["phase_idx"] == sched["phase_idx"]
+        )
+        should_reuse = (
+            args.reuse_vecnormalize
+            or (args.reuse_vecnormalize_within_phase and same_phase)
+        )
+        if should_reuse and gen > 0 and os.path.isfile(prior_vecnorm):
+            env = VecNormalize.load(prior_vecnorm, env)
+            env.training = True
+            reuse_reason = "same phase" if not args.reuse_vecnormalize else "global reuse"
+            print(f"  [vecnormalize] Loaded reward stats from {prior_vecnorm} ({reuse_reason})")
+        else:
+            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=0.9975)
+            if gen == 0:
+                reason = "first generation"
+            elif not should_reuse:
+                reason = "phase transition" if not same_phase else "reuse disabled"
+            else:
+                reason = "no prior stats found"
+            print(f"  [vecnormalize] Fresh reward stats ({reason})")
+        effective_beta = (
+            float(args.shaping_beta_override)
+            if args.shaping_beta_override is not None
+            else float(sched["beta"])
+        )
+        apply_phase_beta(env, effective_beta)
+        if args.shaping_beta_override is not None:
+            print(f"  [phase] shaping beta = {effective_beta:.4f} (override; phase beta {sched['beta']:.4f})")
+        else:
+            print(f"  [phase] shaping beta = {effective_beta:.4f}")
+
+        ppo_kwargs = dict(
+            policy=ActivePolicyClass,
+            env=env,
+            device=device,
+            verbose=1,
+            tensorboard_log=log_dir,
+            learning_rate=args.learning_rate,
+            n_steps=auto_n_steps,
+            batch_size=args.batch_size,
+            n_epochs=args.n_epochs,
+            gamma=0.9975,
+            gae_lambda=0.95,
+            clip_range=args.clip_range,
+            clip_range_vf=None,
+            normalize_advantage=True,
+            vf_coef=args.vf_coef,
+            ent_coef=ent_coef,
+            policy_kwargs=dict(
+                d_model=args.d_model,
+                nhead=args.nhead,
+                num_layers=args.num_layers,
+                dropout=args.dropout,
+                use_reachability_summary=args.use_reachability_summary,
+                use_relation_target_keys=args.use_relation_target_keys,
+                use_source_conditioned_targets=args.use_source_conditioned_targets,
+            ),
+        )
+        if sched["target_kl"] is not None:
+            ppo_kwargs["target_kl"] = sched["target_kl"]
+
+        if model is None:
+            if latest_model_path:
+                print(f"  [load model] Initializing V3 policy from {latest_model_path}")
+                model = PPO(**ppo_kwargs)
+                old = PPO.load(
+                    latest_model_path,
+                    env=None,
+                    device=device,
+                    custom_objects=_load_custom_objects(ActivePolicyClass, args.learning_rate),
+                )
+                model.policy.load_state_dict(old.policy.state_dict())
+                del old
+                gc.collect()
+            else:
+                model = PPO(**ppo_kwargs)
+            maybe_compile_policy(model, args.compile_policy)
+        else:
+            if args.fresh_optimizer_per_gen:
+                print("  [optimizer] Fresh optimizer for this generation; carrying policy weights only")
+                prior_policy_state = {
+                    key: value.detach().clone()
+                    for key, value in model.policy.state_dict().items()
+                }
+                del model
+                gc.collect()
+                if device.type == "cuda" and torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                model = PPO(**ppo_kwargs)
+                model.policy.load_state_dict(prior_policy_state)
+                del prior_policy_state
+                gc.collect()
+                maybe_compile_policy(model, args.compile_policy)
+            else:
+                model.set_env(env)
+                model.ent_coef = sched["ent_coef"]
+                model.target_kl = sched["target_kl"]
+                if sched["apply_std_init"]:
+                    apply_std_override(model, sched["log_std_init"])
+
+        # Build callbacks
+        if sched["num_players"] == "both":
+            cb_p_2p = float(sched["p_2p"])
+        elif sched["num_players"] == 2:
+            cb_p_2p = 1.0
+        else:
+            cb_p_2p = 0.0
+        mode_cb = ModeLoggingCallback(p_2p=cb_p_2p)
+
+        save_vn = args.reuse_vecnormalize or args.reuse_vecnormalize_within_phase
+
+        if merged:
+            def _meta_factory_for_vgen(vgen, sched=sched):
+                def _factory(num_timesteps, checkpoint_kind):
+                    return build_checkpoint_metadata(
+                        run_name=args.run_name,
+                        generation=vgen,
+                        phase_index=sched["phase_idx"],
+                        phase_name=sched["phase_name"],
+                        opponent_tag=sched["opponent_label"],
+                        opponent_mode=sched["opponent_mode"],
+                        learner_seat_mode=sched["learner_seat_mode"],
+                        num_players=sched["num_players"],
+                        total_timesteps=num_timesteps,
+                        checkpoint_kind=checkpoint_kind,
+                        obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+                    )
+                return _factory
+
+            total_ckpts = args.checkpoints_per_gen * merged_n
+            checkpoint_cb = VirtualGenCheckpointCallback(
+                save_freq=max(effective_timesteps // (args.num_envs * total_ckpts), 1),
+                save_path=args.save_dir,
+                name_prefix=f"{args.run_name}ckpt_merged_gen{gen}_{last_vgen}",
+                run_name=args.run_name,
+                virtual_gen_ids=vgens,
+                steps_per_virtual_gen=args.total_timesteps,
+                metadata_factory_for_gen=_meta_factory_for_vgen,
+                vecnormalize_env=env if save_vn else None,
+                save_vecnormalize=save_vn,
+            )
+        else:
+            metadata_factory = lambda num_timesteps, checkpoint_kind, sched=sched, gen=gen: build_checkpoint_metadata(
+                run_name=args.run_name,
+                generation=gen,
+                phase_index=sched["phase_idx"],
+                phase_name=sched["phase_name"],
+                opponent_tag=sched["opponent_label"],
+                opponent_mode=sched["opponent_mode"],
+                learner_seat_mode=sched["learner_seat_mode"],
+                num_players=sched["num_players"],
+                total_timesteps=num_timesteps,
+                checkpoint_kind=checkpoint_kind,
+                obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+            )
+            checkpoint_cb = MetadataCheckpointCallback(
+                save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),
+                save_path=args.save_dir,
+                name_prefix=f"{args.run_name}ckpt_gen{gen}",
+                metadata_factory=metadata_factory,
+            )
+
+        callback = CallbackList([checkpoint_cb, mode_cb])
+
+        tb_tag = f"gen{gen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
+        if merged:
+            tb_tag = f"gen{gen}_to_{last_vgen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
+        print(f"  Training for {effective_timesteps:,} steps (TB tag: {tb_tag})")
+        model.learn(
+            total_timesteps=effective_timesteps,
+            callback=callback,
+            progress_bar=True,
+            tb_log_name=tb_tag,
+            reset_num_timesteps=True,
+        )
+
+        # Final save — use the last virtual gen id
+        latest_model_path = os.path.join(args.save_dir, f"{args.run_name}{last_vgen}.zip")
+        model.save(latest_model_path)
+        if save_vn:
+            env.save(vecnormalize_path(args.save_dir, args.run_name, last_vgen))
+        if merged:
+            final_meta_fn = _meta_factory_for_vgen(last_vgen)
+            write_checkpoint_metadata(latest_model_path, final_meta_fn(effective_timesteps, "final"))
+        else:
+            write_checkpoint_metadata(latest_model_path, metadata_factory(args.total_timesteps, "final"))
+        print(f"  Saved gen {last_vgen} -> {latest_model_path}")
+
+        cleanup_generation_resources(env, opponent_fn, device=device, generation=last_vgen)
+        env = None
+        opponent_fn = None
+
+    print("\n  All V3 generations complete.")
+
+
+if __name__ == "__main__":
+    main()

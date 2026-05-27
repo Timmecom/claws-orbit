@@ -1,27 +1,28 @@
 #!/usr/bin/env bash
-# Default A100 training launcher.
+# V3 A100 training launcher.
 #
-# Uses train_self_play_a100.py defaults (num-envs / num-players / total-timesteps
-# / batch-size / learning-rate are intentionally NOT overridden — the A100
-# script has tuned defaults).
+# Routes through train_with_wandb.py → train_v3_a100.py.
+# All V3 defaults (batch-size, n-steps, n-epochs, num-envs) are baked into
+# train_v3_a100.py; this script only overrides paths and the run name.
 #
-# Override the run name / GPU / save dir via env vars or by editing this file.
+# Override via env vars:
+#   RUN_NAME        — wandb + checkpoint run name   (default: stoke_testing_2_)
+#   LOAD_MODEL      — path to seed checkpoint        (default: resumes from gen 30)
+#   START_GEN       — generation to resume from       (default: 31)
+#   CUDA_VISIBLE_DEVICES — GPU index                 (default: 0)
 
 set -euo pipefail
 
 REPO_ROOT="/home/st6324034/orbit/claws-orbit"
-RUN_NAME="${RUN_NAME:-run_v2}"
-EXPDIR="${EXPDIR:-${REPO_ROOT}/experiments/${RUN_NAME}_$(date +%Y-%m-%d)}"
+RUN_NAME="${RUN_NAME:-stoke_testing_2_}"
+EXPDIR="${EXPDIR:-${REPO_ROOT}/experiments/run_v3_2026-05-27}"
 GPU="${CUDA_VISIBLE_DEVICES:-0}"
+START_GEN="${START_GEN:-31}"
+LOAD_MODEL="${LOAD_MODEL:-${EXPDIR}/checkpoints/stoke_testing_2_30.zip}"
 
 mkdir -p "${EXPDIR}/checkpoints" "${EXPDIR}/tb_logs"
 
 cd "${REPO_ROOT}"
-
-# Linux load-model path override: a100.py default uses a Windows backslash
-# (`checkpoints_for_training\smoke5__26.zip`) which fails on Linux. Pass the
-# same checkpoint with a forward slash. Set LOAD_MODEL="" to start from scratch.
-LOAD_MODEL="${LOAD_MODEL:-checkpoints_for_training/smoke5__26.zip}"
 
 LOAD_MODEL_ARGS=()
 if [[ -n "${LOAD_MODEL}" ]]; then
@@ -29,11 +30,12 @@ if [[ -n "${LOAD_MODEL}" ]]; then
 fi
 
 CUDA_VISIBLE_DEVICES="${GPU}" nohup .venv/bin/python -u \
-    scripts/train_with_wandb.py \
+    python_version/train_with_wandb.py \
         --wandb-run-name "${RUN_NAME}" \
         -- \
         --run-name "${RUN_NAME}" \
         "${LOAD_MODEL_ARGS[@]}" \
+        --start-gen "${START_GEN}" \
         --save-dir "${EXPDIR}/checkpoints" \
         --log-dir "${EXPDIR}/tb_logs" \
     > "${EXPDIR}/training.log" 2>&1 &
@@ -45,5 +47,7 @@ echo "training launched"
 echo "  pid    : ${PID}"
 echo "  expdir : ${EXPDIR}"
 echo "  gpu    : ${GPU}"
+echo "  run    : ${RUN_NAME}"
+echo "  resume : gen ${START_GEN} from ${LOAD_MODEL}"
 echo "  log    : tail -f ${EXPDIR}/training.log"
 echo "  stop   : kill \$(cat ${EXPDIR}/training.pid)"
