@@ -5,7 +5,9 @@ import json
 import os
 import sys
 import time
+import warnings
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -175,6 +177,149 @@ class Competitor:
         return np.asarray(
             self.actor(env, env_indices, seat), dtype=np.float32
         ).reshape(-1, d["max_planets"], d["action_channels"])
+
+
+@dataclass
+class ActionGroup:
+    spec: str
+    competitor: Competitor
+    env_indices: np.ndarray
+    seats: np.ndarray
+    needs_structured_state: bool
+
+
+class V31PolicyEnsembleRunner:
+    def __init__(self, groups: list[ActionGroup]):
+        self.groups = groups
+        self.labels = [group.competitor.label for group in groups]
+        self._ready = False
+        self._disabled_reason: str | None = None
+
+    @staticmethod
+    def is_candidate(group: ActionGroup) -> bool:
+        actor = group.competitor.actor
+        return (
+            not group.needs_structured_state
+            and group.competitor.space_version == "v3.1"
+            and bool(getattr(actor, "deterministic", False))
+            and hasattr(actor, "_lazy_load")
+        )
+
+    def _lazy_init(self) -> bool:
+        if self._ready:
+            return True
+        if self._disabled_reason is not None:
+            return False
+        try:
+            import torch
+            from torch.func import functional_call, stack_module_state, vmap
+            from orbit_env_v3 import (
+                V3_1_ACTION_LOGITS_PER_PLANET,
+                V3_MAX_NORMAL_PLANETS,
+                _maybe_autocast,
+                apply_action_masks_torch_v3_1,
+                v3_1_actions_to_v3,
+            )
+
+            policies = []
+            for group in self.groups:
+                actor = group.competitor.actor
+                actor._lazy_load()
+                policies.append(actor._model.policy)
+            first_type = type(policies[0])
+            if any(type(policy) is not first_type for policy in policies):
+                self._disabled_reason = "mixed V3.1 policy classes"
+                return False
+            params, buffers = stack_module_state(policies)
+            base = policies[0]
+
+            def substate(state: dict[str, Any], prefix: str) -> dict[str, Any]:
+                n = len(prefix) + 1
+                return {key[n:]: value for key, value in state.items() if key.startswith(prefix + ".")}
+
+            feature_params = substate(params, "features_extractor")
+            feature_buffers = substate(buffers, "features_extractor")
+            action_params = substate(params, "action_net")
+            action_buffers = substate(buffers, "action_net")
+
+            def forward_one(fp, fb, ap, ab, obs_one):
+                with _maybe_autocast(base.device):
+                    features = functional_call(base.features_extractor, (fp, fb), (obs_one,))
+                    latent_pi = base.mlp_extractor.forward_actor(features)
+                    logits = functional_call(base.action_net, (ap, ab), (latent_pi,)).float()
+                    logits = apply_action_masks_torch_v3_1(logits, obs_one)
+                shaped = logits.reshape(
+                    obs_one.shape[0],
+                    V3_MAX_NORMAL_PLANETS,
+                    V3_1_ACTION_LOGITS_PER_PLANET,
+                )
+                launch = shaped[:, :, :2].argmax(dim=-1)
+                target = shaped[:, :, 2:].argmax(dim=-1)
+                return torch.stack([launch, target], dim=-1).reshape(obs_one.shape[0], -1).float()
+
+            self._torch = torch
+            if hasattr(torch.backends, "mha") and hasattr(torch.backends.mha, "set_fastpath_enabled"):
+                torch.backends.mha.set_fastpath_enabled(False)
+            self._vmap_forward = vmap(forward_one)
+            self._v3_1_actions_to_v3 = v3_1_actions_to_v3
+            self._feature_params = feature_params
+            self._feature_buffers = feature_buffers
+            self._action_params = action_params
+            self._action_buffers = action_buffers
+            self._device = str(next(base.parameters()).device)
+            self._ready = True
+            return True
+        except Exception as exc:
+            self._disabled_reason = f"{type(exc).__name__}: {exc}"
+            return False
+
+    def act(self, obs_batches: list[np.ndarray]) -> list[np.ndarray] | None:
+        if len(obs_batches) != len(self.groups) or len(obs_batches) < 2:
+            return None
+        if not self._lazy_init():
+            return None
+        lengths = [int(batch.shape[0]) for batch in obs_batches]
+        if not lengths or max(lengths) == 0:
+            return [np.zeros((0, V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32) for _ in obs_batches]
+        max_len = max(lengths)
+        width = int(obs_batches[0].shape[1])
+        padded = np.zeros((len(obs_batches), max_len, width), dtype=np.float32)
+        for i, batch in enumerate(obs_batches):
+            padded[i, : lengths[i]] = np.asarray(batch, dtype=np.float32)
+        torch = self._torch
+        with torch.inference_mode():
+            obs_t = torch.from_numpy(padded)
+            if self._device != "cpu":
+                obs_t = obs_t.to(self._device, non_blocking=True)
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=".*performance drop.*aten::_transformer_encoder_layer_fwd.*",
+                    category=UserWarning,
+                )
+                raw = self._vmap_forward(
+                    self._feature_params,
+                    self._feature_buffers,
+                    self._action_params,
+                    self._action_buffers,
+                    obs_t,
+                )
+        raw_np = raw.detach().cpu().numpy().reshape(
+            len(obs_batches), max_len, V3_MAX_NORMAL_PLANETS, 2
+        ).astype(np.float32)
+        actions_out = [
+            self._v3_1_actions_to_v3(raw_np[i, : lengths[i]])
+            for i in range(len(obs_batches))
+        ]
+        if os.environ.get("OW_V31_ENSEMBLE_PARITY"):
+            for group, obs_batch, ens_actions in zip(self.groups, obs_batches, actions_out, strict=False):
+                seq_actions = group.competitor.actor(obs_batch[:, None, :])[:, 0]
+                if not np.array_equal(seq_actions, ens_actions):
+                    raise RuntimeError(
+                        f"V3.1 ensemble parity mismatch for {group.competitor.label}: "
+                        f"max_abs={float(np.max(np.abs(seq_actions - ens_actions)))}"
+                    )
+        return actions_out
 
 
 def label_for_spec(spec: str) -> str:
@@ -357,9 +502,30 @@ def _load_python_agent(spec: str) -> tuple[Any, str, bool]:
     )
 
 
+class _RustRuleActor:
+    """Actor that emits zero actions; actual moves are handled by the Rust env."""
+    def __init__(self, name: str):
+        self.name = name
+        self.rust_rule_name = name
+
+    def __call__(self, obs_batch: np.ndarray) -> np.ndarray:
+        n = obs_batch.shape[0]
+        return np.zeros((n, 1, V3_DIMS["max_planets"] * V3_DIMS["action_channels"]), dtype=np.float32)
+
+
 def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu") -> Competitor:
     if spec in RULE_BASED_OPPONENTS:
         return Competitor(spec=spec, label=label_for_spec(spec), kind="rule_based", actor=RULE_BASED_OPPONENTS[spec])
+
+    if spec.startswith("rust_rule:"):
+        name = spec.split(":", 1)[1]
+        return Competitor(
+            spec=spec,
+            label=name,
+            kind="rust_rule",
+            actor=_RustRuleActor(name),
+            space_version="v3",
+        )
 
     suffix = Path(spec).suffix.lower()
     metadata = load_competitor_metadata(spec)
@@ -406,7 +572,8 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
         )
     raise ValueError(
         f"Unknown competitor spec: {spec!r}. Use a built-in rule-based key "
-        f"(one of {sorted(RULE_BASED_OPPONENTS)}), a .zip/.pt/.onnx checkpoint, or a .py file."
+        f"(one of {sorted(RULE_BASED_OPPONENTS)}), a rust_rule:<name> spec, "
+        f"a .zip/.pt/.onnx checkpoint, or a .py file."
     )
 
 
@@ -422,6 +589,36 @@ def get_competitor(
         competitor = resolve_competitor(spec, deterministic=deterministic, device=device)
         cache[key] = competitor
     return competitor
+
+
+def _build_action_groups(
+    game_specs: list[list[str]],
+    competitors_by_spec: dict[str, Competitor],
+) -> list[ActionGroup]:
+    grouped: dict[tuple[str, int | None], list[tuple[int, int]]] = {}
+    for env_idx, specs in enumerate(game_specs):
+        for seat, spec in enumerate(specs):
+            competitor = competitors_by_spec[spec]
+            # Structured adapters receive a single seat argument, so keep those
+            # groups seat-specific. Tensor policies can batch across seats.
+            key = (spec, seat if competitor.needs_structured_state else None)
+            grouped.setdefault(key, []).append((env_idx, seat))
+
+    action_groups: list[ActionGroup] = []
+    for (spec, _seat_key), coords in grouped.items():
+        env_indices = np.fromiter((env_idx for env_idx, _ in coords), dtype=np.int64, count=len(coords))
+        seats = np.fromiter((seat for _, seat in coords), dtype=np.int64, count=len(coords))
+        competitor = competitors_by_spec[spec]
+        action_groups.append(
+            ActionGroup(
+                spec=spec,
+                competitor=competitor,
+                env_indices=env_indices,
+                seats=seats,
+                needs_structured_state=competitor.needs_structured_state,
+            )
+        )
+    return action_groups
 
 
 def rotate_list(items: list[Any], shift: int) -> list[Any]:
@@ -737,6 +934,10 @@ def assemble_full_obs(result: dict[str, Any], num_players: int, obs_dim: int | N
 
 
 def assemble_debug_obs(env: Any, num_envs: int, num_players: int, obs_dim: int, method_name: str) -> np.ndarray:
+    if method_name == "debug_observation_v2" and hasattr(env, "debug_observations_v2"):
+        full = np.asarray(env.debug_observations_v2(), dtype=np.float32)
+        return full.reshape(num_envs, num_players, obs_dim)
+
     method = getattr(env, method_name)
     full = np.empty((num_envs, num_players, obs_dim), dtype=np.float32)
     for env_idx in range(num_envs):
@@ -959,6 +1160,7 @@ def _run_game_chunk(
     replay_dir: Path | None = None,
     replay_names: list[str | None] | None = None,
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
+    active_only_actions: bool = False,
 ) -> list[dict[str, Any]]:
     if not game_specs:
         return []
@@ -969,8 +1171,9 @@ def _run_game_chunk(
         competitor_cache = {}
 
     all_specs = {spec for specs in game_specs for spec in specs}
+    has_rust_rules = any(s.startswith("rust_rule:") for s in all_specs)
     versions = {detect_space_version(s) if is_learned_spec(s) else "v2" for s in all_specs}
-    use_v3 = "v3" in versions or "v3.1" in versions
+    use_v3 = "v3" in versions or "v3.1" in versions or has_rust_rules
 
     if use_v3:
         dims = V3_DIMS
@@ -996,7 +1199,43 @@ def _run_game_chunk(
     result = env.reset_learner(0)
     full_obs = assemble_full_obs(result, num_players, cur_obs_dim)
     full_obs_v2 = None
-    if use_v3 and "v2" in versions:
+    competitors_by_spec = {
+        spec: get_competitor(spec, competitor_cache, deterministic=deterministic, device=device)
+        for spec in all_specs
+    }
+    rust_rule_seats: dict[int, str] | None = None
+    if has_rust_rules:
+        rr: dict[int, str] = {}
+        for seat, spec in enumerate(game_specs[0]):
+            c = competitors_by_spec.get(spec)
+            if c is not None and c.kind == "rust_rule":
+                rr[seat] = c.actor.rust_rule_name
+        if rr:
+            rust_rule_seats = rr
+
+    action_groups = _build_action_groups(game_specs, competitors_by_spec)
+    ensemble_enabled = os.environ.get("OW_V31_ENSEMBLE", "0") in {"1", "true", "True"}
+    v31_ensemble_groups = [
+        group for group in action_groups if ensemble_enabled and V31PolicyEnsembleRunner.is_candidate(group)
+    ]
+    v31_ensemble_runner = (
+        V31PolicyEnsembleRunner(v31_ensemble_groups)
+        if len(v31_ensemble_groups) >= 2
+        else None
+    )
+    v31_ensemble_group_ids = {id(group) for group in v31_ensemble_groups} if v31_ensemble_runner is not None else set()
+    needs_v3_obs = np.zeros((num_envs, num_players), dtype=bool)
+    needs_v2_obs = np.zeros((num_envs, num_players), dtype=bool)
+    for group in action_groups:
+        competitor = group.competitor
+        for env_idx, seat in zip(group.env_indices, group.seats, strict=False):
+            if competitor.needs_structured_state:
+                continue
+            if use_v3 and competitor.space_version == "v2":
+                needs_v2_obs[env_idx, seat] = True
+            else:
+                needs_v3_obs[env_idx, seat] = True
+    if use_v3 and bool(needs_v2_obs.any()):
         if not hasattr(env, "debug_observation_v2"):
             raise RuntimeError("The loaded Rust V3 extension lacks debug_observation_v2; rebuild it with maturin develop.")
         full_obs_v2 = assemble_debug_obs(env, num_envs, num_players, OBS_DIM, "debug_observation_v2")
@@ -1016,34 +1255,229 @@ def _run_game_chunk(
         replay_frames[env_idx] = [snapshot_env(env, env_idx, num_players, role_maps[env_idx], labels)]
 
     done = np.zeros(num_envs, dtype=bool)
+    _prof_act = 0.0
+    _prof_step = 0.0
+    _prof_obs = 0.0
+    _prof_act_group = 0.0
+    _prof_act_policy = 0.0
+    _prof_act_convert = 0.0
+    _prof_act_assign = 0.0
+    _prof_act_structured = 0.0
+    _prof_act_ensemble = 0.0
+    _prof_act_skipped_rows = 0
+    _prof_rust: dict[str, float] = {}
+    _prof_policy: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {
+            "calls": 0,
+            "rows": 0,
+            "time": 0.0,
+            "min_batch": None,
+            "max_batch": 0,
+            "space": "",
+        }
+    )
+    _prof_iters = 0
     while not done.all():
-        actions = np.zeros((num_envs, num_players, cur_max_planets, cur_action_channels), dtype=np.float32)
-        for seat in range(num_players):
-            seat_specs = [specs[seat] for specs in game_specs]
-            for spec in dict.fromkeys(seat_specs):
-                env_indices = [i for i, seat_spec in enumerate(seat_specs) if seat_spec == spec]
-                competitor = get_competitor(spec, competitor_cache, deterministic=deterministic, device=device)
-                idx_arr = np.asarray(env_indices)
-                if competitor.needs_structured_state:
-                    seat_actions = competitor.act_structured(env, env_indices, seat)
+        active_indices = np.flatnonzero(~done)
+        if active_only_actions and use_v3 and hasattr(env, "step_compile_eval_active"):
+            active_positions = {int(env_idx): pos for pos, env_idx in enumerate(active_indices)}
+            actions = np.zeros((len(active_indices), num_players, cur_max_planets, cur_action_channels), dtype=np.float32)
+        else:
+            active_positions = None
+            actions = np.zeros((num_envs, num_players, cur_max_planets, cur_action_channels), dtype=np.float32)
+        _t0 = time.perf_counter()
+        ensemble_records: list[tuple[ActionGroup, np.ndarray, np.ndarray, np.ndarray]] = []
+        if v31_ensemble_runner is not None:
+            for group in v31_ensemble_groups:
+                _tg0 = time.perf_counter()
+                active_mask = ~done[group.env_indices] if active_only_actions else None
+                if active_mask is not None:
+                    if not bool(active_mask.any()):
+                        _prof_act_group += time.perf_counter() - _tg0
+                        _prof_act_skipped_rows += len(group.env_indices)
+                        continue
+                    idx_arr = group.env_indices[active_mask]
+                    seat_arr = group.seats[active_mask]
+                    _prof_act_skipped_rows += int((~active_mask).sum())
                 else:
-                    obs_source = full_obs
-                    if use_v3 and competitor.space_version == "v2":
-                        obs_source = full_obs_v2
-                    seat_actions = competitor.act(obs_source[idx_arr, seat])
-                if use_v3 and competitor.space_version == "v2":
-                    seat_actions = v2_actions_to_v3(seat_actions)
-                actions[idx_arr, seat] = seat_actions
+                    idx_arr = group.env_indices
+                    seat_arr = group.seats
+                obs_batch = full_obs[idx_arr, seat_arr]
+                ensemble_records.append((group, idx_arr, seat_arr, obs_batch))
+                _prof_act_group += time.perf_counter() - _tg0
+            if len(ensemble_records) >= 2:
+                _tp0 = time.perf_counter()
+                ensemble_actions = v31_ensemble_runner.act([record[3] for record in ensemble_records])
+                ensemble_dt = time.perf_counter() - _tp0
+                if ensemble_actions is not None:
+                    _prof_act_policy += ensemble_dt
+                    _prof_act_ensemble += ensemble_dt
+                    if os.environ.get("PROFILE_POLICY_CALLS"):
+                        prof = _prof_policy["__v3.1_ensemble__"]
+                        rows = sum(len(record[1]) for record in ensemble_records)
+                        prof["calls"] += 1
+                        prof["rows"] += rows
+                        prof["time"] += ensemble_dt
+                        batch = rows
+                        prof["min_batch"] = batch if prof["min_batch"] is None else min(prof["min_batch"], batch)
+                        prof["max_batch"] = max(prof["max_batch"], batch)
+                        prof["space"] = "v3.1"
+                    for (group, idx_arr, seat_arr, _obs_batch), seat_actions in zip(
+                        ensemble_records, ensemble_actions, strict=False
+                    ):
+                        _ta0 = time.perf_counter()
+                        if active_positions is None:
+                            actions[idx_arr, seat_arr] = seat_actions
+                        else:
+                            pos_arr = np.asarray([active_positions[int(i)] for i in idx_arr], dtype=np.int64)
+                            actions[pos_arr, seat_arr] = seat_actions
+                        _prof_act_assign += time.perf_counter() - _ta0
+                    ensemble_records = []
 
-        result = env.step_compile(actions, 0)
-        done = np.asarray(result["done"], dtype=bool)
-        full_obs = assemble_full_obs(result, num_players, cur_obs_dim)
-        if use_v3 and full_obs_v2 is not None:
-            full_obs_v2 = assemble_debug_obs(env, num_envs, num_players, OBS_DIM, "debug_observation_v2")
+        for group in action_groups:
+            if id(group) in v31_ensemble_group_ids and not ensemble_records:
+                continue
+            _tg0 = time.perf_counter()
+            active_mask = ~done[group.env_indices] if active_only_actions else None
+            if active_mask is not None:
+                if not bool(active_mask.any()):
+                    _prof_act_group += time.perf_counter() - _tg0
+                    _prof_act_skipped_rows += len(group.env_indices)
+                    continue
+                idx_arr = group.env_indices[active_mask]
+                seat_arr = group.seats[active_mask]
+                _prof_act_skipped_rows += int((~active_mask).sum())
+            else:
+                idx_arr = group.env_indices
+                seat_arr = group.seats
+            competitor = group.competitor
+            _prof_act_group += time.perf_counter() - _tg0
+
+            if group.needs_structured_state:
+                if not np.all(seat_arr == seat_arr[0]):
+                    raise RuntimeError("Structured action groups must be seat-specific")
+                env_indices = [int(i) for i in idx_arr]
+                seat = int(seat_arr[0])
+                _ts0 = time.perf_counter()
+                seat_actions = competitor.act_structured(env, env_indices, seat)
+                _prof_act_structured += time.perf_counter() - _ts0
+            else:
+                obs_source = full_obs
+                if use_v3 and competitor.space_version == "v2":
+                    obs_source = full_obs_v2
+                _tp0 = time.perf_counter()
+                seat_actions = competitor.act(obs_source[idx_arr, seat_arr])
+                policy_dt = time.perf_counter() - _tp0
+                _prof_act_policy += policy_dt
+                if os.environ.get("PROFILE_POLICY_CALLS"):
+                    label = competitor.label
+                    prof = _prof_policy[label]
+                    batch = len(idx_arr)
+                    prof["calls"] += 1
+                    prof["rows"] += batch
+                    prof["time"] += policy_dt
+                    prof["min_batch"] = batch if prof["min_batch"] is None else min(prof["min_batch"], batch)
+                    prof["max_batch"] = max(prof["max_batch"], batch)
+                    prof["space"] = competitor.space_version
+            if use_v3 and competitor.space_version == "v2":
+                _tc0 = time.perf_counter()
+                seat_actions = v2_actions_to_v3(seat_actions)
+                _prof_act_convert += time.perf_counter() - _tc0
+            _ta0 = time.perf_counter()
+            if active_positions is None:
+                actions[idx_arr, seat_arr] = seat_actions
+            else:
+                pos_arr = np.asarray([active_positions[int(i)] for i in idx_arr], dtype=np.int64)
+                actions[pos_arr, seat_arr] = seat_actions
+            _prof_act_assign += time.perf_counter() - _ta0
+        _t1 = time.perf_counter()
+        _prof_act += _t1 - _t0
+
+        if active_only_actions and use_v3 and hasattr(env, "step_compile_eval_active"):
+            result = env.step_compile_eval_active(
+                actions,
+                active_indices.astype(np.int64, copy=False),
+                return_v2_obs=full_obs_v2 is not None,
+                v3_obs_mask=needs_v3_obs[active_indices],
+                v2_obs_mask=needs_v2_obs[active_indices] if full_obs_v2 is not None else None,
+                rust_rule_agents=rust_rule_seats,
+            )
+        else:
+            result = env.step_compile(actions, 0, rust_rule_agents=rust_rule_seats)
+        _t2 = time.perf_counter()
+        _prof_step += _t2 - _t1
+        for key in ("profile_cache", "profile_compile", "profile_physics", "profile_obs"):
+            if key in result:
+                _prof_rust[key] = _prof_rust.get(key, 0.0) + float(result[key])
+
+        step_done = np.asarray(result["done"], dtype=bool)
+        if active_only_actions and use_v3 and "obs" in result and np.asarray(result["obs"]).ndim == 3:
+            done[active_indices] = step_done
+            full_obs[active_indices] = np.asarray(result["obs"], dtype=np.float32)
+            if full_obs_v2 is not None and "obs_v2" in result:
+                full_obs_v2[active_indices] = np.asarray(result["obs_v2"], dtype=np.float32)
+        else:
+            done = step_done
+            full_obs = assemble_full_obs(result, num_players, cur_obs_dim)
+            if use_v3 and full_obs_v2 is not None:
+                full_obs_v2 = assemble_debug_obs(env, num_envs, num_players, OBS_DIM, "debug_observation_v2")
+        _prof_obs += time.perf_counter() - _t2
+        _prof_iters += 1
 
         for env_idx in tracked_envs:
             labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[env_idx]]
             replay_frames[env_idx].append(snapshot_env(env, env_idx, num_players, role_maps[env_idx], labels))
+
+    if os.environ.get("PROFILE_GAME_CHUNK"):
+        _prof_total = _prof_act + _prof_step + _prof_obs
+        _prof_act_other = max(
+            0.0,
+            _prof_act
+            - _prof_act_group
+            - _prof_act_policy
+            - _prof_act_convert
+            - _prof_act_assign
+            - _prof_act_structured,
+        )
+        print(
+            f"[profile] envs={num_envs} steps={_prof_iters} | "
+            f"act={_prof_act:.2f}s ({100*_prof_act/_prof_total:.0f}%) "
+            f"env_step={_prof_step:.2f}s ({100*_prof_step/_prof_total:.0f}%) "
+            f"obs={_prof_obs:.2f}s ({100*_prof_obs/_prof_total:.0f}%) "
+            f"total={_prof_total:.2f}s"
+        )
+        print(
+            f"[profile.act] group={_prof_act_group:.2f}s "
+            f"policy={_prof_act_policy:.2f}s "
+            f"convert={_prof_act_convert:.2f}s "
+            f"assign={_prof_act_assign:.2f}s "
+            f"structured={_prof_act_structured:.2f}s "
+            f"ensemble={_prof_act_ensemble:.2f}s "
+            f"other={_prof_act_other:.2f}s "
+            f"skipped_rows={_prof_act_skipped_rows}"
+        )
+        if _prof_rust:
+            print(
+                "[profile.env_step.rust_cpu] "
+                + " ".join(
+                    f"{key.removeprefix('profile_')}={value:.2f}s"
+                    for key, value in sorted(_prof_rust.items())
+                )
+            )
+        if os.environ.get("PROFILE_POLICY_CALLS") and _prof_policy:
+            print("[profile.policy] top_by_time")
+            for label, prof in sorted(_prof_policy.items(), key=lambda item: item[1]["time"], reverse=True)[:20]:
+                calls = int(prof["calls"])
+                rows = int(prof["rows"])
+                total = float(prof["time"])
+                avg_ms = 1000.0 * total / calls if calls else 0.0
+                avg_batch = rows / calls if calls else 0.0
+                print(
+                    f"[profile.policy] label={label} space={prof['space']} "
+                    f"time={total:.2f}s calls={calls} rows={rows} "
+                    f"avg_ms={avg_ms:.2f} avg_batch={avg_batch:.1f} "
+                    f"min_batch={prof['min_batch']} max_batch={prof['max_batch']}"
+                )
 
     results: list[dict[str, Any]] = []
     for env_idx, roster_specs in enumerate(game_specs):
@@ -1160,6 +1594,7 @@ def run_matchup_schedule(
     parallel_envs: int = 64,
     seed_base: int = 0,
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
+    active_only_actions: bool = False,
 ) -> list[dict[str, Any]]:
     """Run multiple independent matchups while preserving per-matchup grouping.
 
@@ -1201,6 +1636,7 @@ def run_matchup_schedule(
             replay_dir=replay_dir,
             replay_names=[item[5] for item in chunk],
             competitor_cache=competitor_cache,
+            active_only_actions=active_only_actions,
         )
         for (matchup_index, game_index, _, _, _, _), result in zip(chunk, chunk_results, strict=False):
             enriched = dict(result)

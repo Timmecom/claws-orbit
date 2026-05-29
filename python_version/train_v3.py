@@ -100,6 +100,43 @@ V2_OPPS = [
 ]
 V2_RULE_NAMES = tuple(sorted(V2_RULE_BASED_OPPONENTS.keys()))
 
+BOOTSTRAP_OPPS = [
+            # # Existing Rust rule agents
+            "rust_rule:pressure",
+            "rust_rule:greedy_expand",
+            "rust_rule:bleed_basic",
+            "rust_rule:bleed_03b",
+            "rust_rule:bleed_03h",
+            # "direct_noop",
+            # # V2-ported rule agents
+            # "rust_rule:noop",
+            # "rust_rule:noop_terrible",
+            "rust_rule:random",
+            "rust_rule:starter",
+            "rust_rule:starter_20",
+            "rust_rule:rand_starter",
+            # "rust_rule:rand_starter_better",
+            # "rust_rule:farthest_target",
+            # "rust_rule:weakest_source",
+            # "rust_rule:strongest_enemy_suicide",
+            "rust_rule:center_obsessed",
+            "rust_rule:edge_obsessed",
+            # "rust_rule:one_ship_neutral",
+            # "rust_rule:one_ship_enemy",
+            # "rust_rule:one_more_planet_shuttle",
+            "rust_rule:opener",
+            "rust_rule:greedy_neutral_starter",
+            "rust_rule:high_prod_starter",
+            # "rust_rule:safe_reserve_starter",
+            # "rust_rule:multi_source_focus_starter",
+            # "rust_rule:anti_starter_defender",
+            # "rust_rule:anti_neutral_rusher",
+            "rust_rule:trap_weak_source",
+            "rust_rule:center_controller",
+            "rust_rule:edge_raider",
+            "rust_rule:pressure_balancer",
+            ]
+
 PHASES: list[dict[str, Any]] = [
     {
         "name": "Testing Phase",
@@ -323,22 +360,22 @@ PHASES: list[dict[str, Any]] = [
         "target_kl": None,#0.02,
     },
     {
-        "name": "Testing Phase V",
-        "gen_count": 2,# 31-32
+        "name": "Testing Phase V", # Handled by A100
+        "gen_count": 15, # 31-45
         "opponents": [
             {
                 "type": "self_pool",
-                "latest_weight": -0.8,
+                "latest_weight": -0.4,
                 "recent_k": 0,
                 "recent_weight": -0.2,
                 "rust_rules": ["bleed_03h"],
-                "rust_rule_weight": 0.2,
+                "rust_rule_weight": 0.1,
                 "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                    # f"{CKPT_DIR}/stoke_testing_2_19.zip",
+                    # f"{CKPT_DIR}/stoke_testing_2_25.zip",
+                    # f"{CKPT_DIR}/stoke_testing_2_30.zip",
                 ],
-                "promoted_weight": 0.8
+                "promoted_weight": 0.9,
             }
         ],
         "num_players": "both",
@@ -347,34 +384,84 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.05,
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,#0.02,
+        "target_kl": 0.01,
     },
     {
-        "name": "Testing Phase VI",
-        "gen_count": 2,# 33-34
+        "name": "Bootstrapping Phase I",
+        "gen_count": 2, # 46-47
+        "opponents": BOOTSTRAP_OPPS,
+        "num_players": "both",
+        "p_2p": 0.85,
+        "beta": 0.02,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.005,
+    },
+    {
+        "name": "Bootstrapping Phase II",
+        "gen_count": 3, # 48-50
+        "opponents": BOOTSTRAP_OPPS,
+        "num_players": "both",
+        "p_2p": 0.35,
+        "beta": 0.02,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.005,
+    },
+    {
+        "name": "Bootstrapping Phase III", 
+        "gen_count": 5, # 51-55
         "opponents": [
             {
                 "type": "self_pool",
-                "latest_weight": -0.8,
+                "latest_weight": 0.05,
                 "recent_k": 0,
                 "recent_weight": -0.2,
-                "rust_rules": ["bleed_03h"],
-                "rust_rule_weight": 0.2,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.75,
                 "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_19.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_10.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_20.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_30.zip",
                 ],
-                "promoted_weight": 0.8
+                "promoted_weight": 0.2,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.35,
+        "p_2p": 0.45,
         "log_std_init": None,
-        "beta": 0.05,
+        "beta": 0.0,
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,#0.02,
+        "target_kl": 0.007,
+    },
+    {
+        "name": "Grinding Phase",
+        "gen_count": 5,
+        "opponents": [
+            {
+                "type": "self_pool",
+                # 30% V2 agents, 65% promoted V3.1, 5% self (latest).
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.30,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_10.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_20.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_30.zip",
+                ],
+                "promoted_weight": 0.65,
+                "latest_weight": 0.05,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": 2,
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.0,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.007,
     },
     # {
     #     "name": "Phase 1 — Direct Noop",
@@ -1899,9 +1986,11 @@ def build_phase_opponent_pool_v3(
                 if rust_rules and rust_rule_weight > 0:
                     each = rust_rule_weight / len(rust_rules)
                     for rr_name in rust_rules:
+                        # Strip "rust_rule:" prefix if present (e.g. from BOOTSTRAP_OPPS)
+                        bare_name = rr_name.split(":", 1)[1] if rr_name.startswith("rust_rule:") else rr_name
                         add_entry(
-                            f"self_pool:rust_rule:{rr_name}",
-                            RustRuleOpponent(rr_name),
+                            f"self_pool:rust_rule:{bare_name}",
+                            RustRuleOpponent(bare_name),
                             each,
                             obs_version="rust_rule",
                             source=f"{source}:self_pool:rust_rule",

@@ -1,0 +1,35 @@
+{
+  "agents": [
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_35.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_36.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_37.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_38.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_39.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_40.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_41.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_42.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_43.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_44.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_ckpt_gen45_3999744_steps.zip",
+    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_45.zip",
+
+    "rl/checkpoints/training_stage_1/smoke10a__23.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__24.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__19.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__15.zip"
+  ],
+  "mode": "ranked_rounds",
+  "players": "2",
+  "seed": 0,
+  "env_seed": 5,
+  "device": "cuda",
+  "policy_mode": "deterministic",
+  "stale_time": null,
+  "rounds": 1,
+  "pairing_threshold": 32,
+  "games_per_matchup": 32,
+  "duel_draw_margin": 10,
+  "batch_matchups": 4,
+  "tournament_cache_path": "test_agents_v1/adaptive_tournament_cache.json",
+  "results_dir": "test_agents_v1/tournament_results"
+}

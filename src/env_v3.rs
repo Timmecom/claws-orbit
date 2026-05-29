@@ -1379,6 +1379,16 @@ impl OrbitEnv {
         let mut inbound_enemy_ships = vec![[0.0; 4]; cache_planets];
         let mut path_crosses_sun_from_nearest_own = vec![[false; 4]; cache_planets];
 
+        // Shared fleet→planet ETA memo, computed once per step (1.3.3). Read by
+        // the feature-matrix `hit_power_to_single_planet` below and the
+        // threat-cache inbound loop, which both probed `fleet_eta_to_planet`
+        // independently before. Empty when no seat needs the V3 feature cache.
+        let fleet_planet_eta: Vec<Option<f64>> = if needs_v3_feature_cache {
+            build_fleet_planet_eta(self, &base.planet_aabb)
+        } else {
+            Vec::new()
+        };
+
         let t_feature_matrix = std::time::Instant::now();
         for player in 0..active_agents {
             if !expansion_mask[player] {
@@ -1394,8 +1404,13 @@ impl OrbitEnv {
                 if planet.owner == player as i32 {
                     source_reserve_cache[planet_idx][player] =
                         source_reserve(self, player, planet_idx);
-                    enemy_hit_25[planet_idx][player] =
-                        hit_power_to_single_planet(self, player, planet_idx, 25.0);
+                    enemy_hit_25[planet_idx][player] = hit_power_to_single_planet(
+                        self,
+                        player,
+                        planet_idx,
+                        25.0,
+                        Some(&fleet_planet_eta),
+                    );
                     reinforce_25[planet_idx][player] =
                         reinforce_power_to_single_planet(self, player, planet_idx, 25.0);
                     vulnerability_25[planet_idx][player] = enemy_hit_25[planet_idx][player]
@@ -1431,7 +1446,7 @@ impl OrbitEnv {
 
         let t_threat = std::time::Instant::now();
         let threat = if needs_v3_feature_cache {
-            compute_v3_threat_cache(self, active_agents)
+            compute_v3_threat_cache(self, active_agents, &fleet_planet_eta)
         } else {
             V3ThreatCache::default()
         };
@@ -3087,6 +3102,54 @@ fn fleet_eta_to_planet(env: &OrbitEnv, fleet_idx: usize, planet_idx: usize) -> O
     }
 }
 
+/// Memoize `fleet_eta_to_planet` for every (fleet, planet) pair once per step,
+/// flattened as `fi * n_planets + pi`. The 1.1 broad-phase (segment vs
+/// `aabb ± (radius+speed)`) is a proven superset of acceptance, so non-candidate
+/// pairs are guaranteed `None` and skip the trig entirely. Candidate pairs store
+/// the exact `Option<f64>`, so a table read is bit-identical to calling
+/// `fleet_eta_to_planet` directly. Shared by the threat-cache inbound loop and
+/// the feature-matrix `hit_power_to_single_planet`, which both probed it before.
+fn build_fleet_planet_eta(
+    env: &OrbitEnv,
+    planet_aabb: &[(f64, f64, f64, f64)],
+) -> Vec<Option<f64>> {
+    let n_planets = env.planets.len();
+    let n_fleets = env.fleets.len();
+    let mut table = vec![None; n_fleets * n_planets];
+    let use_bp = planet_aabb.len() == n_planets && n_planets <= 64;
+    for (fi, f) in env.fleets.iter().enumerate() {
+        if f.owner < 0 {
+            continue;
+        }
+        let speed = fleet_speed_v3(f.ships);
+        let ux = f.angle.cos();
+        let uy = f.angle.sin();
+        let reach = speed * 120.0;
+        let ex = f.x + ux * reach;
+        let ey = f.y + uy * reach;
+        for (pi, p) in env.planets.iter().enumerate() {
+            if use_bp {
+                let bb = planet_aabb[pi];
+                let pad = p.radius + speed;
+                if !crate::env::segment_aabb_intersect(
+                    f.x,
+                    f.y,
+                    ex,
+                    ey,
+                    bb.0 - pad,
+                    bb.1 - pad,
+                    bb.2 + pad,
+                    bb.3 + pad,
+                ) {
+                    continue;
+                }
+            }
+            table[fi * n_planets + pi] = fleet_eta_to_planet(env, fi, pi);
+        }
+    }
+    table
+}
+
 fn solve_v3_route(env: &OrbitEnv, src: &Planet, tgt: &Planet, ships: f64) -> V3RoutePlan {
     let ships = ships.max(1.0);
     let speed = fleet_speed_v3(ships);
@@ -3191,11 +3254,34 @@ fn fleet_speed_v3(ships: f64) -> f64 {
     (1.0 + (SHIP_SPEED - 1.0) * (ships.ln() / 1000.0_f64.ln()).powf(1.5)).clamp(1.0, SHIP_SPEED)
 }
 
-fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCache {
+fn compute_v3_threat_cache(
+    env: &OrbitEnv,
+    active_agents: usize,
+    fleet_eta: &[Option<f64>],
+) -> V3ThreatCache {
     let mut cache = V3ThreatCache::default();
     let horizon25_r2 = (25.0 * SHIP_SPEED) * (25.0 * SHIP_SPEED);
     let horizon50_r2 = (50.0 * SHIP_SPEED) * (50.0 * SHIP_SPEED);
     let frontier_r2 = 30.0_f64 * 30.0;
+    let n_planets = env.planets.len();
+
+    // Symmetric planet x planet squared-distance matrix, computed once per step.
+    // All pairwise-distance threat loops (hit_25/50, reinforce_25, frontier,
+    // border_adjacency) below read this instead of recomputing dx*dx+dy*dy for
+    // each viewer. (a-b)^2 == (b-a)^2 bit-for-bit, so the symmetric lookup is
+    // exact-parity with the original per-pair arithmetic.
+    let mut dist2 = vec![0.0f64; n_planets * n_planets];
+    for i in 0..n_planets {
+        let pi = &env.planets[i];
+        for j in (i + 1)..n_planets {
+            let pj = &env.planets[j];
+            let dx = pi.x - pj.x;
+            let dy = pi.y - pj.y;
+            let d = dx * dx + dy * dy;
+            dist2[i * n_planets + j] = d;
+            dist2[j * n_planets + i] = d;
+        }
+    }
 
     for viewer in 0..active_agents {
         for (fi, f) in env.fleets.iter().enumerate() {
@@ -3209,7 +3295,7 @@ fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCach
                 if p.owner != viewer as i32 {
                     continue;
                 }
-                if fleet_eta_to_planet(env, fi, pi).is_some() {
+                if fleet_eta[fi * n_planets + pi].is_some() {
                     hit_any = true;
                     let q = quadrant_id_for_player(env.num_agents, viewer, p.init_x, p.init_y);
                     hit_q[q] = true;
@@ -3234,10 +3320,11 @@ fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCach
             let mut hit50_any = false;
             let mut hit25_q = [false; 4];
             let mut hit50_q = [false; 4];
-            for p in env.planets.iter().filter(|p| p.owner == viewer as i32) {
-                let dx = env.planets[enemy_idx].x - p.x;
-                let dy = env.planets[enemy_idx].y - p.y;
-                let d2 = dx * dx + dy * dy;
+            for (pi, p) in env.planets.iter().enumerate() {
+                if p.owner != viewer as i32 {
+                    continue;
+                }
+                let d2 = dist2[enemy_idx * n_planets + pi];
                 let q = quadrant_id_for_player(env.num_agents, viewer, p.init_x, p.init_y);
                 if d2 <= horizon25_r2 {
                     hit25_any = true;
@@ -3264,16 +3351,17 @@ fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCach
             }
         }
 
-        for src in env.planets.iter().filter(|p| p.owner == viewer as i32) {
+        for (si, src) in env.planets.iter().enumerate() {
+            if src.owner != viewer as i32 {
+                continue;
+            }
             let mut reinforce_any = false;
             let mut reinforce_q = [false; 4];
-            for tgt in env.planets.iter().filter(|p| p.owner == viewer as i32) {
-                if src.id == tgt.id {
+            for (ti, tgt) in env.planets.iter().enumerate() {
+                if tgt.owner != viewer as i32 || si == ti {
                     continue;
                 }
-                let dx = src.x - tgt.x;
-                let dy = src.y - tgt.y;
-                if dx * dx + dy * dy <= horizon25_r2 {
+                if dist2[si * n_planets + ti] <= horizon25_r2 {
                     reinforce_any = true;
                     let q = quadrant_id_for_player(env.num_agents, viewer, tgt.init_x, tgt.init_y);
                     reinforce_q[q] = true;
@@ -3307,28 +3395,30 @@ fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCach
                 }
             }
 
-            for p in env.planets.iter().filter(|p| p.owner == other as i32) {
-                let near_viewer = env.planets.iter().any(|m| {
+            for (pi, p) in env.planets.iter().enumerate() {
+                if p.owner != other as i32 {
+                    continue;
+                }
+                let near_viewer = env.planets.iter().enumerate().any(|(mi, m)| {
                     if m.owner != viewer as i32 {
                         return false;
                     }
-                    let dx = p.x - m.x;
-                    let dy = p.y - m.y;
-                    dx * dx + dy * dy <= frontier_r2
+                    dist2[pi * n_planets + mi] <= frontier_r2
                 });
                 if near_viewer {
                     cache.frontier_ships[viewer][other] += p.ships;
                 }
             }
 
-            for a in env.planets.iter().filter(|p| p.owner == viewer as i32) {
-                let near_other = env.planets.iter().any(|b| {
+            for (ai, a) in env.planets.iter().enumerate() {
+                if a.owner != viewer as i32 {
+                    continue;
+                }
+                let near_other = env.planets.iter().enumerate().any(|(bi, b)| {
                     if b.owner != other as i32 {
                         return false;
                     }
-                    let dx = a.x - b.x;
-                    let dy = a.y - b.y;
-                    dx * dx + dy * dy < frontier_r2
+                    dist2[ai * n_planets + bi] < frontier_r2
                 });
                 if near_other {
                     cache.border_adjacency[viewer][other] += 1.0;
@@ -3337,17 +3427,18 @@ fn compute_v3_threat_cache(env: &OrbitEnv, active_agents: usize) -> V3ThreatCach
         }
 
         for q in 0..4 {
-            for a in env.planets.iter().filter(|p| p.owner == viewer as i32) {
+            for (ai, a) in env.planets.iter().enumerate() {
+                if a.owner != viewer as i32 {
+                    continue;
+                }
                 if quadrant_id_for_player(env.num_agents, viewer, a.init_x, a.init_y) != q {
                     continue;
                 }
-                let near_enemy = env.planets.iter().any(|b| {
+                let near_enemy = env.planets.iter().enumerate().any(|(bi, b)| {
                     if b.owner < 0 || b.owner == viewer as i32 {
                         return false;
                     }
-                    let dx = a.x - b.x;
-                    let dy = a.y - b.y;
-                    dx * dx + dy * dy < frontier_r2
+                    dist2[ai * n_planets + bi] < frontier_r2
                 });
                 if near_enemy {
                     cache.border_adjacency_quadrant[viewer][q] += 1.0;
@@ -3467,7 +3558,7 @@ fn planet_vulnerability(env: &OrbitEnv, player_id: usize, planet_idx: usize, hor
     if p.owner != player_id as i32 {
         return 0.0;
     }
-    let enemy_hit = hit_power_to_single_planet(env, player_id, planet_idx, horizon);
+    let enemy_hit = hit_power_to_single_planet(env, player_id, planet_idx, horizon, None);
     let reinforce = reinforce_power_to_single_planet(env, player_id, planet_idx, horizon);
     enemy_hit / (p.ships + reinforce).max(1.0)
 }
@@ -3477,20 +3568,23 @@ fn hit_power_to_single_planet(
     player_id: usize,
     planet_idx: usize,
     horizon: f64,
+    fleet_eta: Option<&[Option<f64>]>,
 ) -> f64 {
     let p = &env.planets[planet_idx];
     let mut total = 0.0;
     let horizon_r2 = (horizon * SHIP_SPEED) * (horizon * SHIP_SPEED);
+    let n_planets = env.planets.len();
     for (fi, f) in env
         .fleets
         .iter()
         .enumerate()
         .filter(|(_, f)| f.owner >= 0 && f.owner != player_id as i32)
     {
-        if fleet_eta_to_planet(env, fi, planet_idx)
-            .map(|eta| eta <= horizon)
-            .unwrap_or(false)
-        {
+        let eta = match fleet_eta {
+            Some(t) => t[fi * n_planets + planet_idx],
+            None => fleet_eta_to_planet(env, fi, planet_idx),
+        };
+        if eta.map(|e| e <= horizon).unwrap_or(false) {
             total += f.ships;
         }
     }
@@ -3583,7 +3677,7 @@ fn source_vulnerability_after_launch(
 ) -> f64 {
     let p = &env.planets[source_idx];
     let remaining = (p.ships - ships_sent).max(0.0);
-    let enemy_hit = hit_power_to_single_planet(env, player_id, source_idx, 25.0);
+    let enemy_hit = hit_power_to_single_planet(env, player_id, source_idx, 25.0, None);
     let reinforce = reinforce_power_to_single_planet(env, player_id, source_idx, 25.0);
     enemy_hit / (remaining + reinforce).max(1.0)
 }

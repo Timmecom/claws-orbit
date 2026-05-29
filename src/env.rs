@@ -109,6 +109,11 @@ pub struct StepCaches {
     /// `nearest_mine[planet_idx][player_idx]` = index in `self.planets` of the
     /// nearest planet owned by `player_idx`, or `usize::MAX` if none exist.
     pub nearest_mine: Vec<[usize; 4]>,
+    /// Per-planet `(min_x, min_y, max_x, max_y)` over the full inbound horizon
+    /// path (t = 0..=INBOUND_HORIZON). Shared broad-phase input: consumers
+    /// test a fleet's swept segment against `aabb ± radius` to prune the
+    /// fleet×planet candidate set. Empty when there are no fleets (no consumer).
+    pub planet_aabb: Vec<(f64, f64, f64, f64)>,
 }
 
 impl StepCaches {
@@ -134,6 +139,7 @@ impl StepCaches {
             total_ships: 1.0,
             neutral_planets: 0,
             nearest_mine: Vec::new(),
+            planet_aabb: Vec::new(),
         }
     }
 }
@@ -345,6 +351,61 @@ fn swept_pair_hit(
     let t1 = (-b_coeff - sq) / (2.0 * a);
     let t2 = (-b_coeff + sq) / (2.0 * a);
     t2 >= 0.0 && t1 <= 1.0
+}
+
+/// True if any portion of the segment a->b lies within the axis-aligned box
+/// `[minx,maxx] x [miny,maxy]` (Liang-Barsky clip). Used as a conservative
+/// broad-phase: a planet whose (radius-expanded) horizon AABB does not
+/// intersect a fleet's swept segment cannot be hit by that fleet, so it is
+/// pruned from the per-timestep `swept_pair_hit` scan. This is a pure filter
+/// (superset of true hits), never an approximation.
+#[inline(always)]
+pub(crate) fn segment_aabb_intersect(
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    minx: f64,
+    miny: f64,
+    maxx: f64,
+    maxy: f64,
+) -> bool {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let mut t0 = 0.0_f64;
+    let mut t1 = 1.0_f64;
+    // (p, q) per boundary: segment point is inside boundary iff p*t <= q.
+    let edges = [
+        (-dx, ax - minx),
+        (dx, maxx - ax),
+        (-dy, ay - miny),
+        (dy, maxy - ay),
+    ];
+    for (p, q) in edges {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false; // parallel to this slab and outside it
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    true
 }
 
 struct PyRandomRng {
@@ -1115,6 +1176,7 @@ impl OrbitEnv {
             total_ships: 1.0,
             neutral_planets: 0,
             nearest_mine: vec![[usize::MAX; 4]; n_planets],
+            planet_aabb: Vec::new(),
         };
 
         let comet_init_xy = if self.comets.is_empty() {
@@ -1260,9 +1322,27 @@ impl OrbitEnv {
         // planet_pos layout: row-major (t × n_planets), t in 0..INBOUND_HORIZON.
         let h = INBOUND_HORIZON as usize;
         let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity((h + 1) * n_planets);
+        // Per-planet AABB over the full horizon path (t = 0..=INBOUND_HORIZON),
+        // built in the same pass. Feeds the fleet broad-phase below.
+        let mut planet_aabb: Vec<(f64, f64, f64, f64)> =
+            vec![(f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY); n_planets];
         for t in 0..=INBOUND_HORIZON {
-            for p in &self.planets {
-                planet_pos.push(self.predict_target_pos(p, t as f64));
+            for (pi, p) in self.planets.iter().enumerate() {
+                let (x, y) = self.predict_target_pos(p, t as f64);
+                planet_pos.push((x, y));
+                let bb = &mut planet_aabb[pi];
+                if x < bb.0 {
+                    bb.0 = x;
+                }
+                if y < bb.1 {
+                    bb.1 = y;
+                }
+                if x > bb.2 {
+                    bb.2 = x;
+                }
+                if y > bb.3 {
+                    bb.3 = y;
+                }
             }
         }
 
@@ -1299,6 +1379,39 @@ impl OrbitEnv {
             let diry = f.angle.sin();
             let mut fx = f.x;
             let mut fy = f.y;
+            // Broad-phase: the fleet only ever tests planets whose horizon AABB
+            // (expanded by planet radius) is crossed by the fleet's swept
+            // segment. The segment runs from the spawn point to wherever the
+            // ray leaves the board (the per-step loop breaks at board exit), so
+            // it is a tight superset of every position the inner loop visits.
+            let mut s_exit = speed * INBOUND_HORIZON as f64;
+            if dirx > 1e-12 {
+                s_exit = s_exit.min((BOARD_SIZE - fx) / dirx);
+            } else if dirx < -1e-12 {
+                s_exit = s_exit.min((0.0 - fx) / dirx);
+            }
+            if diry > 1e-12 {
+                s_exit = s_exit.min((BOARD_SIZE - fy) / diry);
+            } else if diry < -1e-12 {
+                s_exit = s_exit.min((0.0 - fy) / diry);
+            }
+            let s_exit = s_exit.max(0.0);
+            let ex = fx + dirx * s_exit;
+            let ey = fy + diry * s_exit;
+            let mut candidate_mask: u64 = 0;
+            let mut cand_rem = all_planets_mask;
+            while cand_rem != 0 {
+                let pi = cand_rem.trailing_zeros() as usize;
+                cand_rem &= cand_rem - 1;
+                let r = radii[pi];
+                let bb = planet_aabb[pi];
+                if segment_aabb_intersect(fx, fy, ex, ey, bb.0 - r, bb.1 - r, bb.2 + r, bb.3 + r) {
+                    candidate_mask |= 1u64 << pi;
+                }
+            }
+            if candidate_mask == 0 {
+                continue;
+            }
             // "seen" prevents double-counting: each (fleet, planet) pair is
             // tallied at most once even if the trajectory grazes the planet
             // for several t. Mirrors the original `fleet_will_hit` early
@@ -1315,7 +1428,7 @@ impl OrbitEnv {
                 }
                 let base0 = (t - 1) as usize * n_planets;
                 let base1 = t as usize * n_planets;
-                let mut remaining = !seen & all_planets_mask;
+                let mut remaining = !seen & candidate_mask;
                 while remaining != 0 {
                     let pi = remaining.trailing_zeros() as usize;
                     let bit = 1u64 << pi;
@@ -1329,11 +1442,18 @@ impl OrbitEnv {
                         }
                     }
                 }
+                // Every candidate planet has now registered its single hit;
+                // remaining timesteps cannot add anything (each pair counts at
+                // most once via `seen`). Stop early.
+                if seen == candidate_mask {
+                    break;
+                }
                 fx = nx;
                 fy = ny;
             }
         }
 
+        caches.planet_aabb = planet_aabb;
         caches
     }
 

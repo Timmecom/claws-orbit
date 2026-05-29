@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+import concurrent.futures
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 import hashlib
@@ -23,6 +24,7 @@ try:
     from arena_core import (
         POLICY_MODE_CHOICES,
         fit_regularized_elo_ratings,
+        get_competitor,
         label_for_spec,
         policy_mode_to_deterministic,
         resolve_fill,
@@ -36,6 +38,7 @@ except ModuleNotFoundError:
     from test_agents_v1.arena_core import (
         POLICY_MODE_CHOICES,
         fit_regularized_elo_ratings,
+        get_competitor,
         label_for_spec,
         policy_mode_to_deterministic,
         resolve_fill,
@@ -50,6 +53,7 @@ except ModuleNotFoundError:
 _PLAYERS_CHOICES = ["auto", "2", "4"]
 _FILL_CHOICES = ["random", "self"]
 _MODE_CHOICES = ["round_robin", "adaptive_random", "ranked_rounds"]
+_MATCHUP_EXECUTION_CHOICES = ["threaded", "fused", "fused-active"]
 _CACHE_SCHEMA_VERSION = 2
 _TOURNAMENT_SCHEMA_VERSION = 2
 _DEFAULT_CACHE_PATH = Path(__file__).resolve().parent / "tournament_cache.json"
@@ -72,6 +76,7 @@ _DEFAULTS = {
     "games_per_matchup": 64,
     "duel_draw_margin": 6,
     "batch_matchups": 8,
+    "matchup_execution": "threaded",
     "convergence_min_matchups": 2,
     "convergence_rd_threshold": 55.0,
     "convergence_rating_delta": 4.0,
@@ -942,13 +947,46 @@ def _run_matchups(
     deterministic: bool,
     device: str,
     batch_matchups: int,
+    matchup_execution: str,
     competitor_cache: dict[tuple[str, bool, str], Any] | None = None,
 ) -> list[dict[str, Any]]:
     if not plans:
         return []
-    executed: list[dict[str, Any]] = []
-    for start in range(0, len(plans), batch_matchups):
-        chunk = plans[start : start + batch_matchups]
+    if competitor_cache is None:
+        competitor_cache = {}
+
+    all_specs = {spec for plan in plans for spec in plan.agents}
+    for spec in all_specs:
+        get_competitor(spec, competitor_cache, deterministic=deterministic, device=device)
+
+    def _decorate_result(plan: MatchupPlan, result: dict[str, Any]) -> dict[str, Any]:
+        entry = dict(result)
+        entry["round_index"] = plan.round_index
+        entry["labels"] = plan.labels
+        entry["kind"] = plan.kind
+        return entry
+
+    def _run_single_matchup(plan: MatchupPlan) -> dict[str, Any]:
+        grouped = run_matchup_schedule(
+            matchups=[
+                {
+                    "matchup_id": plan.matchup_id,
+                    "agent_specs": plan.agents,
+                    "seed_base": plan.game_seed_start,
+                }
+            ],
+            games_per_matchup=games_per_matchup,
+            players=players,
+            fill=fill,
+            deterministic=deterministic,
+            device=device,
+            parallel_envs=games_per_matchup,
+            seed_base=plan.game_seed_start,
+            competitor_cache=competitor_cache,
+        )
+        return _decorate_result(plan, grouped[0])
+
+    def _run_fused_chunk(chunk: list[MatchupPlan]) -> list[dict[str, Any]]:
         chunk_seed_base = min(plan.game_seed_start for plan in chunk)
         grouped = run_matchup_schedule(
             matchups=[
@@ -967,13 +1005,23 @@ def _run_matchups(
             parallel_envs=games_per_matchup * max(1, len(chunk)),
             seed_base=chunk_seed_base,
             competitor_cache=competitor_cache,
+            active_only_actions=matchup_execution == "fused-active",
         )
-        for plan, result in zip(chunk, grouped, strict=False):
-            entry = dict(result)
-            entry["round_index"] = plan.round_index
-            entry["labels"] = plan.labels
-            entry["kind"] = plan.kind
-            executed.append(entry)
+        return [_decorate_result(plan, result) for plan, result in zip(chunk, grouped, strict=False)]
+
+    if batch_matchups <= 1 or len(plans) <= 1:
+        return [_run_single_matchup(plan) for plan in plans]
+
+    executed: list[dict[str, Any]] = []
+    for start in range(0, len(plans), batch_matchups):
+        chunk = plans[start : start + batch_matchups]
+        if matchup_execution in {"fused", "fused-active"}:
+            executed.extend(_run_fused_chunk(chunk))
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
+                futures = [pool.submit(_run_single_matchup, plan) for plan in chunk]
+                for future in futures:
+                    executed.append(future.result())
     return executed
 
 
@@ -1718,12 +1766,15 @@ def _run_stateful_tournament(
     games_per_matchup: int,
     duel_draw_margin: int,
     batch_matchups: int,
+    matchup_execution: str,
     convergence_min_matchups: int,
     convergence_rd_threshold: float,
     convergence_rating_delta: float,
     convergence_wilson_width: float,
     cache_path: Path,
     results_dir: Path,
+    quiet: bool = False,
+    time_only: bool = False,
 ) -> None:
     tournament_id = _compute_tournament_id(
         mode=mode,
@@ -1812,10 +1863,11 @@ def _run_stateful_tournament(
         state["glicko"] = _sanitize_glicko_state(state.get("glicko", {}), state.get("ratings", {}))
         _rebuild_four_player_repeat_stats_from_history(state)
     if resumed_existing:
-        print(
-            f"Loaded existing tournament state: completed_rounds={state['completed_rounds']} "
-            f"completed_matchups={state['completed_matchups']}"
-        )
+        if not time_only:
+            print(
+                f"Loaded existing tournament state: completed_rounds={state['completed_rounds']} "
+                f"completed_matchups={state['completed_matchups']}"
+            )
         if matched_id is not None and matched_id != tournament_id:
             print(f"Migrating legacy tournament state id {matched_id} -> {tournament_id}")
             tournaments.pop(matched_id, None)
@@ -1829,7 +1881,8 @@ def _run_stateful_tournament(
                 state=state,
             )
     else:
-        print("Starting new tournament state.")
+        if not time_only:
+            print("Starting new tournament state.")
     label_to_spec = {label: spec for label, spec in zip(labels, agents, strict=False)}
     base_rng = random.Random(_hash_seed("schedule", env_seed, tournament_id))
     competitor_cache: dict[tuple[str, bool, str], Any] = {}
@@ -1852,13 +1905,15 @@ def _run_stateful_tournament(
                 break
         active_round = state.get("active_round")
         if isinstance(active_round, dict) and int(active_round.get("round_index", -1)) == round_index:
-            print(
-                f"Resuming in-progress round {round_index + 1}: "
-                f"{active_round.get('next_plan_index', 0)}/{len(active_round.get('plans', []))} matchups complete"
-            )
+            if not time_only:
+                print(
+                    f"Resuming in-progress round {round_index + 1}: "
+                    f"{active_round.get('next_plan_index', 0)}/{len(active_round.get('plans', []))} matchups complete"
+                )
             bye = active_round.get("bye")
             plans = [MatchupPlan.from_payload(payload) for payload in active_round.get("plans", [])]
-            _print_round_preview(round_index + 1, [list(plan.agents) for plan in plans], bye)
+            if not quiet and not time_only:
+                _print_round_preview(round_index + 1, [list(plan.agents) for plan in plans], bye)
             round_summary = {
                 "round_index": round_index,
                 "bye": bye,
@@ -1890,7 +1945,8 @@ def _run_stateful_tournament(
                 bye = None
             if not pairing_specs:
                 break
-            _print_round_preview(round_index + 1, pairing_specs, bye)
+            if not quiet and not time_only:
+                _print_round_preview(round_index + 1, pairing_specs, bye)
             round_seed_base = _hash_seed("round-exec", env_seed, tournament_id, round_index) % 1_000_000_000
             plans = []
             for matchup_offset, specs in enumerate(pairing_specs):
@@ -1939,6 +1995,7 @@ def _run_stateful_tournament(
                 deterministic=deterministic,
                 device=device,
                 batch_matchups=len(chunk_plans),
+                matchup_execution=matchup_execution,
                 competitor_cache=competitor_cache,
             )
             pending_applied: list[dict[str, Any]] = []
@@ -2005,9 +2062,13 @@ def _run_stateful_tournament(
         )
         _append_round_file(results_dir, tournament_id, round_summary)
         print(f"\nROUND {round_index + 1} [{mode}]")
-        if bye is not None:
+        if not time_only and bye is not None:
             print(f"bye: {bye}")
         print(f"elapsed_seconds={round_summary['elapsed_seconds']:.2f}")
+        if time_only:
+            if mode == "adaptive_random" and metrics["converged"]:
+                break
+            continue
         for pairing in round_summary["pairings"]:
             labels_text = " vs ".join(pairing["labels"])
             if players == 2:
@@ -2026,66 +2087,70 @@ def _run_stateful_tournament(
                         f"{labels_text:<60} -> shared={shared} "
                         f"wins={dec['winner_counts'][dec['winner_labels'][0]]} pts=1 each"
                     )
-        print("\n" + "=" * 96)
-        print(f"LIVE TABLE AFTER ROUND {round_index + 1}")
-        print("=" * 96)
-        for line in _build_live_round_table(labels, state, round_summary, mode=mode):
-            print(line)
+        if not quiet:
+            print("\n" + "=" * 96)
+            print(f"LIVE TABLE AFTER ROUND {round_index + 1}")
+            print("=" * 96)
+            for line in _build_live_round_table(labels, state, round_summary, mode=mode):
+                print(line)
 
-        preview_round_index = int(state["completed_rounds"])
-        should_preview = True
-        if mode == "ranked_rounds" and preview_round_index >= rounds:
-            should_preview = False
-        if mode == "adaptive_random" and int(state["completed_matchups"]) >= pairing_threshold:
-            should_preview = False
-        if should_preview:
-            preview_rng = random.Random(_hash_seed("round", env_seed, tournament_id, preview_round_index, base_rng.getrandbits(64)))
-            if mode == "ranked_rounds":
-                preview_specs, preview_bye = _build_ranked_round_pairings(
-                    round_index=preview_round_index,
-                    labels=labels,
-                    label_to_spec=label_to_spec,
-                    state=state,
-                    players=players,
-                    rnd=preview_rng,
-                )
-            else:
-                remaining = pairing_threshold - int(state["completed_matchups"])
-                preview_specs = _build_adaptive_pairings(
-                    labels=labels,
-                    label_to_spec=label_to_spec,
-                    state=state,
-                    players=players,
-                    threshold_remaining=min(batch_matchups, remaining),
-                    rnd=preview_rng,
-                )
-                preview_bye = None
-            if preview_specs or preview_bye is not None:
-                print("\n" + "=" * 96)
-                print(f"NEXT ROUND PREVIEW ({preview_round_index + 1})")
-                print("=" * 96)
-                if preview_bye is not None:
-                    print(f"bye: {preview_bye}")
-                for specs in preview_specs:
-                    print(_format_pairing_preview(specs))
+            preview_round_index = int(state["completed_rounds"])
+            should_preview = True
+            if mode == "ranked_rounds" and preview_round_index >= rounds:
+                should_preview = False
+            if mode == "adaptive_random" and int(state["completed_matchups"]) >= pairing_threshold:
+                should_preview = False
+            if should_preview:
+                preview_rng = random.Random(_hash_seed("round", env_seed, tournament_id, preview_round_index, base_rng.getrandbits(64)))
+                if mode == "ranked_rounds":
+                    preview_specs, preview_bye = _build_ranked_round_pairings(
+                        round_index=preview_round_index,
+                        labels=labels,
+                        label_to_spec=label_to_spec,
+                        state=state,
+                        players=players,
+                        rnd=preview_rng,
+                    )
+                else:
+                    remaining = pairing_threshold - int(state["completed_matchups"])
+                    preview_specs = _build_adaptive_pairings(
+                        labels=labels,
+                        label_to_spec=label_to_spec,
+                        state=state,
+                        players=players,
+                        threshold_remaining=min(batch_matchups, remaining),
+                        rnd=preview_rng,
+                    )
+                    preview_bye = None
+                if preview_specs or preview_bye is not None:
+                    print("\n" + "=" * 96)
+                    print(f"NEXT ROUND PREVIEW ({preview_round_index + 1})")
+                    print("=" * 96)
+                    if preview_bye is not None:
+                        print(f"bye: {preview_bye}")
+                    for specs in preview_specs:
+                        print(_format_pairing_preview(specs))
         if mode == "adaptive_random" and metrics["converged"]:
             break
 
-    print("\n" + "=" * 96)
-    print(f"TOURNAMENT STANDINGS [{mode}]")
-    print("=" * 96)
-    for line in _summarize_state(labels, state, mode=mode):
-        print(line)
+    if not time_only:
+        print("\n" + "=" * 96)
+        print(f"TOURNAMENT STANDINGS [{mode}]")
+        print("=" * 96)
+        for line in _summarize_state(labels, state, mode=mode):
+            print(line)
     round_table_lines = _build_round_pairing_table(labels, state, mode=mode)
     round_table_path = _write_round_pairing_table(results_dir, tournament_id, round_table_lines)
-    print("\n" + "=" * 96)
-    print("PAIRWISE RESULTS BY ROUND")
-    print("=" * 96)
-    for line in round_table_lines:
-        print(line)
-    print(f"results_dir={results_dir / tournament_id}")
-    print(f"round_table={round_table_path}")
-    print(f"tournament_cache={cache_path}")
+    if not quiet and not time_only:
+        print("\n" + "=" * 96)
+        print("PAIRWISE RESULTS BY ROUND")
+        print("=" * 96)
+        for line in round_table_lines:
+            print(line)
+    if not time_only:
+        print(f"results_dir={results_dir / tournament_id}")
+        print(f"round_table={round_table_path}")
+        print(f"tournament_cache={cache_path}")
 
 
 def _run_round_robin(
@@ -2249,7 +2314,9 @@ def main() -> None:
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--parallel-envs", type=int, default=None, help="Number of Rust envs to batch in parallel per pairing")
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
-    parser.add_argument("--refresh-all", action="store_true", help="Recompute every round_robin pairing and overwrite saved results")
+    parser.add_argument("--refresh-all", action="store_true", help="Recompute all results: round_robin cache or stateful tournament state")
+    parser.add_argument("--quiet", "-q", action="store_true", help="Concise output: only timing, outcomes, and final standings")
+    parser.add_argument("--time-only", action="store_true", help="Minimal output: only round number and elapsed time")
     parser.add_argument("--stale-time", type=str, default=None, help="Recompute round_robin cache entries older than this duration or before a cutoff")
     parser.add_argument("--rounds", type=int, default=None)
     parser.add_argument("--pairing-threshold", type=int, default=None)
@@ -2257,6 +2324,7 @@ def main() -> None:
     parser.add_argument("--duel-draw-margin", type=int, default=None, help="2-player only: max decisive win-count margin to score as a draw")
     parser.add_argument("--draw-margin", type=int, default=None, dest="legacy_draw_margin", help=argparse.SUPPRESS)
     parser.add_argument("--batch-matchups", type=int, default=None)
+    parser.add_argument("--matchup-execution", choices=_MATCHUP_EXECUTION_CHOICES, default=None)
     parser.add_argument("--convergence-min-matchups", type=int, default=None)
     parser.add_argument("--convergence-rd-threshold", type=float, default=None)
     parser.add_argument("--convergence-rating-delta", type=float, default=None)
@@ -2291,6 +2359,7 @@ def main() -> None:
     games_per_matchup = int(_pick(config, args, "games_per_matchup"))
     duel_draw_margin = int(_pick(config, args, "duel_draw_margin"))
     batch_matchups = int(_pick(config, args, "batch_matchups"))
+    matchup_execution = str(_pick(config, args, "matchup_execution"))
     convergence_min_matchups = int(_pick(config, args, "convergence_min_matchups"))
     convergence_rd_threshold = float(_pick(config, args, "convergence_rd_threshold"))
     convergence_rating_delta = float(_pick(config, args, "convergence_rating_delta"))
@@ -2306,6 +2375,11 @@ def main() -> None:
         parser.error(f"Invalid policy_mode: {policy_mode!r} (choose from {list(POLICY_MODE_CHOICES)})")
     if mode not in _MODE_CHOICES:
         parser.error(f"Invalid mode: {mode!r} (choose from {_MODE_CHOICES})")
+    if matchup_execution not in _MATCHUP_EXECUTION_CHOICES:
+        parser.error(
+            f"Invalid matchup_execution: {matchup_execution!r} "
+            f"(choose from {_MATCHUP_EXECUTION_CHOICES})"
+        )
 
     requested_players = players_arg if players_arg == "auto" else int(players_arg)
     players = resolve_players(agents, requested_players)
@@ -2328,11 +2402,12 @@ def main() -> None:
     except ValueError as exc:
         parser.error(f"Invalid stale time {stale_time!r}: {exc}")
 
-    print(
-        f"Resolved evaluation config: mode={mode} players={players} fill={fill or 'none'} "
-        f"policy_mode={policy_mode} device={device} parallel_envs={parallel_envs} "
-        f"stale_time={stale_label}"
-    )
+    if not args.time_only:
+        print(
+            f"Resolved evaluation config: mode={mode} players={players} fill={fill or 'none'} "
+            f"policy_mode={policy_mode} device={device} parallel_envs={parallel_envs} "
+            f"stale_time={stale_label}"
+        )
 
     if mode == "round_robin":
         _run_round_robin(
@@ -2366,6 +2441,33 @@ def main() -> None:
         rounds=rounds,
         pairing_threshold=pairing_threshold,
     )
+    if args.refresh_all and tournament_cache_path.exists():
+        cache_data = load_mode_state(tournament_cache_path)
+        tournaments = cache_data["tournaments"]
+        removed = tournaments.pop(tournament_id, None)
+        for tid in list(tournaments):
+            state = tournaments[tid]
+            if isinstance(state, dict) and _state_matches_request(
+                state,
+                mode=mode,
+                agents=agents,
+                players=players,
+                fill=None,
+                policy_mode=policy_mode,
+                env_seed=env_seed,
+                games_per_matchup=games_per_matchup,
+                duel_draw_margin=duel_draw_margin,
+                rounds=rounds,
+                pairing_threshold=pairing_threshold,
+            ):
+                removed = tournaments.pop(tid, None)
+        if removed is not None:
+            save_mode_state(tournament_cache_path, cache_data)
+            if not args.time_only:
+                print(f"--refresh-all: cleared cached state for tournament {tournament_id}")
+        else:
+            if not args.time_only:
+                print(f"--refresh-all: no cached state found for tournament {tournament_id}")
     tournament_dir = results_dir / tournament_id
     tournament_dir.mkdir(parents=True, exist_ok=True)
     log_path = tournament_dir / "console.log"
@@ -2373,12 +2475,14 @@ def main() -> None:
     log_handle = log_path.open("a", encoding="utf-8", buffering=1)
     sys.stdout = _TeeWriter(original_stdout, log_handle)
     try:
-        print(
-            f"Stateful tournament config: env_seed={env_seed} games_per_matchup={games_per_matchup} "
-            f"duel_draw_margin={duel_draw_margin} batch_matchups={batch_matchups} "
-            f"pairing_threshold={pairing_threshold} rounds={rounds}"
-        )
-        print(f"log_file={log_path}")
+        if not args.time_only:
+            print(
+                f"Stateful tournament config: env_seed={env_seed} games_per_matchup={games_per_matchup} "
+                f"duel_draw_margin={duel_draw_margin} batch_matchups={batch_matchups} "
+                f"matchup_execution={matchup_execution} "
+                f"pairing_threshold={pairing_threshold} rounds={rounds}"
+            )
+            print(f"log_file={log_path}")
         _run_stateful_tournament(
             mode=mode,
             agents=agents,
@@ -2393,12 +2497,15 @@ def main() -> None:
             games_per_matchup=games_per_matchup,
             duel_draw_margin=duel_draw_margin,
             batch_matchups=batch_matchups,
+            matchup_execution=matchup_execution,
             convergence_min_matchups=convergence_min_matchups,
             convergence_rd_threshold=convergence_rd_threshold,
             convergence_rating_delta=convergence_rating_delta,
             convergence_wilson_width=convergence_wilson_width,
             cache_path=tournament_cache_path,
             results_dir=results_dir,
+            quiet=args.quiet,
+            time_only=args.time_only,
         )
     finally:
         sys.stdout = original_stdout

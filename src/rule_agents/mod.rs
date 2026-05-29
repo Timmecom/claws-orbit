@@ -3,6 +3,7 @@ pub mod bleed_basic;
 pub mod bleed_mid;
 pub mod greedy_expand;
 pub mod pressure;
+pub mod v2_ported;
 
 use crate::env::{OrbitEnv, StepCaches, SHIP_SPEED};
 
@@ -28,6 +29,33 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         "bleed_advanced" | "bleed_03h" => Box::new(bleed_advanced::BleedAdvanced),
         "pressure" => Box::new(pressure::PressureAgent),
         "greedy_expand" => Box::new(greedy_expand::GreedyExpand),
+        // V2-ported rule agents
+        "noop" => Box::new(v2_ported::Noop),
+        "noop_terrible" => Box::new(v2_ported::NoopTerrible),
+        "random" => Box::new(v2_ported::Random),
+        "starter" => Box::new(v2_ported::Starter { min_ships: 40.0 }),
+        "starter_20" => Box::new(v2_ported::Starter { min_ships: 20.0 }),
+        "rand_starter" => Box::new(v2_ported::RandStarter { starter_prob: 0.5 }),
+        "rand_starter_better" => Box::new(v2_ported::RandStarter { starter_prob: 0.8 }),
+        "farthest_target" => Box::new(v2_ported::FarthestTarget),
+        "weakest_source" => Box::new(v2_ported::WeakestSource),
+        "strongest_enemy_suicide" => Box::new(v2_ported::StrongestEnemySuicide),
+        "center_obsessed" => Box::new(v2_ported::CenterObsessed),
+        "edge_obsessed" => Box::new(v2_ported::EdgeObsessed),
+        "one_ship_neutral" => Box::new(v2_ported::OneShipNeutral),
+        "one_ship_enemy" => Box::new(v2_ported::OneShipEnemy),
+        "one_more_planet_shuttle" => Box::new(v2_ported::OneMorePlanetShuttle),
+        "opener" => Box::new(v2_ported::Opener),
+        "greedy_neutral_starter" => Box::new(v2_ported::GreedyNeutralStarter),
+        "high_prod_starter" => Box::new(v2_ported::HighProdStarter),
+        "safe_reserve_starter" => Box::new(v2_ported::SafeReserveStarter),
+        "multi_source_focus_starter" => Box::new(v2_ported::MultiSourceFocusStarter),
+        "anti_starter_defender" => Box::new(v2_ported::AntiStarterDefender),
+        "anti_neutral_rusher" => Box::new(v2_ported::AntiNeutralRusher),
+        "trap_weak_source" => Box::new(v2_ported::TrapWeakSource),
+        "center_controller" => Box::new(v2_ported::CenterController),
+        "edge_raider" => Box::new(v2_ported::EdgeRaider),
+        "pressure_balancer" => Box::new(v2_ported::PressureBalancer),
         other => panic!("unknown rule agent: {other}"),
     }
 }
@@ -59,7 +87,7 @@ pub(crate) fn lead_target_angle(
     let tgt = &env.planets[tgt_idx];
     let speed = fleet_speed(ships);
     let mut eta = dist(src.x, src.y, tgt.x, tgt.y) / speed;
-    for _ in 0..4 {
+    for _ in 0..8 {
         let (tx, ty) = env.predict_target_pos(tgt, eta.max(0.0));
         let angle = (ty - src.y).atan2(tx - src.x);
         let spawn_x = src.x + angle.cos() * (src.radius + 0.1);

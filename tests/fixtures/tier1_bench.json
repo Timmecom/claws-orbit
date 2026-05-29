@@ -1,0 +1,422 @@
+{
+  "baseline": {
+    "iters": 2000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 804406.3,
+        "compute_v3_step_caches_no_expansions_ns": 511829.5,
+        "compute_v3_step_caches_for_player_ns": 942180.55,
+        "cache_feature_matrix_ns": 42621.1,
+        "cache_threat_cache_ns": 59598.5,
+        "cache_quadrant_summary_ns": 22853.25,
+        "cache_expansion_ns": 154163.15,
+        "write_v3_observation_ns": 49708.4,
+        "env_step_noop_ns": 21836.55,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 8170978.3,
+        "compute_v3_step_caches_no_expansions_ns": 2531215.05,
+        "compute_v3_step_caches_for_player_ns": 5247661.3,
+        "cache_feature_matrix_ns": 1404946.75,
+        "cache_threat_cache_ns": 2305518.05,
+        "cache_quadrant_summary_ns": 115840.8,
+        "cache_expansion_ns": 233780.95,
+        "write_v3_observation_ns": 96258.15,
+        "env_step_noop_ns": 15438.75,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 3725083.25,
+        "compute_v3_step_caches_no_expansions_ns": 2031347.65,
+        "compute_v3_step_caches_for_player_ns": 4254404.05,
+        "cache_feature_matrix_ns": 105733.4,
+        "cache_threat_cache_ns": 1380207.7,
+        "cache_quadrant_summary_ns": 35480.7,
+        "cache_expansion_ns": 450.95,
+        "write_v3_observation_ns": 27187.3,
+        "env_step_noop_ns": 29831.7,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 618881.55,
+        "compute_v3_step_caches_no_expansions_ns": 427960.4,
+        "compute_v3_step_caches_for_player_ns": 516271.45,
+        "cache_feature_matrix_ns": 13800.9,
+        "cache_threat_cache_ns": 28986.3,
+        "cache_quadrant_summary_ns": 19856.95,
+        "cache_expansion_ns": 134069.7,
+        "write_v3_observation_ns": 71369.35,
+        "env_step_noop_ns": 41400.4,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 4652861.95,
+        "compute_v3_step_caches_no_expansions_ns": 1927051.6,
+        "compute_v3_step_caches_for_player_ns": 4388931.75,
+        "cache_feature_matrix_ns": 70496.0,
+        "cache_threat_cache_ns": 1979381.9,
+        "cache_quadrant_summary_ns": 61119.95,
+        "cache_expansion_ns": 63827.85,
+        "write_v3_observation_ns": 93497.35,
+        "env_step_noop_ns": 21978.45,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  },
+  "after_1.1_inbound": {
+    "iters": 2000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 1042046.75,
+        "compute_v3_step_caches_no_expansions_ns": 450796.6,
+        "compute_v3_step_caches_for_player_ns": 611201.0,
+        "cache_feature_matrix_ns": 65709.25,
+        "cache_threat_cache_ns": 120483.3,
+        "cache_quadrant_summary_ns": 49341.9,
+        "cache_expansion_ns": 290830.4,
+        "write_v3_observation_ns": 32806.1,
+        "env_step_noop_ns": 16599.05,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 4617906.15,
+        "compute_v3_step_caches_no_expansions_ns": 1124349.8,
+        "compute_v3_step_caches_for_player_ns": 2565116.9,
+        "cache_feature_matrix_ns": 1024652.2,
+        "cache_threat_cache_ns": 1667976.4,
+        "cache_quadrant_summary_ns": 69841.4,
+        "cache_expansion_ns": 129706.75,
+        "write_v3_observation_ns": 61902.45,
+        "env_step_noop_ns": 16042.1,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 2768672.6,
+        "compute_v3_step_caches_no_expansions_ns": 719217.25,
+        "compute_v3_step_caches_for_player_ns": 1599877.25,
+        "cache_feature_matrix_ns": 99586.0,
+        "cache_threat_cache_ns": 1486685.7,
+        "cache_quadrant_summary_ns": 43085.55,
+        "cache_expansion_ns": 383.55,
+        "write_v3_observation_ns": 8488.3,
+        "env_step_noop_ns": 8947.0,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 206509.75,
+        "compute_v3_step_caches_no_expansions_ns": 108337.85,
+        "compute_v3_step_caches_for_player_ns": 154196.9,
+        "cache_feature_matrix_ns": 22768.3,
+        "cache_threat_cache_ns": 11969.9,
+        "cache_quadrant_summary_ns": 7160.3,
+        "cache_expansion_ns": 51298.55,
+        "write_v3_observation_ns": 20924.95,
+        "env_step_noop_ns": 12702.6,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 1869291.0,
+        "compute_v3_step_caches_no_expansions_ns": 781218.55,
+        "compute_v3_step_caches_for_player_ns": 1793767.95,
+        "cache_feature_matrix_ns": 36728.0,
+        "cache_threat_cache_ns": 943118.4,
+        "cache_quadrant_summary_ns": 20976.1,
+        "cache_expansion_ns": 31213.6,
+        "write_v3_observation_ns": 35787.3,
+        "env_step_noop_ns": 9699.95,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  },
+  "after_1.1_threat": {
+    "iters": 2000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 534642.15,
+        "compute_v3_step_caches_no_expansions_ns": 251117.7,
+        "compute_v3_step_caches_for_player_ns": 357586.7,
+        "cache_feature_matrix_ns": 39415.55,
+        "cache_threat_cache_ns": 53738.4,
+        "cache_quadrant_summary_ns": 22049.45,
+        "cache_expansion_ns": 140980.7,
+        "write_v3_observation_ns": 22463.2,
+        "env_step_noop_ns": 12216.05,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 2364739.35,
+        "compute_v3_step_caches_no_expansions_ns": 1009168.75,
+        "compute_v3_step_caches_for_player_ns": 1712935.8,
+        "cache_feature_matrix_ns": 566518.9,
+        "cache_threat_cache_ns": 645036.6,
+        "cache_quadrant_summary_ns": 39474.65,
+        "cache_expansion_ns": 92249.35,
+        "write_v3_observation_ns": 34888.25,
+        "env_step_noop_ns": 10528.05,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 1259320.55,
+        "compute_v3_step_caches_no_expansions_ns": 620255.8,
+        "compute_v3_step_caches_for_player_ns": 1201725.05,
+        "cache_feature_matrix_ns": 61550.45,
+        "cache_threat_cache_ns": 532687.05,
+        "cache_quadrant_summary_ns": 23743.1,
+        "cache_expansion_ns": 244.4,
+        "write_v3_observation_ns": 5975.1,
+        "env_step_noop_ns": 10206.9,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 183488.85,
+        "compute_v3_step_caches_no_expansions_ns": 108461.55,
+        "compute_v3_step_caches_for_player_ns": 143526.25,
+        "cache_feature_matrix_ns": 4367.4,
+        "cache_threat_cache_ns": 10661.55,
+        "cache_quadrant_summary_ns": 6970.95,
+        "cache_expansion_ns": 50347.1,
+        "write_v3_observation_ns": 19896.9,
+        "env_step_noop_ns": 12215.15,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 1443705.75,
+        "compute_v3_step_caches_no_expansions_ns": 738691.55,
+        "compute_v3_step_caches_for_player_ns": 1433713.95,
+        "cache_feature_matrix_ns": 27191.1,
+        "cache_threat_cache_ns": 605239.1,
+        "cache_quadrant_summary_ns": 19671.7,
+        "cache_expansion_ns": 27739.15,
+        "write_v3_observation_ns": 30739.4,
+        "env_step_noop_ns": 8218.8,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  },
+  "after_1.2_earlyexit": {
+    "iters": 2000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 575800.35,
+        "compute_v3_step_caches_no_expansions_ns": 256234.6,
+        "compute_v3_step_caches_for_player_ns": 374027.45,
+        "cache_feature_matrix_ns": 42164.9,
+        "cache_threat_cache_ns": 59620.5,
+        "cache_quadrant_summary_ns": 25348.3,
+        "cache_expansion_ns": 151297.8,
+        "write_v3_observation_ns": 22142.25,
+        "env_step_noop_ns": 12316.5,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 2384108.1,
+        "compute_v3_step_caches_no_expansions_ns": 1013804.3,
+        "compute_v3_step_caches_for_player_ns": 1721208.55,
+        "cache_feature_matrix_ns": 564987.95,
+        "cache_threat_cache_ns": 662748.15,
+        "cache_quadrant_summary_ns": 40629.8,
+        "cache_expansion_ns": 91292.6,
+        "write_v3_observation_ns": 34694.35,
+        "env_step_noop_ns": 10771.25,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 1270954.65,
+        "compute_v3_step_caches_no_expansions_ns": 615810.75,
+        "compute_v3_step_caches_for_player_ns": 1165290.0,
+        "cache_feature_matrix_ns": 62189.85,
+        "cache_threat_cache_ns": 545098.75,
+        "cache_quadrant_summary_ns": 24082.5,
+        "cache_expansion_ns": 228.45,
+        "write_v3_observation_ns": 5664.75,
+        "env_step_noop_ns": 7713.7,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 182665.8,
+        "compute_v3_step_caches_no_expansions_ns": 103709.2,
+        "compute_v3_step_caches_for_player_ns": 142847.85,
+        "cache_feature_matrix_ns": 4312.9,
+        "cache_threat_cache_ns": 10478.25,
+        "cache_quadrant_summary_ns": 7148.65,
+        "cache_expansion_ns": 50292.4,
+        "write_v3_observation_ns": 19822.8,
+        "env_step_noop_ns": 11353.25,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 1460018.45,
+        "compute_v3_step_caches_no_expansions_ns": 749174.25,
+        "compute_v3_step_caches_for_player_ns": 1423387.95,
+        "cache_feature_matrix_ns": 27622.7,
+        "cache_threat_cache_ns": 613977.2,
+        "cache_quadrant_summary_ns": 19793.15,
+        "cache_expansion_ns": 27670.1,
+        "write_v3_observation_ns": 30742.8,
+        "env_step_noop_ns": 8269.2,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  },
+  "after_1.3_dist2matrix": {
+    "iters": 2000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 566506.45,
+        "compute_v3_step_caches_no_expansions_ns": 338060.0,
+        "compute_v3_step_caches_for_player_ns": 472317.15,
+        "cache_feature_matrix_ns": 41445.2,
+        "cache_threat_cache_ns": 58456.75,
+        "cache_quadrant_summary_ns": 25622.65,
+        "cache_expansion_ns": 147832.35,
+        "write_v3_observation_ns": 25135.45,
+        "env_step_noop_ns": 14826.0,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 2457973.65,
+        "compute_v3_step_caches_no_expansions_ns": 1304009.75,
+        "compute_v3_step_caches_for_player_ns": 3056195.45,
+        "cache_feature_matrix_ns": 583601.3,
+        "cache_threat_cache_ns": 671160.35,
+        "cache_quadrant_summary_ns": 43415.85,
+        "cache_expansion_ns": 97518.95,
+        "write_v3_observation_ns": 97685.1,
+        "env_step_noop_ns": 23617.3,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 2246933.1,
+        "compute_v3_step_caches_no_expansions_ns": 1005757.9,
+        "compute_v3_step_caches_for_player_ns": 1965468.75,
+        "cache_feature_matrix_ns": 122166.1,
+        "cache_threat_cache_ns": 991805.3,
+        "cache_quadrant_summary_ns": 51350.95,
+        "cache_expansion_ns": 468.1,
+        "write_v3_observation_ns": 14849.55,
+        "env_step_noop_ns": 16977.7,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 347280.3,
+        "compute_v3_step_caches_no_expansions_ns": 190530.65,
+        "compute_v3_step_caches_for_player_ns": 286323.1,
+        "cache_feature_matrix_ns": 8421.8,
+        "cache_threat_cache_ns": 22624.2,
+        "cache_quadrant_summary_ns": 14476.55,
+        "cache_expansion_ns": 102090.25,
+        "write_v3_observation_ns": 48059.85,
+        "env_step_noop_ns": 26915.55,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 2504658.15,
+        "compute_v3_step_caches_no_expansions_ns": 1251287.7,
+        "compute_v3_step_caches_for_player_ns": 2426533.45,
+        "cache_feature_matrix_ns": 55180.45,
+        "cache_threat_cache_ns": 1114460.55,
+        "cache_quadrant_summary_ns": 38276.7,
+        "cache_expansion_ns": 54969.7,
+        "write_v3_observation_ns": 83684.25,
+        "env_step_noop_ns": 19290.45,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  },
+  "after_1.3_rerun": {
+    "iters": 3000,
+    "results": {
+      "p4_early": {
+        "compute_v3_step_caches_ns": 552035.8666666667,
+        "compute_v3_step_caches_no_expansions_ns": 252748.73333333334,
+        "compute_v3_step_caches_for_player_ns": 510973.1,
+        "cache_feature_matrix_ns": 39544.166666666664,
+        "cache_threat_cache_ns": 56842.03333333333,
+        "cache_quadrant_summary_ns": 24515.9,
+        "cache_expansion_ns": 144742.23333333334,
+        "write_v3_observation_ns": 50848.433333333334,
+        "env_step_noop_ns": 26612.066666666666,
+        "fleets": 65,
+        "planets": 36
+      },
+      "p4_mid_dense": {
+        "compute_v3_step_caches_ns": 4101476.8666666667,
+        "compute_v3_step_caches_no_expansions_ns": 1668517.1,
+        "compute_v3_step_caches_for_player_ns": 2990087.8,
+        "cache_feature_matrix_ns": 1043083.2666666667,
+        "cache_threat_cache_ns": 1137745.7,
+        "cache_quadrant_summary_ns": 82295.36666666667,
+        "cache_expansion_ns": 171215.0,
+        "write_v3_observation_ns": 79629.76666666666,
+        "env_step_noop_ns": 24838.3,
+        "fleets": 354,
+        "planets": 40
+      },
+      "p4_late": {
+        "compute_v3_step_caches_ns": 2174017.2333333334,
+        "compute_v3_step_caches_no_expansions_ns": 1005865.8333333334,
+        "compute_v3_step_caches_for_player_ns": 2006120.8666666667,
+        "cache_feature_matrix_ns": 119069.4,
+        "cache_threat_cache_ns": 964912.5,
+        "cache_quadrant_summary_ns": 48512.46666666667,
+        "cache_expansion_ns": 464.6,
+        "write_v3_observation_ns": 14281.266666666666,
+        "env_step_noop_ns": 19673.8,
+        "fleets": 321,
+        "planets": 32
+      },
+      "p2_early": {
+        "compute_v3_step_caches_ns": 349556.2,
+        "compute_v3_step_caches_no_expansions_ns": 193884.33333333334,
+        "compute_v3_step_caches_for_player_ns": 287870.9,
+        "cache_feature_matrix_ns": 8332.4,
+        "cache_threat_cache_ns": 23379.0,
+        "cache_quadrant_summary_ns": 15657.333333333334,
+        "cache_expansion_ns": 101711.96666666666,
+        "write_v3_observation_ns": 47447.333333333336,
+        "env_step_noop_ns": 26351.033333333333,
+        "fleets": 20,
+        "planets": 36
+      },
+      "p2_mid_dense": {
+        "compute_v3_step_caches_ns": 2488752.566666667,
+        "compute_v3_step_caches_no_expansions_ns": 1197674.2,
+        "compute_v3_step_caches_for_player_ns": 2437147.3,
+        "cache_feature_matrix_ns": 55173.7,
+        "cache_threat_cache_ns": 1105044.9333333333,
+        "cache_quadrant_summary_ns": 37463.13333333333,
+        "cache_expansion_ns": 54959.9,
+        "write_v3_observation_ns": 71144.7,
+        "env_step_noop_ns": 21231.933333333334,
+        "fleets": 269,
+        "planets": 40
+      }
+    }
+  }
+}

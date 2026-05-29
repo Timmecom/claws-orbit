@@ -1220,9 +1220,11 @@ def build_phase_opponent_pool_v3(
                 if rust_rules and rust_rule_weight > 0:
                     each = rust_rule_weight / len(rust_rules)
                     for rr_name in rust_rules:
+                        # Strip "rust_rule:" prefix if present (e.g. from BOOTSTRAP_OPPS)
+                        bare_name = rr_name.split(":", 1)[1] if rr_name.startswith("rust_rule:") else rr_name
                         add_entry(
-                            f"self_pool:rust_rule:{rr_name}",
-                            RustRuleOpponent(rr_name),
+                            f"self_pool:rust_rule:{bare_name}",
+                            RustRuleOpponent(bare_name),
                             each,
                             obs_version="rust_rule",
                             source=f"{source}:self_pool:rust_rule",

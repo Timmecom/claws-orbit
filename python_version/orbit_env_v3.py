@@ -929,10 +929,16 @@ class EntityTransformerExtractorV3(BaseFeaturesExtractor):
         exp_t = self.expansion_proj(exp) + self.token_type_embed.weight[4]
         cls = self.cls_bias + self.globals_proj(glob).unsqueeze(1)
         tokens = torch.cat([cls, mine_t, enemy_t, player_t, quad_t, board_t, exp_t], dim=1)
-        pad = torch.zeros(tokens.shape[:2], dtype=torch.bool, device=obs.device)
         planet_active = torch.cat([mine[:, :, 0] <= 0, enemy[:, :, 0] <= 0], dim=1)
-        pad[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS] = planet_active
-        pad[:, -V3_MAX_EXPANSION_CANDIDATES:] = exp[:, :, 0] <= 0
+        pad = torch.cat(
+            [
+                torch.zeros((b, 1), dtype=torch.bool, device=obs.device),
+                planet_active,
+                torch.zeros((b, 4 + 4 + 1), dtype=torch.bool, device=obs.device),
+                exp[:, :, 0] <= 0,
+            ],
+            dim=1,
+        )
         enc = self.transformer(tokens, src_key_padding_mask=pad)
         planet_tokens = enc[:, 1:1 + 2 * V3_MAX_NORMAL_PLANETS, :]
         mine_tokens = planet_tokens[:, :V3_MAX_NORMAL_PLANETS, :]
@@ -1421,18 +1427,49 @@ class SB3OpponentV3_1:
 
 
 class V2AsV3Opponent:
-    def __init__(self, model_path_or_callable: Any):
+    def __init__(
+        self,
+        model_path_or_callable: Any,
+        *,
+        device: str = "cuda",
+        use_autocast: bool = False,
+    ):
         self.model_path_or_callable = model_path_or_callable
+        # device/use_autocast are keyword-only with defaults so all existing
+        # positional construction sites keep working unchanged.
+        self.device = device
+        self.use_autocast = use_autocast
         self._model = None
 
+    def _lazy_load(self) -> None:
+        if self._model is not None:
+            return
+        # Match SB3OpponentV3_1: load on an explicit device (SB3 falls back to
+        # CPU automatically if CUDA is unavailable) and put the policy in eval.
+        self._model = PPO.load(
+            str(self.model_path_or_callable),
+            device=self.device,
+            custom_objects=_load_custom_objects(OrbitWarsTransformerPolicyV2),
+        )
+        self._model.policy.eval()
+
     def _predict_v2(self, flat_obs: np.ndarray) -> np.ndarray:
-        if self._model is None:
-            self._model = PPO.load(
-                str(self.model_path_or_callable),
-                custom_objects=_load_custom_objects(OrbitWarsTransformerPolicyV2),
-            )
-        actions, _ = self._model.predict(flat_obs, deterministic=True)
-        return actions
+        # Lean inference path mirroring SB3OpponentV3_1: skip the heavyweight
+        # model.predict() wrapper and call the policy distribution directly under
+        # inference_mode. deterministic=True maps to dist.mode(). With
+        # use_autocast=False this is numerically identical to the old fp32 path.
+        self._lazy_load()
+        model_device = next(self._model.policy.parameters()).device
+        with torch.inference_mode():
+            t = torch.from_numpy(np.ascontiguousarray(flat_obs, dtype=np.float32))
+            if model_device.type != "cpu":
+                t = t.to(model_device, non_blocking=True)
+            if self.use_autocast:
+                with _maybe_autocast(model_device):
+                    actions = self._model.policy.get_distribution(t).mode()
+            else:
+                actions = self._model.policy.get_distribution(t).mode()
+        return actions.detach().cpu().numpy()
 
     def predict_v2_raw(self, obs_v2: np.ndarray) -> np.ndarray:
         if callable(self.model_path_or_callable):
