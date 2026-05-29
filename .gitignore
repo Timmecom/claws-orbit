@@ -24,6 +24,8 @@ dummy_bench.onnx
 
 rule-agents/
 SPACES.md
+PLAN*.md
+CHECKLIST*.md
 
 *.ini
 test_agents_v1/*cache*.json
@@ -53,3 +55,10 @@ audit/
 answering_jane.py
 
 training_experiments/
+experiments/
+tmp/
+train_crash*.log
+
+# bleed_03h lead-solver investigation/analysis scripts
+test_agents_v1/miss_probe.py
+test_agents_v1/analyze_solvers.py
