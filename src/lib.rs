@@ -30,6 +30,37 @@ use env_v3::{
     V3_TARGET_INDEX_DIM, V3_TARGET_MASK_BLOCK,
 };
 
+/// Soft-cap scale `K` for the Option 1 anti-drizzle penalty. The penalty is
+/// `λ·tanh(Σw / K)`, so a single step's penalty is bounded by `λ` regardless of
+/// how many tiny fleets are airborne — it cannot saturate `V3_REWARD_CLIP` and
+/// swamp the terminal/shaping signal.
+const V3_ANTI_DRIZZLE_SOFTCAP_K: f32 = 8.0;
+
+/// Assemble one V3 learner reward: `terminal + β(γΦ′−Φ) − invalid − λ·tanh(Σw/K)`,
+/// clamped to `±V3_REWARD_CLIP`. `drizzle_weight` is the learner seat's
+/// `drizzle_weight_per` from the post-step caches. With `anti_drizzle_lambda == 0.0`
+/// (the default) the final term vanishes and the result is bit-identical to the
+/// previous inline formula.
+#[inline]
+fn assemble_v3_reward(
+    terminal: f32,
+    phi_prev: f64,
+    phi_next: f64,
+    invalid_count: u32,
+    shaping_scale: f32,
+    anti_drizzle_lambda: f32,
+    drizzle_weight: f64,
+) -> f32 {
+    let dense = shaping_scale * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
+    let invalid = V3_INVALID_PENALTY * invalid_count as f32;
+    let drizzle = if anti_drizzle_lambda > 0.0 {
+        anti_drizzle_lambda * (drizzle_weight as f32 / V3_ANTI_DRIZZLE_SOFTCAP_K).tanh()
+    } else {
+        0.0
+    };
+    (terminal + dense - invalid - drizzle).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP)
+}
+
 /// Free-standing point-to-segment distance function mirroring
 /// orbit_wars.py::point_to_segment_distance (returns the *distance*, not squared).
 #[pyfunction]
@@ -72,6 +103,11 @@ pub struct VectorizedOrbitWars {
     next_seed: u64,
     initial_episode_pending: bool,
     shaping_scale: f32,
+    /// No-op placeholder so the per-step `let _anti_drizzle_lambda =
+    /// self.anti_drizzle_lambda;` capture compiles uniformly across the V2 and
+    /// V3 step functions. The V2 reward path never applies the anti-drizzle
+    /// penalty (only `VectorizedOrbitWarsV3` exposes a setter); this stays 0.0.
+    anti_drizzle_lambda: f32,
 }
 
 impl VectorizedOrbitWars {
@@ -221,6 +257,7 @@ impl VectorizedOrbitWars {
             next_seed: seed.wrapping_add(num_envs as u64),
             initial_episode_pending: true,
             shaping_scale: SHAPING_SCALE,
+            anti_drizzle_lambda: 0.0,
         })
     }
 
@@ -842,6 +879,7 @@ impl VectorizedOrbitWars {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let num_opps = num_agents - 1;
 
         if learner_idx >= num_agents {
@@ -1104,6 +1142,7 @@ impl VectorizedOrbitWars {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let num_opps = num_agents - 1;
 
         if learner_idx >= num_agents {
@@ -1407,6 +1446,7 @@ impl VectorizedOrbitWars {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let num_opps = num_agents - 1;
 
         if learner_slice.len() != num_envs {
@@ -2200,6 +2240,9 @@ pub struct VectorizedOrbitWarsV3 {
     next_seed: u64,
     initial_episode_pending: bool,
     shaping_scale: f32,
+    /// Option 1 coefficient `λ` for the direct anti-drizzle reward penalty.
+    /// Default 0.0 (no-op). Phase-controlled from `train_v3_3.py`.
+    anti_drizzle_lambda: f32,
     episode_metrics: Vec<EpisodeMetrics>,
     include_step_metrics: bool,
     learner_seat_mode: LearnerSeatMode,
@@ -2628,6 +2671,7 @@ impl VectorizedOrbitWarsV3 {
             next_seed: seed.wrapping_add(num_envs as u64),
             initial_episode_pending: true,
             shaping_scale: V3_SHAPING_SCALE,
+            anti_drizzle_lambda: 0.0,
             episode_metrics: vec![EpisodeMetrics::default(); num_envs],
             include_step_metrics: true,
             learner_seat_mode: LearnerSeatMode::Fixed0,
@@ -2694,6 +2738,31 @@ impl VectorizedOrbitWarsV3 {
 
     pub fn set_shaping_scale(&mut self, beta: f32) {
         self.shaping_scale = beta.clamp(0.0, 1.0);
+    }
+
+    #[getter]
+    pub fn anti_drizzle_lambda(&self) -> f32 {
+        self.anti_drizzle_lambda
+    }
+
+    /// Option 1: set the direct anti-drizzle reward-penalty coefficient `λ`.
+    pub fn set_anti_drizzle_lambda(&mut self, lambda: f32) {
+        self.anti_drizzle_lambda = lambda.max(0.0);
+    }
+
+    #[getter]
+    pub fn consolidation_coef(&self) -> f64 {
+        // All envs share the same coefficient; report the first (0.0 if empty).
+        self.envs.first().map_or(0.0, |env| env.drizzle_phi_coef)
+    }
+
+    /// Option 2: set the PBRS consolidation coefficient `c` on every env. The
+    /// value is read inside `OrbitEnv::raw_potential` and survives `reset`.
+    pub fn set_consolidation_coef(&mut self, coef: f64) {
+        let c = coef.max(0.0);
+        for env in self.envs.iter_mut() {
+            env.drizzle_phi_coef = c;
+        }
     }
 
     pub fn set_include_step_metrics(&mut self, val: bool) {
@@ -2983,6 +3052,7 @@ impl VectorizedOrbitWarsV3 {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let num_opps = num_agents - 1;
 
         if learner_idx >= num_agents {
@@ -3090,11 +3160,15 @@ impl VectorizedOrbitWarsV3 {
                         } else {
                             0.0
                         };
-                        let dense = shaping_scale
-                            * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                        let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                        *rew_slot =
-                            (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                        *rew_slot = assemble_v3_reward(
+                            terminal,
+                            phi_prev,
+                            phi_next,
+                            learner_invalid,
+                            shaping_scale,
+                            _anti_drizzle_lambda,
+                            post_caches.base.drizzle_weight_per[learner_idx],
+                        );
 
                         *done_slot = env.done;
                         if env.done {
@@ -3805,6 +3879,7 @@ impl VectorizedOrbitWarsV3 {
         let num_opps = num_agents - 1;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let per_env_nn = num_agents * V3_ACTION_DIM;
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
@@ -3922,10 +3997,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -4089,6 +4169,7 @@ impl VectorizedOrbitWarsV3 {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
         let mut opp_obs_v2_out = if return_v2_opp_obs {
@@ -4220,10 +4301,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -4408,6 +4494,7 @@ impl VectorizedOrbitWarsV3 {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
@@ -4555,10 +4642,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -4754,6 +4846,7 @@ impl VectorizedOrbitWarsV3 {
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
         let mut opp_obs_v2_out = if return_v2_opp_obs {
@@ -4911,10 +5004,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -5436,6 +5534,7 @@ impl VectorizedOrbitWarsV3 {
         let num_opps = num_agents - 1;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let opp_chunk_len = if return_opp_obs {
             num_opps * V3_OBS_DIM
         } else {
@@ -5540,10 +5639,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -5679,6 +5783,7 @@ impl VectorizedOrbitWarsV3 {
         let num_opps = num_agents - 1;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let opp_chunk_len = if return_opp_obs {
             num_opps * V3_OBS_DIM
         } else {
@@ -5809,10 +5914,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -5954,6 +6064,7 @@ impl VectorizedOrbitWarsV3 {
         let num_opps = num_agents - 1;
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
+        let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let agent_name_owned = agent_name.to_string();
         let rule_agent = crate::rule_agents::get_rule_agent(&agent_name_owned);
         let opp_chunk_len = if return_opp_obs {
@@ -6078,10 +6189,15 @@ impl VectorizedOrbitWarsV3 {
                     } else {
                         0.0
                     };
-                    let dense = shaping_scale
-                        * ((V3_SHAPING_GAMMA as f32) * (phi_next as f32) - (phi_prev as f32));
-                    let invalid = V3_INVALID_PENALTY * learner_invalid as f32;
-                    *rew_slot = (terminal + dense - invalid).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP);
+                    *rew_slot = assemble_v3_reward(
+                        terminal,
+                        phi_prev,
+                        phi_next,
+                        learner_invalid,
+                        shaping_scale,
+                        _anti_drizzle_lambda,
+                        post_caches.base.drizzle_weight_per[learner_idx],
+                    );
                     *done_slot = env.done;
                     *trunc_slot = false;
                     *term_slot = env.done;
@@ -6265,6 +6381,111 @@ impl VectorizedOrbitWarsV3 {
         dict.set_item(
             "candidate_values",
             numpy::PyArray1::from_vec(py, result.candidate_values),
+        )?;
+        Ok(dict.into())
+    }
+
+    /// Generate V3.2 search candidates and return Rust-built observations for
+    /// learned win-value scoring in Python.
+    #[pyo3(signature = (env_idx, player_id, logits, target_mask,
+                        num_candidates=5, rollout_horizon=0,
+                        rollout_type=0, opponent_agent="bleed_03h", seed=42))]
+    pub fn v32_candidate_observations<'py>(
+        &self,
+        py: Python<'py>,
+        env_idx: usize,
+        player_id: usize,
+        logits: PyReadonlyArray2<f32>,
+        target_mask: PyReadonlyArray2<f32>,
+        num_candidates: usize,
+        rollout_horizon: usize,
+        rollout_type: u8,
+        opponent_agent: &str,
+        seed: u64,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let logits_shape = logits.shape();
+        if logits_shape != [V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET] {
+            return Err(PyValueError::new_err(format!(
+                "logits must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET, logits_shape
+            )));
+        }
+        let mask_shape = target_mask.shape();
+        if mask_shape != [V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM] {
+            return Err(PyValueError::new_err(format!(
+                "target_mask must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM, mask_shape
+            )));
+        }
+        let logits_slice = logits
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("logits must be C-contiguous float32"))?;
+        let mask_slice = target_mask
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("target_mask must be C-contiguous float32"))?;
+        let board_spec = &self.board_specs[env_idx];
+        let config = mcts::MctsConfig {
+            num_candidates,
+            num_rollouts: 1,
+            rollout_horizon,
+            rollout_type,
+            seed,
+            opponent_agent: opponent_agent.to_string(),
+        };
+
+        let result = py.allow_threads(|| {
+            mcts::candidate_observations(
+                env,
+                board_spec,
+                player_id as i32,
+                logits_slice,
+                mask_slice,
+                &config,
+            )
+        });
+
+        let k = result.immediate_terminal.len();
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "candidate_actions",
+            numpy::PyArray1::from_vec(py, result.candidate_actions)
+                .reshape([k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "immediate_obs",
+            numpy::PyArray1::from_vec(py, result.immediate_obs)
+                .reshape([k, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "rollout_obs",
+            numpy::PyArray1::from_vec(py, result.rollout_obs)
+                .reshape([k, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "immediate_terminal",
+            numpy::PyArray1::from_vec(py, result.immediate_terminal),
+        )?;
+        dict.set_item(
+            "rollout_terminal",
+            numpy::PyArray1::from_vec(py, result.rollout_terminal),
+        )?;
+        dict.set_item(
+            "immediate_rewards",
+            numpy::PyArray1::from_vec(py, result.immediate_rewards),
+        )?;
+        dict.set_item(
+            "rollout_rewards",
+            numpy::PyArray1::from_vec(py, result.rollout_rewards),
         )?;
         Ok(dict.into())
     }

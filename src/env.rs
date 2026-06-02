@@ -94,6 +94,14 @@ pub struct StepCaches {
     pub planet_count_per: [u32; 4],
     /// Number of in-flight fleets, per player.
     pub fleet_count_per: [u32; 4],
+    /// Sum of per-fleet `drizzle_weight(ships)` over each player's in-flight
+    /// fleets. Large when a seat holds many tiny fleets. Consumed by the
+    /// consolidation potential term and the anti-drizzle reward penalty.
+    pub drizzle_weight_per: [f64; 4],
+    /// Zero-sum-centered shaping potential per player slot, memoized once at
+    /// cache-build time and read by `potential_with_caches` as an O(1) lookup.
+    /// Only the `num_agents` active slots are filled; the rest stay 0.
+    pub potential_per: [f64; 4],
 
     // ---- player-invariant aggregates ----
     pub max_prod: f64,
@@ -130,6 +138,8 @@ impl StepCaches {
             prod_per: [0.0; 4],
             planet_count_per: [0; 4],
             fleet_count_per: [0; 4],
+            drizzle_weight_per: [0.0; 4],
+            potential_per: [0.0; 4],
             max_prod: 1e-6,
             total_planet_ships: 0.0,
             total_in_flight_ships: 0.0,
@@ -155,6 +165,34 @@ pub const INVALID_PENALTY: f32 = 0.001;
 pub const REWARD_CLIP: f32 = 1.05; 
 pub const TERMINAL_WIN: f32 = 1.0;
 pub const TERMINAL_LOSS: f32 = -1.0;
+/// Extra terminal reward paid to the *winner only*, scaled by the fraction of
+/// the episode left unplayed (`steps_remaining / EPISODE_STEPS`). Rewards
+/// decisive, early wins; losers are unaffected, so there is never an incentive
+/// to end the game early when behind. Kept small enough that
+/// `TERMINAL_WIN + WIN_TIME_BONUS` (= 1.2) stays under the V3 reward clip (1.5).
+pub const WIN_TIME_BONUS: f32 = 0.2;
+/// Temperature for the soft-max aggregation of rival seats in the shaping
+/// potential. The exponent is applied to per-stat *shares*, so it is scale-
+/// invariant across ships / production / planets. Larger → closer to the single
+/// strongest rival (the old hard max); smaller → closer to the mean of rivals.
+pub const POTENTIAL_SOFT_TAU: f64 = 6.0;
+
+// ---- Anti-drizzle curve (shared by Option 1 penalty + Option 2 potential) ----
+// Per-fleet "drizzle weight": the complement of the game's normalized
+// fleet-speed curve (`fleet_speed`, rule_agents::mod). A 1-ship fleet maps to
+// 1.0 (maximally tiny/slow); a fleet of `DRIZZLE_LN_REF` ships maps to 0.0.
+// Shape constants are exposed so the curve can be sharpened (raise the exponent
+// or lower the reference) without touching any call site.
+pub const DRIZZLE_LN_REF: f64 = 1000.0;
+pub const DRIZZLE_EXP: f64 = 1.5;
+
+/// `w(s) = clamp(1 − (ln(max(s,1)) / ln(DRIZZLE_LN_REF))^DRIZZLE_EXP, 0, 1)`.
+#[inline]
+pub fn drizzle_weight(ships: f64) -> f64 {
+    let s = ships.max(1.0);
+    let frac = (s.ln() / DRIZZLE_LN_REF.ln()).powf(DRIZZLE_EXP);
+    (1.0 - frac).clamp(0.0, 1.0)
+}
 
 #[derive(Clone, Debug)]
 pub struct Planet {
@@ -214,6 +252,10 @@ pub struct OrbitEnv {
     /// `step_compile` after each step and re-initialized on `reset`.
     pub phi_prev: Vec<f64>,
     pub prod_per_planet_initial: f64,
+    /// Option 2 (PBRS) coefficient `c` for the consolidation term inside the
+    /// shaping potential Φ. Default 0.0 (no-op). Set per-env from Python via the
+    /// vectorized wrapper's `set_consolidation_coef`. Preserved across `reset`.
+    pub drizzle_phi_coef: f64,
 }
 
 // ---------- inline obs-normalization helpers ----------
@@ -592,6 +634,7 @@ impl OrbitEnv {
             rewards: vec![0.0; num_agents],
             phi_prev: vec![0.0; num_agents],
             prod_per_planet_initial: 0.0,
+            drizzle_phi_coef: 0.0,
         };
         env.reset_internal();
         env
@@ -1000,11 +1043,15 @@ impl OrbitEnv {
         if terminated {
             self.done = true;
             let winner = self.unique_score_winner();
-            // ±1.0 terminal reward — magnitude matches the post-clip range
-            // [-1.2, +1.2] used by the shaping pipeline.
+            // Winner is paid TERMINAL_WIN plus a decisive-finish bonus that
+            // shrinks linearly to 0 as the game runs to the step cap. step_count
+            // was already incremented above, so steps_remaining reflects the
+            // post-step clock. Losers always get the flat TERMINAL_LOSS.
+            let steps_remaining = EPISODE_STEPS.saturating_sub(self.step_count) as f32;
+            let time_bonus = WIN_TIME_BONUS * (1. - steps_remaining / EPISODE_STEPS as f32);// Trying rewarding longer games
             for i in 0..self.num_agents {
                 self.rewards[i] = if winner == Some(i) {
-                    TERMINAL_WIN
+                    TERMINAL_WIN + time_bonus
                 } else {
                     TERMINAL_LOSS
                 };
@@ -1167,6 +1214,8 @@ impl OrbitEnv {
             prod_per: [0.0; 4],
             planet_count_per: [0; 4],
             fleet_count_per: [0; 4],
+            drizzle_weight_per: [0.0; 4],
+            potential_per: [0.0; 4],
             max_prod: 1e-6,
             total_planet_ships: 0.0,
             total_in_flight_ships: 0.0,
@@ -1270,10 +1319,31 @@ impl OrbitEnv {
                 let o = f.owner as usize;
                 caches.ships_per[o] += f.ships;
                 caches.fleet_count_per[o] += 1;
+                caches.drizzle_weight_per[o] += drizzle_weight(f.ships);
             }
         }
         caches.total_ships = (caches.total_planet_ships + caches.total_in_flight_ships).max(1.0);
         caches.mean_prod = caches.total_prod_all / n_planets as f64;
+
+        // Memoize the zero-sum-centered shaping potentials once per build. The
+        // per-player ship/prod/planet aggregates are final at this point, and
+        // centering (G) needs every seat's raw potential — computing it here
+        // makes `potential_with_caches` an O(1) lookup instead of an N× sweep.
+        let n_pot = self.num_agents;
+        if n_pot >= 2 {
+            let mut raw = [0.0_f64; 4];
+            let mut sum = 0.0_f64;
+            for p in 0..n_pot {
+                raw[p] = self.raw_potential(p, &caches);
+                sum += raw[p];
+            }
+            let mean = sum / n_pot as f64;
+            for p in 0..n_pot {
+                caches.potential_per[p] = (raw[p] - mean).clamp(-1.0, 1.0);
+            }
+        } else if n_pot == 1 {
+            caches.potential_per[0] = self.raw_potential(0, &caches).clamp(-1.0, 1.0);
+        }
 
         for planet_idx in 0..n_planets {
             let px = self.planets[planet_idx].x;
@@ -1878,48 +1948,89 @@ impl OrbitEnv {
     /// Hot-path variant: reads per-player ships/prod/planet aggregates from
     /// the shared step cache (no extra planets+fleets scan per player).
     pub(crate) fn potential_with_caches(&self, player: i32, caches: &StepCaches) -> f64 {
-        if self.num_agents == 0 {
+        let n = self.num_agents;
+        if n == 0 {
             return 0.0;
         }
         let me = player as usize;
-        if me >= self.num_agents {
+        if me >= n {
             return 0.0;
         }
+        // PBRS terminal condition: Φ(absorbing) ≡ 0. phi_next is read on the
+        // post-step env, so zeroing when done makes the per-episode shaping
+        // telescope to −Φ(s₀), a policy-independent constant (relies on
+        // SHAPING_GAMMA == the trainer's discount, both 0.9975). phi_prev is
+        // always read on a non-done env, so it is unaffected.
+        if self.done {
+            return 0.0;
+        }
+        // O(1) lookup. The zero-sum-centered potentials (G) are memoized at
+        // cache-build time in `compute_step_caches`; `raw_potential` remains the
+        // single definition of the per-seat formula used to fill that memo.
+        caches.potential_per[me]
+    }
+
+    /// Uncentered shaping potential for one seat. Margins are taken against a
+    /// soft-max aggregate of the *other* seats rather than the single strongest
+    /// rival: the leader still dominates, but the 2nd-strongest threat also
+    /// contributes (the "lead-target + threat" blend) as one smooth term. With
+    /// only one rival (2p) the aggregate equals that rival, so 2p is unchanged.
+    fn raw_potential(&self, me: usize, caches: &StepCaches) -> f64 {
+        let n = self.num_agents;
         let ships = &caches.ships_per;
         let prod = &caches.prod_per;
         let planets = &caches.planet_count_per;
-        let max_other_f = |v: &[f64; 4]| -> f64 {
-            let mut m = 0.0_f64;
-            for i in 0..self.num_agents {
-                if i != me && v[i] > m {
-                    m = v[i];
-                }
-            }
-            m
-        };
-        let max_other_u = |v: &[u32; 4]| -> f64 {
-            let mut m = 0_u32;
-            for i in 0..self.num_agents {
-                if i != me && v[i] > m {
-                    m = v[i];
-                }
-            }
-            m as f64
-        };
-        let en_s = max_other_f(ships);
-        let en_p = max_other_f(prod);
-        let en_pl = max_other_u(planets);
 
-        let total_s: f64 = ships[..self.num_agents].iter().sum();
-        let total_p: f64 = prod[..self.num_agents].iter().sum();
-        let total_pl: u32 = planets[..self.num_agents].iter().sum();
+        let total_s: f64 = ships[..n].iter().sum();
+        let total_p: f64 = prod[..n].iter().sum();
+        let total_pl: f64 = planets[..n].iter().map(|&c| c as f64).sum();
+        let planets_f: [f64; 4] = [
+            planets[0] as f64,
+            planets[1] as f64,
+            planets[2] as f64,
+            planets[3] as f64,
+        ];
+
+        // Soft-max aggregate of the other seats' values for one stat. The
+        // exponent is scaled by the per-stat total so it operates on shares,
+        // keeping a single temperature meaningful across ships/prod/planets.
+        let soft_other = |v: &[f64; 4], total: f64| -> f64 {
+            let scale = POTENTIAL_SOFT_TAU / (1.0 + total);
+            let mut wsum = 0.0_f64;
+            let mut acc = 0.0_f64;
+            for i in 0..n {
+                if i == me {
+                    continue;
+                }
+                let w = (scale * v[i]).exp();
+                wsum += w;
+                acc += w * v[i];
+            }
+            if wsum > 0.0 {
+                acc / wsum
+            } else {
+                0.0
+            }
+        };
+
+        let en_s = soft_other(ships, total_s);
+        let en_p = soft_other(prod, total_p);
+        let en_pl = soft_other(&planets_f, total_pl);
 
         let ship_margin = (ships[me] - en_s) / (1.0 + total_s);
         let prod_margin = (prod[me] - en_p) / (1.0 + total_p);
-        let planet_margin = (planets[me] as f64 - en_pl) / (1.0 + total_pl as f64);
+        let planet_margin = (planets[me] as f64 - en_pl) / (1.0 + total_pl);
 
-        let phi = 0.55 * ship_margin + 0.30 * prod_margin + 0.15 * planet_margin;
-        phi.clamp(-1.0, 1.0)
+        // Option 2 (PBRS consolidation): share-normalized fragmentation of my own
+        // position. Holding many tiny fleets raises `drizzle_weight_per[me]`,
+        // lowering Φ — a dense, policy-invariant nudge toward massing ships.
+        // No-op when `drizzle_phi_coef == 0.0` (the default).
+        let drizzle = &caches.drizzle_weight_per;
+        let total_drizzle: f64 = drizzle[..n].iter().sum();
+        let frag_margin = drizzle[me] / (1.0 + total_drizzle);
+
+        0.55 * ship_margin + 0.30 * prod_margin + 0.15 * planet_margin
+            - self.drizzle_phi_coef * frag_margin
     }
 
     pub fn ship_prod_totals(&self, num_agents: usize, out_ships: &mut [f32], out_prod: &mut [f32]) {

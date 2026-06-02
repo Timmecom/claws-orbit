@@ -85,6 +85,12 @@ EPISODE_INFO_KEYS = (
 STEPS_PER_GEN = 5_000_000
 SELF_PLAY_FALLBACK = "rust_random"
 DEFAULT_BETA = 0.05
+# Anti-drizzle controls (per-phase overridable). Both default to 0.0 (no-op).
+# `anti_drizzle_lambda` → Option 1 direct reward penalty `λ` (set per training
+# env via set_anti_drizzle_lambda). `consolidation_coef` → Option 2 PBRS
+# coefficient `c` folded into the shaping potential Φ (set_consolidation_coef).
+DEFAULT_ANTI_DRIZZLE_LAMBDA = 0.0
+DEFAULT_CONSOLIDATION_COEF = 0.0
 
 TRANSFORMER_KWARGS = dict(
     d_model=128,
@@ -140,7 +146,7 @@ BOOTSTRAP_OPPS = [
 PHASES: list[dict[str, Any]] = [
     {
         "name": "Testing Phase",
-        "gen_count": 13, #0-12
+        "gen_count": 2, #0-1
         "opponents": BOOTSTRAP_OPPS,
         "num_players": 2,
         "log_std_init": None,
@@ -148,6 +154,181 @@ PHASES: list[dict[str, Any]] = [
         "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
         "target_kl": None,#0.02,
+    },
+    # {
+    #     "name": "Testing Phase",
+    #     "gen_count": 1, #0-1
+    #     "opponents": BOOTSTRAP_OPPS,
+    #     "num_players": 2,
+    #     "log_std_init": None,
+    #     "beta": 0.5,
+    #     "ent_coef": 0.001,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": None,#0.02,
+    # },
+    {
+        "name": "Testing Phase",
+        "gen_count": 6, #2-7
+        "opponents": BOOTSTRAP_OPPS,
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.5,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.02,
+    },
+    {
+        "name": "Grinding Phase II",
+        "gen_count": 3, # 8-10
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.30,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_2.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_17.zip",
+                ],
+                "promoted_weight": 0.5,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.15,
+                "latest_weight": 0.05,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.5,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": None#0.007,
+    },
+    {
+        "name": "Grinding Phase II",
+        "gen_count": 7, # 11-17
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.30,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                ],
+                "promoted_weight": 0.5,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.15,
+                "latest_weight": 0.05,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.3,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": None#0.007,
+    },
+    {
+        "name": "Grinding Phase III",
+        "gen_count": 1, # 18
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.30,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                ],
+                "promoted_weight": 0.5,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.15,
+                "latest_weight": 0.05,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.3,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.007,
+        "anti_drizzle_lambda": 0.01,
+        "consolidation_coef": 0.25
+    },
+    {
+        "name": "Grinding Phase III",
+        "gen_count": 2, # 19-20
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.30,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                ],
+                "promoted_weight": 0.5,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.15,
+                "latest_weight": 0.05,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.3,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": None,#0.007,
+        "anti_drizzle_lambda": 0.004,
+        "consolidation_coef": 0.1
+    },
+    {
+        "name": "Progressing 4p Phase I",
+        "gen_count": 4, # 21-24
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_OPPS,
+                "v2_weight": 0.3,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_4.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_9.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": BOOTSTRAP_OPPS,
+                "rust_rule_weight": 0.15,
+                "latest_weight": 0.1,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": 4,
+        # "p_2p": 0.15,
+        "log_std_init": None,
+        "beta": 0.3,
+        "ent_coef": 0.002,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.01,
+        "anti_drizzle_lambda": 0.002,
+        "consolidation_coef": 0.05
     },
     # {
     #     "name": "Testing Phase II",
@@ -1432,6 +1613,23 @@ def apply_phase_beta(vec_env, beta: float) -> None:
             rust_env.set_shaping_scale(float(beta))
 
 
+def apply_phase_anti_drizzle(vec_env, lambda_: float) -> None:
+    """Option 1: set the direct anti-drizzle reward-penalty coefficient λ on
+    every underlying Rust env. Degrades to a no-op if the extension predates the
+    feature (so old builds still run)."""
+    for rust_env in iter_rust_envs(vec_env):
+        if hasattr(rust_env, "set_anti_drizzle_lambda"):
+            rust_env.set_anti_drizzle_lambda(float(lambda_))
+
+
+def apply_phase_consolidation(vec_env, coef: float) -> None:
+    """Option 2: set the PBRS consolidation coefficient c (folded into Φ) on
+    every underlying Rust env. No-op on extensions without the setter."""
+    for rust_env in iter_rust_envs(vec_env):
+        if hasattr(rust_env, "set_consolidation_coef"):
+            rust_env.set_consolidation_coef(float(coef))
+
+
 def apply_std_override(model, std_value: float) -> None:
     if std_value is None or not hasattr(model.policy, "log_std"):
         return
@@ -1537,6 +1735,8 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if not (0.0 < p_2p < 1.0):
                 raise ValueError(f"p_2p must be in (0, 1) in phase {phase['name']!r}, got {p_2p}")
         beta = float(phase.get("beta", DEFAULT_BETA))
+        anti_drizzle_lambda = float(phase.get("anti_drizzle_lambda", DEFAULT_ANTI_DRIZZLE_LAMBDA))
+        consolidation_coef = float(phase.get("consolidation_coef", DEFAULT_CONSOLIDATION_COEF))
         mix_opponents_per_episode = bool(phase.get("mix_opponents_per_episode", False))
         learner_seat_mode = str(phase.get("learner_seat_mode", "fixed_0"))
         if learner_seat_mode not in {"fixed_0", "random_0_1"}:
@@ -1576,6 +1776,8 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "num_players": num_players,
                     "p_2p": p_2p,
                     "beta": beta,
+                    "anti_drizzle_lambda": anti_drizzle_lambda,
+                    "consolidation_coef": consolidation_coef,
                     "learner_seat_mode": learner_seat_mode,
                     "apply_std_init": (std_val is not None),
                     "log_std_init": std_val,
@@ -1616,6 +1818,8 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "num_players": num_players,
                         "p_2p": p_2p,
                         "beta": beta,
+                        "anti_drizzle_lambda": anti_drizzle_lambda,
+                        "consolidation_coef": consolidation_coef,
                         "learner_seat_mode": learner_seat_mode,
                         "apply_std_init": (local_gen == 0 and std_val is not None),
                         "log_std_init": std_val,
@@ -2159,6 +2363,8 @@ def build_checkpoint_metadata(
     total_timesteps: int,
     checkpoint_kind: str,
     obs_mode: str = "full",
+    anti_drizzle_lambda: float = 0.0,
+    consolidation_coef: float = 0.0,
 ) -> dict:
     return {
         "run_name": run_name,
@@ -2171,6 +2377,8 @@ def build_checkpoint_metadata(
         "num_players": num_players if isinstance(num_players, str) else int(num_players),
         "total_timesteps": int(total_timesteps),
         "checkpoint_kind": str(checkpoint_kind),
+        "anti_drizzle_lambda": float(anti_drizzle_lambda),
+        "consolidation_coef": float(consolidation_coef),
         "recommended_policy_mode": "stochastic",
         "source": "python_version/train_v3.py",
         "space_version": "v3.1" if V3_1 else "v3",
@@ -2228,6 +2436,18 @@ def main() -> None:
         default=None,
         help="Override the active phase entropy coefficient for an isolated experiment without editing PHASES.",
     )
+    parser.add_argument(
+        "--anti-drizzle-lambda-override",
+        type=float,
+        default=None,
+        help="Override the active phase anti-drizzle penalty λ (Option 1) without editing PHASES.",
+    )
+    parser.add_argument(
+        "--consolidation-coef-override",
+        type=float,
+        default=None,
+        help="Override the active phase consolidation coefficient c (Option 2, PBRS) without editing PHASES.",
+    )
     parser.add_argument("--checkpoints-per-gen", type=int, default=5)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/v3")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
@@ -2271,6 +2491,10 @@ def main() -> None:
         raise ValueError("--shaping-beta-override must be in [0, 1]")
     if args.ent_coef_override is not None and args.ent_coef_override < 0.0:
         raise ValueError("--ent-coef-override must be >= 0")
+    if args.anti_drizzle_lambda_override is not None and args.anti_drizzle_lambda_override < 0.0:
+        raise ValueError("--anti-drizzle-lambda-override must be >= 0")
+    if args.consolidation_coef_override is not None and args.consolidation_coef_override < 0.0:
+        raise ValueError("--consolidation-coef-override must be >= 0")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
@@ -2474,6 +2698,23 @@ def main() -> None:
         else:
             print(f"  [phase] shaping beta = {effective_beta:.4f}")
 
+        effective_anti_drizzle = (
+            float(args.anti_drizzle_lambda_override)
+            if args.anti_drizzle_lambda_override is not None
+            else float(sched["anti_drizzle_lambda"])
+        )
+        effective_consolidation = (
+            float(args.consolidation_coef_override)
+            if args.consolidation_coef_override is not None
+            else float(sched["consolidation_coef"])
+        )
+        apply_phase_anti_drizzle(env, effective_anti_drizzle)
+        apply_phase_consolidation(env, effective_consolidation)
+        ad_suffix = "  (override)" if args.anti_drizzle_lambda_override is not None else ""
+        cc_suffix = "  (override)" if args.consolidation_coef_override is not None else ""
+        print(f"  [phase] anti_drizzle_lambda = {effective_anti_drizzle:.4f}{ad_suffix}")
+        print(f"  [phase] consolidation_coef  = {effective_consolidation:.4f}{cc_suffix}")
+
         ppo_kwargs = dict(
             policy=ActivePolicyClass,
             env=env,
@@ -2553,7 +2794,7 @@ def main() -> None:
         save_vn = args.reuse_vecnormalize or args.reuse_vecnormalize_within_phase
 
         if merged:
-            def _meta_factory_for_vgen(vgen, sched=sched):
+            def _meta_factory_for_vgen(vgen, sched=sched, ad=effective_anti_drizzle, cc=effective_consolidation):
                 def _factory(num_timesteps, checkpoint_kind):
                     return build_checkpoint_metadata(
                         run_name=args.run_name,
@@ -2567,6 +2808,8 @@ def main() -> None:
                         total_timesteps=num_timesteps,
                         checkpoint_kind=checkpoint_kind,
                         obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+                        anti_drizzle_lambda=ad,
+                        consolidation_coef=cc,
                     )
                 return _factory
 
@@ -2583,7 +2826,7 @@ def main() -> None:
                 save_vecnormalize=save_vn,
             )
         else:
-            metadata_factory = lambda num_timesteps, checkpoint_kind, sched=sched, gen=gen: build_checkpoint_metadata(
+            metadata_factory = lambda num_timesteps, checkpoint_kind, sched=sched, gen=gen, ad=effective_anti_drizzle, cc=effective_consolidation: build_checkpoint_metadata(
                 run_name=args.run_name,
                 generation=gen,
                 phase_index=sched["phase_idx"],
@@ -2595,6 +2838,8 @@ def main() -> None:
                 total_timesteps=num_timesteps,
                 checkpoint_kind=checkpoint_kind,
                 obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+                anti_drizzle_lambda=ad,
+                consolidation_coef=cc,
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),

@@ -1315,6 +1315,50 @@ class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
             return self._get_action_dist_from_latent(latent_pi, obs=obs)
 
 
+class OrbitWarsTransformerPolicyV3_2(OrbitWarsTransformerPolicyV3_1):
+    """V3.1-compatible actor-critic policy with an auxiliary win-value head.
+
+    The PPO actor and critic paths are intentionally identical to V3.1. The
+    extra head predicts an eventual win logit from the pooled critic features,
+    so V3.2 checkpoints can be initialized from V3.1 with only
+    ``win_value_net.*`` missing.
+    """
+
+    def _build(self, lr_schedule: Schedule) -> None:
+        self._build_mlp_extractor()
+        self.action_net = _PerPlanetActionNetV3_1(
+            self.d_model,
+            use_relation_target_keys=self.use_relation_target_keys,
+            use_source_conditioned_targets=self.use_source_conditioned_targets,
+        )
+        critic_dim = self.mlp_extractor.latent_dim_vf
+        self.value_net = nn.Sequential(
+            nn.Linear(critic_dim, self.d_model),
+            nn.ReLU(),
+            nn.Linear(self.d_model, 1),
+        )
+        self.win_value_net = nn.Sequential(
+            nn.Linear(critic_dim, self.d_model),
+            nn.ReLU(),
+            nn.Linear(self.d_model, 1),
+        )
+        self.action_dist = OrbitWarsActionDistributionV3_1()
+        self.optimizer = self.optimizer_class(
+            self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs
+        )
+
+    def predict_win_logits(self, obs: torch.Tensor) -> torch.Tensor:
+        with _maybe_autocast(self.device):
+            features = self.extract_features(obs)
+            _, latent_vf = self.mlp_extractor(features)
+            logits = self.win_value_net(latent_vf)
+            _ensure_finite_tensor("win value logit", logits)
+        return logits.float()
+
+    def predict_win_proba(self, obs: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(self.predict_win_logits(obs)).float()
+
+
 class SB3OpponentV3:
     def __init__(self, model_path: str, device: str = "cuda", deterministic: bool = False):
         self.model_path = model_path
@@ -1424,6 +1468,41 @@ class SB3OpponentV3_1:
             obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 2
         ).astype(np.float32)
         return v3_1_actions_to_v3(v3_1_acts)
+
+
+class SB3OpponentV3_2(SB3OpponentV3_1):
+    def _lazy_load(self):
+        if self._model is not None:
+            return
+        custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV3_2)
+        try:
+            self._model = PPO.load(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+        except (RuntimeError, ValueError):
+            from sb4.common.save_util import load_from_zip_file
+
+            data, params, _ = load_from_zip_file(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+            if data is None or params is None or "policy" not in params:
+                raise
+            if "policy_kwargs" in data:
+                data["policy_kwargs"].pop("device", None)
+            self._model = PPO(
+                policy=data["policy_class"],
+                env=None,
+                device=self.device,
+                _init_setup_model=False,
+            )
+            self._model.__dict__.update(data)
+            self._model._setup_model()
+            self._model.policy.load_state_dict(params["policy"], strict=False)
+        self._model.policy.eval()
 
 
 class V2AsV3Opponent:

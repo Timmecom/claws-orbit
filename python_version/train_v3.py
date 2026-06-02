@@ -50,7 +50,7 @@ torch.backends.cudnn.benchmark = True
 torch.set_float32_matmul_precision("high")
 
 from sb4 import PPO
-from sb4.common.callbacks import CallbackList, CheckpointCallback
+from sb4.common.callbacks import BaseCallback, CallbackList, CheckpointCallback
 from sb4.common.vec_env import VecMonitor, VecNormalize
 
 from mixed_vec_env import MixedNumPlayersVecEnv
@@ -59,18 +59,25 @@ from orbit_env import RULE_BASED_OPPONENTS as V2_RULE_BASED_OPPONENTS
 from orbit_env_v3 import (
     OrbitWarsTransformerPolicyV3,
     OrbitWarsTransformerPolicyV3_1,
+    OrbitWarsTransformerPolicyV3_2,
     RustOrbitWarsVecEnvV3,
     RustRuleOpponent,
     SB3OpponentV3,
     SB3OpponentV3_1,
+    SB3OpponentV3_2,
     V2AsV3Opponent,
     _load_custom_objects,
     _FULL_INFOS,
 )
 
 V3_1 = True
+V3_2 = False
 
-ActivePolicyClass = OrbitWarsTransformerPolicyV3_1 if V3_1 else OrbitWarsTransformerPolicyV3
+ActivePolicyClass = (
+    OrbitWarsTransformerPolicyV3_2
+    if V3_2
+    else (OrbitWarsTransformerPolicyV3_1 if V3_1 else OrbitWarsTransformerPolicyV3)
+)
 
 EPISODE_INFO_KEYS = (
     "mode",
@@ -1226,12 +1233,30 @@ def checkpoint_opponent_class(model_path: str, *, space_version: str | None = No
         metadata = read_checkpoint_metadata(model_path)
         space_version = metadata.get("space_version") if metadata else None
     if space_version is None:
-        space_version = "v3.1" if V3_1 else "v3"
+        space_version = "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3")
     normalized = str(space_version).strip().lower()
+    if normalized in ("v3.2", "v3_2", "3.2"):
+        return SB3OpponentV3_2
     if normalized in ("v3.1", "v3_1", "3.1"):
         return SB3OpponentV3_1
     if normalized in ("v3", "3"):
         return SB3OpponentV3
+    raise ValueError(f"Unsupported checkpoint space_version {space_version!r} for {model_path!r}")
+
+
+def checkpoint_policy_class(model_path: str, *, space_version: str | None = None):
+    if space_version is None:
+        metadata = read_checkpoint_metadata(model_path)
+        space_version = metadata.get("space_version") if metadata else None
+    if space_version is None:
+        space_version = "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3")
+    normalized = str(space_version).strip().lower()
+    if normalized in ("v3.2", "v3_2", "3.2"):
+        return OrbitWarsTransformerPolicyV3_2
+    if normalized in ("v3.1", "v3_1", "3.1"):
+        return OrbitWarsTransformerPolicyV3_1
+    if normalized in ("v3", "3"):
+        return OrbitWarsTransformerPolicyV3
     raise ValueError(f"Unsupported checkpoint space_version {space_version!r} for {model_path!r}")
 
 
@@ -1317,6 +1342,298 @@ class VirtualGenCheckpointCallback(CheckpointCallback):
             self._next_vgen_boundary = (self._next_vgen_idx + 1) * self.steps_per_virtual_gen
 
         return True
+
+
+class WinValueReplayBuffer:
+    """Compact ring buffer for V3.2 auxiliary win-probability samples."""
+
+    def __init__(self, capacity: int, *, obs_dtype=np.float16):
+        if capacity <= 0:
+            raise ValueError("WinValueReplayBuffer capacity must be > 0")
+        self.capacity = int(capacity)
+        self.obs_dtype = obs_dtype
+        self._obs: list[np.ndarray] = []
+        self._targets: list[float] = []
+        self._num_players: list[int] = []
+        self._steps: list[int] = []
+        self._winner_players: list[int] = []
+        self._viewer_players: list[int] = []
+        self._next_idx = 0
+        self.total_added = 0
+
+    def __len__(self) -> int:
+        return len(self._obs)
+
+    @property
+    def positive_rate(self) -> float:
+        if not self._targets:
+            return 0.0
+        return float(np.mean(np.asarray(self._targets, dtype=np.float32) > 0.5))
+
+    @property
+    def two_player_rate(self) -> float:
+        if not self._num_players:
+            return 0.0
+        return float(np.mean(np.asarray(self._num_players, dtype=np.int16) == 2))
+
+    @property
+    def mean_step(self) -> float:
+        if not self._steps:
+            return 0.0
+        return float(np.mean(np.asarray(self._steps, dtype=np.float32)))
+
+    def add_episode(
+        self,
+        observations: list[np.ndarray],
+        target: float,
+        *,
+        num_players: int,
+        start_step: int = 0,
+        winner_player: int = -1,
+        viewer_player: int = 0,
+    ) -> None:
+        target_f = float(np.clip(target, 0.0, 1.0))
+        num_players_i = int(num_players)
+        winner_i = int(winner_player)
+        viewer_i = int(viewer_player)
+        for offset, obs in enumerate(observations):
+            obs_arr = np.asarray(obs, dtype=self.obs_dtype).copy()
+            if len(self._obs) < self.capacity:
+                self._obs.append(obs_arr)
+                self._targets.append(target_f)
+                self._num_players.append(num_players_i)
+                self._steps.append(int(start_step + offset))
+                self._winner_players.append(winner_i)
+                self._viewer_players.append(viewer_i)
+            else:
+                idx = self._next_idx
+                self._obs[idx] = obs_arr
+                self._targets[idx] = target_f
+                self._num_players[idx] = num_players_i
+                self._steps[idx] = int(start_step + offset)
+                self._winner_players[idx] = winner_i
+                self._viewer_players[idx] = viewer_i
+                self._next_idx = (self._next_idx + 1) % self.capacity
+            self.total_added += 1
+
+    def sample(self, batch_size: int, rng: np.random.Generator | None = None) -> tuple[np.ndarray, np.ndarray]:
+        if not self._obs:
+            raise ValueError("Cannot sample from an empty WinValueReplayBuffer")
+        rng = rng or np.random.default_rng()
+        size = min(int(batch_size), len(self._obs))
+        indices = rng.choice(len(self._obs), size=size, replace=len(self._obs) < size)
+        obs = np.stack([self._obs[int(i)] for i in indices]).astype(np.float32, copy=False)
+        targets = np.asarray([self._targets[int(i)] for i in indices], dtype=np.float32).reshape(-1, 1)
+        return obs, targets
+
+
+class WinValueEpisodeCollectorCallback(BaseCallback):
+    """Collect terminal smoothed win/loss labels for V3.2 auxiliary training."""
+
+    def __init__(
+        self,
+        replay: WinValueReplayBuffer,
+        *,
+        label_smoothing: float = 0.05,
+        default_num_players: int = 4,
+        train_updates_per_rollout: int = 0,
+        train_batch_size: int = 4096,
+        train_learning_rate: float = 3e-4,
+        min_buffer_size: int = 4096,
+        freeze_trunk: bool = True,
+        verbose: int = 0,
+    ):
+        super().__init__(verbose=verbose)
+        if not (0.0 <= label_smoothing < 0.5):
+            raise ValueError("label_smoothing must be in [0, 0.5)")
+        self.replay = replay
+        self.label_smoothing = float(label_smoothing)
+        self.default_num_players = int(default_num_players)
+        self.train_updates_per_rollout = int(train_updates_per_rollout)
+        self.train_batch_size = int(train_batch_size)
+        self.train_learning_rate = float(train_learning_rate)
+        self.min_buffer_size = int(min_buffer_size)
+        self.freeze_trunk = bool(freeze_trunk)
+        self._episodes: list[list[np.ndarray]] = []
+        self.completed_episodes = 0
+
+    def _init_callback(self) -> None:
+        env = self.model.get_env()
+        n_envs = int(getattr(env, "num_envs", 1))
+        self._episodes = [[] for _ in range(n_envs)]
+
+    def _target_from_info(self, reward: float, info: dict[str, Any]) -> float:
+        if "is_success" in info:
+            won = bool(info["is_success"])
+        else:
+            won = float(reward) > 0.0
+        return 1.0 - self.label_smoothing if won else self.label_smoothing
+
+    def _num_players_from_info(self, info: dict[str, Any]) -> int:
+        mode = str(info.get("mode", "")).lower()
+        if mode.startswith("2"):
+            return 2
+        if mode.startswith("4"):
+            return 4
+        return self.default_num_players
+
+    def _on_step(self) -> bool:
+        algo = self.locals.get("self")
+        if algo is None or getattr(algo, "_last_obs", None) is None:
+            return True
+        obs = np.asarray(algo._last_obs)
+        dones = np.asarray(self.locals.get("dones", []), dtype=bool).reshape(-1)
+        rewards = np.asarray(self.locals.get("rewards", np.zeros_like(dones, dtype=np.float32)), dtype=np.float32).reshape(-1)
+        infos = list(self.locals.get("infos", [{} for _ in range(len(dones))]))
+        if obs.ndim == 1:
+            obs = obs.reshape(1, -1)
+        if len(self._episodes) != obs.shape[0]:
+            self._episodes = [[] for _ in range(obs.shape[0])]
+
+        for i in range(obs.shape[0]):
+            self._episodes[i].append(obs[i].copy())
+            if i < len(dones) and bool(dones[i]):
+                info = infos[i] if i < len(infos) and isinstance(infos[i], dict) else {}
+                target = self._target_from_info(float(rewards[i]) if i < len(rewards) else 0.0, info)
+                num_players = self._num_players_from_info(info)
+                winner_player = 0 if target > 0.5 else -1
+                self.replay.add_episode(
+                    self._episodes[i],
+                    target,
+                    num_players=num_players,
+                    winner_player=winner_player,
+                    viewer_player=0,
+                )
+                self._episodes[i] = []
+                self.completed_episodes += 1
+        return True
+
+    def _on_rollout_end(self) -> None:
+        metrics = train_win_value_head(
+            self.model,
+            self.replay,
+            updates=self.train_updates_per_rollout,
+            batch_size=self.train_batch_size,
+            learning_rate=self.train_learning_rate,
+            min_buffer_size=self.min_buffer_size,
+            freeze_trunk=self.freeze_trunk,
+        )
+        self.logger.record("win_value/buffer_size", len(self.replay))
+        self.logger.record("win_value/positive_rate", self.replay.positive_rate)
+        self.logger.record("win_value/two_player_rate", self.replay.two_player_rate)
+        self.logger.record("win_value/mean_step", self.replay.mean_step)
+        self.logger.record("win_value/completed_episodes", self.completed_episodes)
+        if metrics and self.verbose:
+            print(
+                "  [win_value] "
+                f"loss={metrics['loss']:.4f} buffer={int(metrics['buffer_size'])} "
+                f"pos={metrics['positive_rate']:.3f} pred={metrics['pred_mean']:.3f}"
+            )
+
+
+def train_win_value_head(
+    model: PPO,
+    replay: WinValueReplayBuffer,
+    *,
+    updates: int,
+    batch_size: int,
+    learning_rate: float,
+    min_buffer_size: int,
+    freeze_trunk: bool = True,
+) -> dict[str, float]:
+    policy = model.policy
+    if updates <= 0 or len(replay) < min_buffer_size or not hasattr(policy, "predict_win_logits"):
+        return {}
+
+    old_requires_grad = {name: param.requires_grad for name, param in policy.named_parameters()}
+    if freeze_trunk:
+        for name, param in policy.named_parameters():
+            param.requires_grad_(name.startswith("win_value_net."))
+
+    params = [param for param in policy.parameters() if param.requires_grad]
+    if not params:
+        for name, param in policy.named_parameters():
+            param.requires_grad_(old_requires_grad[name])
+        return {}
+
+    optimizer = torch.optim.Adam(params, lr=float(learning_rate))
+    loss_fn = torch.nn.BCEWithLogitsLoss()
+    rng = np.random.default_rng()
+    losses: list[float] = []
+    pred_means: list[float] = []
+    pred_stds: list[float] = []
+    briers: list[float] = []
+    eces: list[float] = []
+    policy.train()
+
+    for _ in range(int(updates)):
+        obs_np, target_np = replay.sample(batch_size, rng)
+        obs = torch.as_tensor(obs_np, dtype=torch.float32, device=model.device)
+        targets = torch.as_tensor(target_np, dtype=torch.float32, device=model.device)
+        logits = policy.predict_win_logits(obs)
+        loss = loss_fn(logits, targets)
+
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        optimizer.step()
+
+        with torch.no_grad():
+            probs = torch.sigmoid(logits.detach()).float().cpu().numpy().reshape(-1)
+            hard_targets = (target_np.reshape(-1) > 0.5).astype(np.float32)
+        losses.append(float(loss.detach().cpu().item()))
+        pred_means.append(float(np.mean(probs)))
+        pred_stds.append(float(np.std(probs)))
+        briers.append(float(np.mean((probs - hard_targets) ** 2)))
+        eces.append(_binary_expected_calibration_error(probs, hard_targets))
+
+    for name, param in policy.named_parameters():
+        param.requires_grad_(old_requires_grad[name])
+
+    metrics = {
+        "loss": float(np.mean(losses)) if losses else 0.0,
+        "pred_mean": float(np.mean(pred_means)) if pred_means else 0.0,
+        "pred_std": float(np.mean(pred_stds)) if pred_stds else 0.0,
+        "brier": float(np.mean(briers)) if briers else 0.0,
+        "ece": float(np.mean(eces)) if eces else 0.0,
+        "buffer_size": float(len(replay)),
+        "positive_rate": replay.positive_rate,
+        "two_player_rate": replay.two_player_rate,
+        "mean_step": replay.mean_step,
+    }
+    model.logger.record("win_value/loss", metrics["loss"])
+    model.logger.record("win_value/pred_mean", metrics["pred_mean"])
+    model.logger.record("win_value/pred_std", metrics["pred_std"])
+    model.logger.record("win_value/brier", metrics["brier"])
+    model.logger.record("win_value/ece", metrics["ece"])
+    model.logger.record("win_value/two_player_rate", metrics["two_player_rate"])
+    model.logger.record("win_value/mean_step", metrics["mean_step"])
+    model.logger.record("win_value/aux_updates", int(updates))
+    return metrics
+
+
+def _binary_expected_calibration_error(probs: np.ndarray, targets: np.ndarray, *, bins: int = 10) -> float:
+    if probs.size == 0:
+        return 0.0
+    clipped = np.clip(probs.astype(np.float32, copy=False), 0.0, 1.0)
+    hard = targets.astype(np.float32, copy=False)
+    edges = np.linspace(0.0, 1.0, int(bins) + 1, dtype=np.float32)
+    total = float(clipped.size)
+    ece = 0.0
+    for b in range(int(bins)):
+        lo = edges[b]
+        hi = edges[b + 1]
+        if b == int(bins) - 1:
+            mask = (clipped >= lo) & (clipped <= hi)
+        else:
+            mask = (clipped >= lo) & (clipped < hi)
+        count = int(mask.sum())
+        if count == 0:
+            continue
+        confidence = float(np.mean(clipped[mask]))
+        accuracy = float(np.mean(hard[mask]))
+        ece += (count / total) * abs(confidence - accuracy)
+    return float(ece)
 
 
 class OpponentPoolV3:
@@ -2195,6 +2512,8 @@ def build_checkpoint_metadata(
     total_timesteps: int,
     checkpoint_kind: str,
     obs_mode: str = "full",
+    win_value_label_smoothing: float = 0.05,
+    win_value_freeze_trunk: bool = True,
 ) -> dict:
     return {
         "run_name": run_name,
@@ -2209,7 +2528,12 @@ def build_checkpoint_metadata(
         "checkpoint_kind": str(checkpoint_kind),
         "recommended_policy_mode": "stochastic",
         "source": "python_version/train_v3.py",
-        "space_version": "v3.1" if V3_1 else "v3",
+        "space_version": "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3"),
+        "base_space_version": "v3.1" if V3_2 else None,
+        "has_win_value_head": bool(V3_2),
+        "win_value_target": "binary_win_label_smoothed" if V3_2 else None,
+        "win_value_label_smoothing": float(win_value_label_smoothing) if V3_2 else None,
+        "win_value_trunk_training": "frozen" if (V3_2 and win_value_freeze_trunk) else ("joint" if V3_2 else None),
         "obs_mode": str(obs_mode),
     }
 
@@ -2294,6 +2618,24 @@ def main() -> None:
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
     )
+    parser.add_argument(
+        "--enable-win-value",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Enable V3.2 auxiliary smoothed win-probability target collection and head training. Default: True.",
+    )
+    parser.add_argument("--win-value-lr", type=float, default=3e-4)
+    parser.add_argument("--win-value-batch-size", type=int, default=4096)
+    parser.add_argument("--win-value-updates", type=int, default=4)
+    parser.add_argument("--win-value-buffer-size", type=int, default=262_144)
+    parser.add_argument("--win-value-min-buffer-size", type=int, default=4096)
+    parser.add_argument("--win-value-label-smoothing", type=float, default=0.05)
+    parser.add_argument(
+        "--freeze-trunk-for-win-value",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Train only win_value_net during auxiliary updates. Default: True.",
+    )
     args = parser.parse_args()
 
     total_virtual_gens = sum(s["merged_gen_count"] for s in gen_schedule)
@@ -2307,6 +2649,18 @@ def main() -> None:
         raise ValueError("--shaping-beta-override must be in [0, 1]")
     if args.ent_coef_override is not None and args.ent_coef_override < 0.0:
         raise ValueError("--ent-coef-override must be >= 0")
+    if args.win_value_updates < 0:
+        raise ValueError("--win-value-updates must be >= 0")
+    if args.win_value_batch_size <= 0:
+        raise ValueError("--win-value-batch-size must be > 0")
+    if args.win_value_buffer_size <= 0:
+        raise ValueError("--win-value-buffer-size must be > 0")
+    if args.win_value_min_buffer_size < 0:
+        raise ValueError("--win-value-min-buffer-size must be >= 0")
+    if not (0.0 <= args.win_value_label_smoothing < 0.5):
+        raise ValueError("--win-value-label-smoothing must be in [0, 0.5)")
+    if args.win_value_lr <= 0.0:
+        raise ValueError("--win-value-lr must be > 0")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
@@ -2346,6 +2700,13 @@ def main() -> None:
     if args.ent_coef_override is not None:
         print(f"  ent override   : {args.ent_coef_override:.6f}")
     print(f"  optimizer      : {'fresh per generation' if args.fresh_optimizer_per_gen else 'carry across generations'}")
+    print(
+        "  win value      : "
+        f"{'on' if (V3_2 and args.enable_win_value) else 'off'} "
+        f"updates={args.win_value_updates}/rollout bs={args.win_value_batch_size} "
+        f"lr={args.win_value_lr:g} smooth={args.win_value_label_smoothing:g} "
+        f"freeze_trunk={args.freeze_trunk_for_win_value}"
+    )
     print(f"  total vgens    : {total_virtual_gens}  (schedule entries={len(gen_schedule)}, start={args.start_gen})")
     print("=" * 68)
     for si, sched in enumerate(gen_schedule):
@@ -2382,6 +2743,11 @@ def main() -> None:
     model = None
     env = None
     opponent_fn = None
+    win_value_replay = (
+        WinValueReplayBuffer(args.win_value_buffer_size)
+        if V3_2 and args.enable_win_value
+        else None
+    )
     for si in range(start_sched_idx, len(gen_schedule)):
         sched = gen_schedule[si]
         vgens = sched["virtual_gen_ids"]
@@ -2544,13 +2910,29 @@ def main() -> None:
             if latest_model_path:
                 print(f"  [load model] Initializing V3 policy from {latest_model_path}")
                 model = PPO(**ppo_kwargs)
+                prior_policy_class = checkpoint_policy_class(latest_model_path)
                 old = PPO.load(
                     latest_model_path,
                     env=None,
                     device=device,
-                    custom_objects=_load_custom_objects(ActivePolicyClass, args.learning_rate),
+                    custom_objects=_load_custom_objects(prior_policy_class, args.learning_rate),
                 )
-                model.policy.load_state_dict(old.policy.state_dict())
+                load_result = model.policy.load_state_dict(old.policy.state_dict(), strict=False)
+                allowed_missing = {
+                    "win_value_net.0.weight",
+                    "win_value_net.0.bias",
+                    "win_value_net.2.weight",
+                    "win_value_net.2.bias",
+                } if ActivePolicyClass is OrbitWarsTransformerPolicyV3_2 else set()
+                unexpected = set(load_result.unexpected_keys)
+                missing = set(load_result.missing_keys)
+                if unexpected or not missing.issubset(allowed_missing):
+                    raise RuntimeError(
+                        "Incompatible checkpoint migration into active V3 policy: "
+                        f"missing={sorted(missing)}, unexpected={sorted(unexpected)}"
+                    )
+                if missing:
+                    print(f"  [load model] Initialized new V3.2 keys: {sorted(missing)}")
                 del old
                 gc.collect()
             else:
@@ -2603,6 +2985,8 @@ def main() -> None:
                         total_timesteps=num_timesteps,
                         checkpoint_kind=checkpoint_kind,
                         obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+                        win_value_label_smoothing=args.win_value_label_smoothing,
+                        win_value_freeze_trunk=args.freeze_trunk_for_win_value,
                     )
                 return _factory
 
@@ -2631,6 +3015,8 @@ def main() -> None:
                 total_timesteps=num_timesteps,
                 checkpoint_kind=checkpoint_kind,
                 obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
+                win_value_label_smoothing=args.win_value_label_smoothing,
+                win_value_freeze_trunk=args.freeze_trunk_for_win_value,
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),
@@ -2639,7 +3025,22 @@ def main() -> None:
                 metadata_factory=metadata_factory,
             )
 
-        callback = CallbackList([checkpoint_cb, mode_cb])
+        callbacks = [checkpoint_cb, mode_cb]
+        if win_value_replay is not None:
+            default_num_players = 2 if sched["num_players"] == 2 else 4
+            callbacks.append(
+                WinValueEpisodeCollectorCallback(
+                    win_value_replay,
+                    label_smoothing=args.win_value_label_smoothing,
+                    default_num_players=default_num_players,
+                    train_updates_per_rollout=args.win_value_updates,
+                    train_batch_size=args.win_value_batch_size,
+                    train_learning_rate=args.win_value_lr,
+                    min_buffer_size=args.win_value_min_buffer_size,
+                    freeze_trunk=args.freeze_trunk_for_win_value,
+                )
+            )
+        callback = CallbackList(callbacks)
 
         tb_tag = f"gen{gen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
         if merged:
@@ -2654,6 +3055,23 @@ def main() -> None:
         )
 
         # Final save — use the last virtual gen id
+        if win_value_replay is not None:
+            metrics = train_win_value_head(
+                model,
+                win_value_replay,
+                updates=args.win_value_updates,
+                batch_size=args.win_value_batch_size,
+                learning_rate=args.win_value_lr,
+                min_buffer_size=args.win_value_min_buffer_size,
+                freeze_trunk=args.freeze_trunk_for_win_value,
+            )
+            if metrics:
+                print(
+                    "  [win_value final] "
+                    f"loss={metrics['loss']:.4f} buffer={int(metrics['buffer_size'])} "
+                    f"pos={metrics['positive_rate']:.3f} pred={metrics['pred_mean']:.3f}"
+                )
+
         latest_model_path = os.path.join(args.save_dir, f"{args.run_name}{last_vgen}.zip")
         model.save(latest_model_path)
         if save_vn:
