@@ -214,6 +214,7 @@ class ReplayDecoder:
         seed: int = 0,
         angle_tol: float = 0.20,
         ambiguity_margin: float = 0.08,
+        exact_eps: float = 0.05,
         ship_rel_tol: float = 0.10,
         ship_abs_tol: float = 1.0,
     ):
@@ -223,6 +224,10 @@ class ReplayDecoder:
         )
         self.angle_tol = float(angle_tol)
         self.ambiguity_margin = float(ambiguity_margin)
+        # A best match at or below this angle error (radians) identifies the
+        # target planet unambiguously, so the ambiguity guard is skipped. The
+        # guard only matters when the best match is itself uncertain.
+        self.exact_eps = float(exact_eps)
         self.ship_rel_tol = float(ship_rel_tol)
         self.ship_abs_tol = float(ship_abs_tol)
 
@@ -373,7 +378,10 @@ class ReplayDecoder:
                 slot_mask[slot] = 0
                 labels.n_masked_no_target += 1
                 continue
-            if (second_d - best_d) < self.ambiguity_margin:
+            # Ambiguity only matters when the best match is uncertain; a
+            # near-exact hit pins the target even if another planet is at a
+            # similar bearing.
+            if best_d > self.exact_eps and (second_d - best_d) < self.ambiguity_margin:
                 slot_mask[slot] = 0
                 labels.n_masked_ambiguous += 1
                 continue

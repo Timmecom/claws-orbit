@@ -51,13 +51,18 @@ def _episode_rows(path: str) -> list[dict]:
     rewards = d.get("rewards") or []
     n_seats = len(steps[0]) if steps else 0
 
-    # num_agents from the initial board layout (robust for 2p vs 4p)
-    obs0 = steps[0][0].get("observation", {}) if steps else {}
-    init_planets = obs0.get("initial_planets") or obs0.get("planets") or []
-    try:
-        num_agents = infer_num_agents_from_initial_planets(init_planets)
-    except Exception:
+    # num_agents: the seat count is authoritative. At step 0 the home planets
+    # are still neutral (owner -1), so owner-based inference can't tell 2p from
+    # 4p; only fall back to it if the seat count is unexpected.
+    if n_seats in (2, 4):
         num_agents = n_seats
+    else:
+        obs0 = steps[0][0].get("observation", {}) if steps else {}
+        init_planets = obs0.get("initial_planets") or obs0.get("planets") or []
+        try:
+            num_agents = infer_num_agents_from_initial_planets(init_planets)
+        except Exception:
+            num_agents = n_seats
 
     rows = []
     for seat in range(n_seats):

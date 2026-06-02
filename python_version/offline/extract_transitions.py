@@ -241,7 +241,12 @@ def main() -> None:
                     rt_checked += 1
                     rt = decoder.round_trip_moves(seat, labels)
                     rec = {int(m[0]) for m in moves if m and len(m) >= 3}
-                    got = {int(m[0]) for m in rt}
+                    # exclude comet-evacuation moves the engine auto-appends
+                    # (4p games) -- they are not part of the cloned labels
+                    got = {
+                        int(m[0]) for m in rt
+                        if int(m[0]) not in state.comet_ids
+                    }
                     # every recompiled launch source must be one the demonstrator
                     # actually launched from (clean labels never invent moves)
                     if not got.issubset(rec):
