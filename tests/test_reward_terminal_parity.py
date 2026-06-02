@@ -60,7 +60,11 @@ def test_reward_four_player_elimination_matches_reference() -> None:
     )
     done, rewards = env.debug_step_one(0, [[], [], [], []])
     assert done is True
-    assert rewards == [-1.0, -1.0, 1.0, -1.0]
+    # Winner (seat 2) earns TERMINAL_WIN plus the decisive-finish bonus
+    # WIN_TIME_BONUS * steps_remaining/EPISODE_STEPS. step_count is 1→2 here.
+    expected_win = 1.0 + 0.2 * (500 - 2) / 500
+    assert rewards[0] == -1.0 and rewards[1] == -1.0 and rewards[3] == -1.0
+    assert abs(rewards[2] - expected_win) < 1e-4
 
 
 def test_reward_includes_fleet_ships_matches_reference() -> None:
@@ -80,7 +84,10 @@ def test_reward_includes_fleet_ships_matches_reference() -> None:
     )
     done, rewards = env.debug_step_one(0, [[], []])
     assert done is True
-    assert rewards == [1.0, -1.0]
+    # step_count 498→499, so steps_remaining = 1 → a near-zero decisive bonus.
+    expected_win = 1.0 + 0.2 * (500 - 499) / 500
+    assert abs(rewards[0] - expected_win) < 1e-4
+    assert rewards[1] == -1.0
 
 
 def test_fast_fleet_hits_planet_before_sun_matches_reference() -> None:

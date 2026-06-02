@@ -16,6 +16,7 @@ from orbit_env_v3 import (  # noqa: E402
     EntityTransformerExtractorV3,
     OrbitWarsTransformerPolicyV3,
     OrbitWarsTransformerPolicyV3_1,
+    OrbitWarsTransformerPolicyV3_2,
     V3_ACTION_DIM,
     V3_MAX_NORMAL_PLANETS,
     V3_OBS_DIM,
@@ -113,6 +114,69 @@ def test_v31_policy_critic_width_expands_without_changing_actor_width() -> None:
     assert policy.mlp_extractor.latent_dim_pi == 2 * V3_MAX_NORMAL_PLANETS * d_model
     assert policy.mlp_extractor.latent_dim_vf == 5 * d_model
     assert policy.value_net[0].in_features == 5 * d_model
+
+
+def test_v32_adds_win_value_head_without_changing_actor_or_ppo_critic_width() -> None:
+    d_model = 16
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_1_ACTION_DIM,), dtype=np.float32)
+    policy = OrbitWarsTransformerPolicyV3_2(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+
+    assert policy.mlp_extractor.latent_dim_pi == 2 * V3_MAX_NORMAL_PLANETS * d_model
+    assert policy.mlp_extractor.latent_dim_vf == 5 * d_model
+    assert policy.value_net[0].in_features == 5 * d_model
+    assert policy.win_value_net[0].in_features == 5 * d_model
+
+    obs = torch.zeros(3, V3_OBS_DIM)
+    win_logits = policy.predict_win_logits(obs)
+    win_proba = policy.predict_win_proba(obs)
+    assert tuple(win_logits.shape) == (3, 1)
+    assert tuple(win_proba.shape) == (3, 1)
+    assert torch.all((win_proba >= 0.0) & (win_proba <= 1.0))
+
+
+def test_v32_loads_v31_state_dict_with_only_win_value_head_missing() -> None:
+    d_model = 16
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_1_ACTION_DIM,), dtype=np.float32)
+    v31 = OrbitWarsTransformerPolicyV3_1(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+    v32 = OrbitWarsTransformerPolicyV3_2(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+
+    result = v32.load_state_dict(v31.state_dict(), strict=False)
+    assert not result.unexpected_keys
+    assert set(result.missing_keys) == {
+        "win_value_net.0.weight",
+        "win_value_net.0.bias",
+        "win_value_net.2.weight",
+        "win_value_net.2.bias",
+    }
+
+    obs = torch.zeros(2, V3_OBS_DIM)
+    with torch.no_grad():
+        v31_actions, v31_values, _ = v31(obs, deterministic=True)
+        v32_actions, v32_values, _ = v32(obs, deterministic=True)
+
+    assert torch.equal(v32_actions, v31_actions)
+    assert torch.allclose(v32_values, v31_values)
 
 
 def test_pooled_critic_ignores_inactive_planet_feature_changes() -> None:

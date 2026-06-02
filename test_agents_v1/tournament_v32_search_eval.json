@@ -1,0 +1,31 @@
+{
+  "agents": [
+    "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip",
+    "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h",
+    "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h",
+    "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h",
+    "rust_rule:bleed_03h"
+  ],
+  "mode": "round_robin",
+  "n": 1,
+  "players": "2",
+  "fill": null,
+  "seed": 0,
+  "env_seed": 0,
+  "device": "cpu",
+  "parallel_envs": 2,
+  "policy_mode": "deterministic",
+  "stale_time": null,
+  "rounds": 1,
+  "pairing_threshold": 10,
+  "games_per_matchup": 1,
+  "duel_draw_margin": 0,
+  "batch_matchups": 2,
+  "matchup_execution": "threaded",
+  "convergence_min_matchups": 1,
+  "convergence_rd_threshold": 55.0,
+  "convergence_rating_delta": 4.0,
+  "convergence_wilson_width": 0.35,
+  "tournament_cache_path": "v32_search_tournament_cache.json",
+  "results_dir": "v32_search_tournament_results"
+}

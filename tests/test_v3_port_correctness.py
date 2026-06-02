@@ -622,6 +622,42 @@ def test_v3_rule_agent_debug_bench_resolves_all_training_rules():
         assert int(result["rule_agent_act_ns"]) >= 0
 
 
+def test_v32_candidate_observations_return_fixed_shapes_and_rust_obs():
+    import orbit_env_v3 as v3
+
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 4, 99, False)
+    obs = np.asarray(env.reset())
+    row = obs[0, 0]
+    target_mask = row[
+        v3._TARGET_MASK_OFFSET:v3._TARGET_MASK_OFFSET + v3.V3_TARGET_MASK_BLOCK
+    ].reshape(v3.V3_MAX_NORMAL_PLANETS, v3.V3_TARGET_INDEX_DIM)
+    logits = np.zeros(
+        (v3.V3_MAX_NORMAL_PLANETS, v3.V3_ACTION_LOGITS_PER_PLANET),
+        dtype=np.float32,
+    )
+    logits[:, 0] = 5.0
+
+    result = env.v32_candidate_observations(
+        0,
+        0,
+        logits,
+        np.ascontiguousarray(target_mask, dtype=np.float32),
+        num_candidates=5,
+        rollout_horizon=0,
+        opponent_agent="bleed_03h",
+        seed=123,
+    )
+
+    assert result["candidate_actions"].shape == (5, v3.V3_MAX_NORMAL_PLANETS, 3)
+    assert result["immediate_obs"].shape == (5, v3.V3_OBS_DIM)
+    assert result["rollout_obs"].shape == (5, v3.V3_OBS_DIM)
+    assert result["immediate_terminal"].shape == (5,)
+    assert result["rollout_terminal"].shape == (5,)
+    assert result["immediate_rewards"].shape == (5,)
+    assert result["rollout_rewards"].shape == (5,)
+    np.testing.assert_allclose(result["immediate_obs"], result["rollout_obs"])
+
+
 def test_v3_direct_noop_opponent_path_returns_stats_and_shapes():
     import orbit_env_v3 as v3
 
@@ -717,6 +753,21 @@ def test_v3_checkpoint_load_custom_objects_are_explicit():
     assert custom["n_envs"] == 1
     assert custom["learning_rate"] == pytest.approx(1e-4)
     assert custom["lr_schedule"](0.5) == pytest.approx(0.0)
+
+
+def test_v3_2_checkpoint_metadata_selects_v3_2_policy_and_opponent(tmp_path):
+    import train_v3
+    import orbit_env_v3 as v3
+
+    ckpt = tmp_path / "model.zip"
+    ckpt.write_bytes(b"fake")
+    ckpt.with_suffix(ckpt.suffix + ".meta.json").write_text(
+        '{"space_version": "v3.2"}',
+        encoding="utf-8",
+    )
+
+    assert train_v3.checkpoint_policy_class(str(ckpt)) is v3.OrbitWarsTransformerPolicyV3_2
+    assert train_v3.checkpoint_opponent_class(str(ckpt)) is train_v3.SB3OpponentV3_2
 
 
 def test_v3_opponent_pool_rotates_done_assignments():

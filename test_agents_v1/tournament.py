@@ -26,6 +26,7 @@ try:
         fit_regularized_elo_ratings,
         get_competitor,
         label_for_spec,
+        parse_v32_search_spec,
         policy_mode_to_deterministic,
         resolve_fill,
         resolve_policy_mode,
@@ -33,6 +34,7 @@ try:
         run_matchup_schedule,
         run_series,
         summarize_pairing_stats,
+        is_v32_search_spec,
     )
 except ModuleNotFoundError:
     from test_agents_v1.arena_core import (
@@ -40,6 +42,7 @@ except ModuleNotFoundError:
         fit_regularized_elo_ratings,
         get_competitor,
         label_for_spec,
+        parse_v32_search_spec,
         policy_mode_to_deterministic,
         resolve_fill,
         resolve_policy_mode,
@@ -47,6 +50,7 @@ except ModuleNotFoundError:
         run_matchup_schedule,
         run_series,
         summarize_pairing_stats,
+        is_v32_search_spec,
     )
 
 
@@ -280,6 +284,20 @@ def _file_sha256(path: Path) -> str:
 
 
 def fingerprint_agent(spec: str) -> dict[str, str]:
+    if is_v32_search_spec(spec):
+        model_path, params = parse_v32_search_spec(spec)
+        path = Path(model_path)
+        resolved = path if path.is_file() else (Path.cwd() / path)
+        resolved = resolved.resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(f"Agent file not found for tournament fingerprinting: {model_path!r}")
+        return {
+            "kind": "v32search",
+            "spec": spec,
+            "path": str(resolved),
+            "sha256": _file_sha256(resolved),
+            "params": json.dumps(params, sort_keys=True, separators=(",", ":")),
+        }
     path = Path(spec)
     if path.suffix.lower() in _FINGERPRINT_SUFFIXES:
         resolved = path if path.is_file() else (Path.cwd() / path)

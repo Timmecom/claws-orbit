@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import math
 import numpy as np
@@ -63,6 +64,7 @@ FOUR_PLAYER_SEAT_CYCLES = (
 )
 LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
+V32_SEARCH_PREFIX = "v32search:"
 
 
 def _resolve_file_spec(spec: str) -> Path:
@@ -75,7 +77,42 @@ def _resolve_file_spec(spec: str) -> Path:
     return path
 
 
+def is_v32_search_spec(spec: str) -> bool:
+    return str(spec).startswith(V32_SEARCH_PREFIX)
+
+
+def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
+    if not is_v32_search_spec(spec):
+        raise ValueError(f"Not a V3.2 search spec: {spec!r}")
+    body = spec[len(V32_SEARCH_PREFIX):]
+    path_part, _, query = body.partition("?")
+    if not path_part:
+        raise ValueError("v32search spec requires a checkpoint path")
+    raw = {key: values[-1] for key, values in parse_qs(query, keep_blank_values=False).items()}
+    params = {
+        "k": int(raw.get("k", raw.get("num_candidates", 5))),
+        "h": int(raw.get("h", raw.get("rollout_horizon", 50))),
+        "w": float(raw.get("w", raw.get("immediate_weight", 0.35))),
+        "opp": str(raw.get("opp", raw.get("opponent", "bleed_03h"))),
+        "rollout_type": int(raw.get("rollout_type", 0)),
+        "seed": int(raw.get("seed", 42)),
+    }
+    if params["k"] <= 0:
+        raise ValueError("v32search k must be > 0")
+    if params["h"] < 0:
+        raise ValueError("v32search h must be >= 0")
+    params["w"] = min(max(float(params["w"]), 0.0), 1.0)
+    return path_part, params
+
+
+def unwrap_competitor_spec(spec: str) -> str:
+    if is_v32_search_spec(spec):
+        return parse_v32_search_spec(spec)[0]
+    return spec
+
+
 def detect_space_version(spec: str) -> str:
+    spec = unwrap_competitor_spec(spec)
     return _detect_space_version_cached(str(spec))
 
 
@@ -84,7 +121,7 @@ def _detect_space_version_cached(spec: str) -> str:
     metadata = load_competitor_metadata(spec)
     if metadata is not None and "space_version" in metadata:
         version = str(metadata["space_version"]).lower()
-        if version in {"v2", "v3", "v3.1"}:
+        if version in {"v2", "v3", "v3.1", "v3.2"}:
             return version
 
     suffix = Path(spec).suffix.lower()
@@ -154,13 +191,13 @@ class Competitor:
 
     @property
     def _dims(self) -> dict[str, int]:
-        return V3_DIMS if self.space_version in ("v3", "v3.1") else V2_DIMS
+        return V3_DIMS if self.space_version in ("v3", "v3.1", "v3.2") else V2_DIMS
 
     def act(self, obs_batch: np.ndarray) -> np.ndarray:
         d = self._dims
         obs_batch = np.asarray(obs_batch, dtype=np.float32).reshape(-1, d["obs_dim"])
         if (
-            self.space_version in ("v3", "v3.1")
+            self.space_version in ("v3", "v3.1", "v3.2")
             and self.metadata is not None
             and self.metadata.get("obs_mode") == "v2_core_only"
         ):
@@ -323,6 +360,9 @@ class V31PolicyEnsembleRunner:
 
 
 def label_for_spec(spec: str) -> str:
+    if is_v32_search_spec(spec):
+        path, params = parse_v32_search_spec(spec)
+        return f"{Path(path).stem}_v32search_k{params['k']}_h{params['h']}"
     if spec in RULE_BASED_OPPONENTS:
         return spec
     path = Path(spec)
@@ -332,10 +372,13 @@ def label_for_spec(spec: str) -> str:
 
 
 def is_learned_spec(spec: str) -> bool:
+    if is_v32_search_spec(spec):
+        return True
     return Path(spec).suffix.lower() in LEARNED_SUFFIXES
 
 
 def checkpoint_metadata_path(spec: str) -> Path:
+    spec = unwrap_competitor_spec(spec)
     path = Path(spec)
     return path.with_suffix(path.suffix + ".meta.json")
 
@@ -513,7 +556,206 @@ class _RustRuleActor:
         return np.zeros((n, 1, V3_DIMS["max_planets"] * V3_DIMS["action_channels"]), dtype=np.float32)
 
 
+class V32SearchActor:
+    """Structured-state actor that applies V3.2 single-ply Rust search."""
+
+    def __init__(
+        self,
+        model_path: str,
+        *,
+        num_candidates: int = 5,
+        rollout_horizon: int = 50,
+        immediate_weight: float = 0.35,
+        opponent_agent: str = "bleed_03h",
+        rollout_type: int = 0,
+        seed: int = 42,
+        deterministic: bool = True,
+        device: str = "cpu",
+        metadata: dict[str, Any] | None = None,
+    ):
+        self.model_path = model_path
+        self.num_candidates = int(num_candidates)
+        self.rollout_horizon = int(rollout_horizon)
+        self.immediate_weight = float(immediate_weight)
+        self.opponent_agent = str(opponent_agent)
+        self.rollout_type = int(rollout_type)
+        self.seed = int(seed)
+        self.deterministic = bool(deterministic)
+        self.device = device
+        self.metadata = metadata or {}
+        self._opponent = None
+        self._policy = None
+        self._torch = None
+
+    def _lazy_load(self) -> None:
+        if self._policy is not None:
+            return
+        from orbit_env_v3 import SB3OpponentV3_2
+
+        self._opponent = SB3OpponentV3_2(
+            self.model_path,
+            device=self.device,
+            deterministic=self.deterministic,
+        )
+        self._opponent._lazy_load()
+        self._policy = self._opponent._model.policy
+        import torch
+
+        self._torch = torch
+        self._policy.eval()
+
+    @staticmethod
+    def _terminal_reward_to_prob(reward: float) -> float:
+        if float(reward) > 0.0:
+            return 1.0
+        if float(reward) < 0.0:
+            return 0.0
+        return 0.5
+
+    def _policy_logits_as_v3(self, obs_batch: np.ndarray) -> np.ndarray:
+        from orbit_env_v3 import (
+            MASK_FILL_VALUE,
+            V3_1_ACTION_LOGITS_PER_PLANET,
+            V3_ACTION_LOGITS_PER_PLANET,
+            V3_MAX_NORMAL_PLANETS,
+            V3_SHIP_BUCKETS,
+            V3_TARGET_INDEX_DIM,
+            apply_action_masks_torch_v3_1,
+            zero_v3_non_core_obs_np,
+        )
+
+        obs_np = np.asarray(obs_batch, dtype=np.float32)
+        if self.metadata.get("obs_mode") == "v2_core_only":
+            obs_np = zero_v3_non_core_obs_np(obs_np)
+        torch = self._torch
+        policy = self._policy
+        with torch.inference_mode():
+            obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=policy.device)
+            features = policy.extract_features(obs_t)
+            latent_pi, _ = policy.mlp_extractor(features)
+            logits = policy.action_net(latent_pi).float()
+            logits = apply_action_masks_torch_v3_1(logits, obs_t)
+            v31 = logits.reshape(-1, V3_MAX_NORMAL_PLANETS, V3_1_ACTION_LOGITS_PER_PLANET)
+            out = torch.full(
+                (v31.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET),
+                MASK_FILL_VALUE,
+                dtype=v31.dtype,
+                device=v31.device,
+            )
+            out[:, :, 0] = v31[:, :, 0]
+            out[:, :, 2] = v31[:, :, 1]
+            out[:, :, 3:3 + V3_TARGET_INDEX_DIM] = v31[:, :, 2:2 + V3_TARGET_INDEX_DIM]
+            out[:, :, 3 + V3_TARGET_INDEX_DIM + V3_SHIP_BUCKETS - 1] = 0.0
+        return out.detach().cpu().numpy().astype(np.float32, copy=False)
+
+    def __call__(self, env: Any, env_indices: list[int], seat: int) -> np.ndarray:
+        self._lazy_load()
+        if not hasattr(env, "v32_candidate_observations"):
+            raise RuntimeError("Rust extension lacks v32_candidate_observations; rebuild with maturin develop --release")
+        from orbit_env_v3 import (
+            V3_OBS_DIM,
+            V3_TARGET_INDEX_DIM,
+            V3_TARGET_MASK_BLOCK,
+            _TARGET_MASK_OFFSET,
+        )
+
+        if not env_indices:
+            return np.zeros((0, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
+
+        obs_batch = np.stack(
+            [np.asarray(env.debug_observation(int(env_idx), int(seat)), dtype=np.float32).reshape(V3_OBS_DIM)
+             for env_idx in env_indices],
+            axis=0,
+        )
+        logits_batch = self._policy_logits_as_v3(obs_batch)
+        target_masks = obs_batch[
+            :,
+            _TARGET_MASK_OFFSET:_TARGET_MASK_OFFSET + V3_TARGET_MASK_BLOCK,
+        ].reshape(len(env_indices), V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM)
+
+        candidate_payloads = []
+        value_rows = []
+        spans = []
+        cursor = 0
+        for local_i, env_idx in enumerate(env_indices):
+            payload = env.v32_candidate_observations(
+                int(env_idx),
+                int(seat),
+                np.ascontiguousarray(logits_batch[local_i], dtype=np.float32),
+                np.ascontiguousarray(target_masks[local_i], dtype=np.float32),
+                num_candidates=self.num_candidates,
+                rollout_horizon=self.rollout_horizon,
+                rollout_type=self.rollout_type,
+                opponent_agent=self.opponent_agent,
+                seed=self.seed + int(env_idx),
+            )
+            immediate_obs = np.asarray(payload["immediate_obs"], dtype=np.float32)
+            rollout_obs = np.asarray(payload["rollout_obs"], dtype=np.float32)
+            k = int(immediate_obs.shape[0])
+            candidate_payloads.append(payload)
+            value_rows.append(immediate_obs)
+            value_rows.append(rollout_obs)
+            spans.append((cursor, k))
+            cursor += 2 * k
+
+        value_batch = np.concatenate(value_rows, axis=0) if value_rows else np.zeros((0, V3_OBS_DIM), dtype=np.float32)
+        torch = self._torch
+        with torch.inference_mode():
+            obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=self._policy.device)
+            probs = self._policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
+
+        out = np.zeros((len(env_indices), V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
+        for local_i, (payload, (start, k)) in enumerate(zip(candidate_payloads, spans, strict=False)):
+            immediate_values = probs[start:start + k].copy()
+            rollout_values = probs[start + k:start + 2 * k].copy()
+            immediate_terminal = np.asarray(payload["immediate_terminal"], dtype=bool)
+            rollout_terminal = np.asarray(payload["rollout_terminal"], dtype=bool)
+            immediate_rewards = np.asarray(payload["immediate_rewards"], dtype=np.float32)
+            rollout_rewards = np.asarray(payload["rollout_rewards"], dtype=np.float32)
+            for j in range(k):
+                if immediate_terminal[j]:
+                    immediate_values[j] = self._terminal_reward_to_prob(float(immediate_rewards[j]))
+                if rollout_terminal[j]:
+                    rollout_values[j] = self._terminal_reward_to_prob(float(rollout_rewards[j]))
+            if self.rollout_horizon == 0:
+                scores = immediate_values
+            else:
+                w = self.immediate_weight
+                scores = w * immediate_values + (1.0 - w) * rollout_values
+            best_idx = int(np.argmax(scores))
+            actions = np.asarray(payload["candidate_actions"], dtype=np.float32).reshape(k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
+            out[local_i] = actions[best_idx]
+        return out
+
+
 def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu") -> Competitor:
+    if is_v32_search_spec(spec):
+        model_path, params = parse_v32_search_spec(spec)
+        metadata = load_competitor_metadata(model_path)
+        if str((metadata or {}).get("space_version", "")).lower() != "v3.2":
+            raise ValueError(f"v32search requires a V3.2 checkpoint with metadata: {spec!r}")
+        actor = V32SearchActor(
+            model_path,
+            num_candidates=params["k"],
+            rollout_horizon=params["h"],
+            immediate_weight=params["w"],
+            opponent_agent=params["opp"],
+            rollout_type=params["rollout_type"],
+            seed=params["seed"],
+            deterministic=deterministic,
+            device=device,
+            metadata=metadata,
+        )
+        return Competitor(
+            spec=spec,
+            label=label_for_spec(spec),
+            kind="v32_search",
+            actor=actor,
+            metadata=metadata,
+            needs_structured_state=True,
+            space_version="v3.2",
+        )
+
     if spec in RULE_BASED_OPPONENTS:
         return Competitor(spec=spec, label=label_for_spec(spec), kind="rule_based", actor=RULE_BASED_OPPONENTS[spec])
 
@@ -539,7 +781,11 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
         )
     if suffix in {".zip", ".pt"}:
         sv = detect_space_version(spec)
-        if sv == "v3.1":
+        if sv == "v3.2":
+            from orbit_env_v3 import SB3OpponentV3_2
+
+            actor = SB3OpponentV3_2(spec, device=device, deterministic=deterministic)
+        elif sv == "v3.1":
             from orbit_env_v3 import SB3OpponentV3_1
 
             actor = SB3OpponentV3_1(spec, device=device, deterministic=deterministic)
@@ -1173,7 +1419,7 @@ def _run_game_chunk(
     all_specs = {spec for specs in game_specs for spec in specs}
     has_rust_rules = any(s.startswith("rust_rule:") for s in all_specs)
     versions = {detect_space_version(s) if is_learned_spec(s) else "v2" for s in all_specs}
-    use_v3 = "v3" in versions or "v3.1" in versions or has_rust_rules
+    use_v3 = "v3" in versions or "v3.1" in versions or "v3.2" in versions or has_rust_rules
 
     if use_v3:
         dims = V3_DIMS
@@ -1402,8 +1648,10 @@ def _run_game_chunk(
                 v2_obs_mask=needs_v2_obs[active_indices] if full_obs_v2 is not None else None,
                 rust_rule_agents=rust_rule_seats,
             )
-        else:
+        elif use_v3:
             result = env.step_compile(actions, 0, rust_rule_agents=rust_rule_seats)
+        else:
+            result = env.step_compile(actions, 0)
         _t2 = time.perf_counter()
         _prof_step += _t2 - _t1
         for key in ("profile_cache", "profile_compile", "profile_physics", "profile_obs"):

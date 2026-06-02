@@ -413,7 +413,9 @@ def test_termination_on_one_player_left():
     )
     done, rewards = env.debug_step_one(0, [[], []])
     assert done is True
-    assert rewards[0] == 1.0
+    # Winner earns TERMINAL_WIN plus the decisive-finish bonus
+    # WIN_TIME_BONUS * steps_remaining/EPISODE_STEPS. step_count is 1→2 here.
+    assert abs(rewards[0] - (1.0 + 0.2 * (500 - 2) / 500)) < 1e-4
     assert rewards[1] == -1.0
 
 
