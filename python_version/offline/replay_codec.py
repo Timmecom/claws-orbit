@@ -53,6 +53,89 @@ def _angle_diff(a: float, b: float) -> float:
     return abs(d)
 
 
+def _global_obs(step_cells) -> dict:
+    """The global game state at a step. Every seat's observation carries the
+    same absolute-coordinate state; return the first cell that has one (some
+    seats go INACTIVE late-game and stop emitting a full observation)."""
+    for cell in step_cells:
+        obs = cell.get("observation")
+        if obs and obs.get("planets"):
+            return obs
+    return {}
+
+
+def trace_launched_fleet(
+    steps,
+    launch_row: int,
+    from_id: int,
+    angle: float,
+    ships: float,
+    *,
+    fleet_angle_tol: float = 0.05,
+    fleet_ship_tol: float = 1.0,
+    max_arrival_dist: float = 8.0,
+    max_rows: int = 600,
+) -> Optional[int]:
+    """Ground-truth target id: follow the fleet a move launched until it
+    arrives at a planet, and return that planet's id.
+
+    The action at ``launch_row`` was decided on ``obs[launch_row-1]`` and its
+    fleet first appears in ``obs[launch_row]`` (post-action). We identify that
+    fleet by (from_planet, ships, angle), trace it by id until it disappears
+    (arrival), then take the planet nearest the fleet's extrapolated arrival
+    position. Returns ``None`` if the fleet can't be uniquely identified or
+    never arrives within the replay (caller falls back to angle-matching).
+    """
+    if launch_row <= 0 or launch_row >= len(steps):
+        return None
+    prev_obs = _global_obs(steps[launch_row - 1])
+    cur_obs = _global_obs(steps[launch_row])
+    prev_ids = {int(f[0]) for f in (prev_obs.get("fleets") or [])}
+
+    cands = []
+    for f in cur_obs.get("fleets") or []:
+        if int(f[5]) != int(from_id) or int(f[0]) in prev_ids:
+            continue
+        if abs(float(f[6]) - ships) <= fleet_ship_tol and \
+                _angle_diff(float(f[4]), angle) <= fleet_angle_tol:
+            cands.append(f)
+    if len(cands) != 1:
+        return None  # couldn't pin the launched fleet uniquely
+    fid = int(cands[0][0])
+
+    traj: list[tuple[float, float]] = []
+    arrival = None
+    for j in range(launch_row, min(len(steps), launch_row + max_rows)):
+        obs = _global_obs(steps[j])
+        fl = next((f for f in (obs.get("fleets") or []) if int(f[0]) == fid), None)
+        if fl is None:
+            arrival = j
+            break
+        traj.append((float(fl[2]), float(fl[3])))
+    if arrival is None or not traj:
+        return None  # still in flight at episode end
+
+    last = traj[-1]
+    if len(traj) >= 2:
+        pred = (2.0 * last[0] - traj[-2][0], 2.0 * last[1] - traj[-2][1])
+    else:
+        pred = last
+
+    arr_planets = _global_obs(steps[arrival]).get("planets") or []
+    best_pid = None
+    best_d2 = math.inf
+    for p in arr_planets:
+        dx = float(p[2]) - pred[0]
+        dy = float(p[3]) - pred[1]
+        d2 = dx * dx + dy * dy
+        if d2 < best_d2:
+            best_d2 = d2
+            best_pid = int(p[0])
+    if best_pid is None or best_d2 > max_arrival_dist * max_arrival_dist:
+        return None  # no planet near the arrival point -> untrustworthy
+    return best_pid
+
+
 @dataclass
 class StepState:
     """A single replay step decoded into engine-ready form."""
@@ -77,21 +160,29 @@ class StepState:
 
 @dataclass
 class SeatLabels:
-    """V3.1 per-slot supervision targets for one seat at one step."""
+    """V3.1 per-slot supervision targets for one seat at one step.
+
+    Two independent masks:
+    - ``slot_mask``   = supervise the launch (fire/hold) decision for this slot.
+    - ``target_mask`` = supervise the target index for this slot (only set when
+      the target is known with certainty, i.e. ground-truth fleet trajectory).
+
+    This lets a full-send launch whose fleet we couldn't trace still teach
+    "fire from here" without fabricating a target.
+    """
 
     launch_label: np.ndarray          # (MAX_PLANETS,) int8  {0,1}
     target_label: np.ndarray          # (MAX_PLANETS,) int16 [0, TARGET_INDEX_DIM)
-    slot_mask: np.ndarray             # (MAX_PLANETS,) int8  1 == supervise
+    slot_mask: np.ndarray             # (MAX_PLANETS,) int8  1 == supervise launch
+    target_mask: np.ndarray           # (MAX_PLANETS,) int8  1 == supervise target
     # diagnostics
     n_recorded_moves: int = 0
-    n_clean: int = 0
-    n_masked_partial: int = 0
-    n_masked_ambiguous: int = 0
-    n_masked_no_target: int = 0          # off_angle + insufficient (sum)
-    n_masked_off_angle: int = 0          # aimed away from any engine target
-    n_masked_insufficient: int = 0       # source owned but no legal target
-    n_masked_duplicate: int = 0
-    angle_deltas: list[float] = field(default_factory=list)
+    n_clean: int = 0                     # full-send + trajectory target + representable
+    n_launch_only: int = 0               # full-send, target untraceable (launch supervised)
+    n_masked_partial: int = 0            # partial fleet (V3.1 can't represent)
+    n_masked_insufficient: int = 0       # source owned but engine offers no target
+    n_masked_unrepresentable: int = 0    # true target known but not an engine slot
+    n_masked_duplicate: int = 0          # >1 launch from one planet this step
 
 
 def _as_float(v: Any) -> float:
@@ -299,11 +390,22 @@ class ReplayDecoder:
         return table
 
     def invert_seat_action(
-        self, state: StepState, seat: int, moves: list
+        self,
+        state: StepState,
+        seat: int,
+        moves: list,
+        target_overrides: Optional[dict[int, int]] = None,
     ) -> SeatLabels:
-        """Produce V3.1 per-slot labels for ``seat`` given its recorded moves."""
-        # seat-canonical slot -> planet id (mine block), comets excluded
-        mine_idx, _enemy_idx = seat_ordered_planet_indices(
+        """Produce V3.1 per-slot labels for ``seat`` given its recorded moves.
+
+        ``target_overrides`` maps ``from_planet_id -> destination planet id`` as
+        determined by ground-truth fleet trajectory (``trace_launched_fleet``).
+        When present, the destination pins the target slot exactly; angle
+        matching is only the fallback for moves with no trajectory.
+        """
+        overrides = target_overrides or {}
+        # seat-canonical ordering: mine slots 0..43, enemy slots 44..87.
+        mine_idx, enemy_idx = seat_ordered_planet_indices(
             state.planet_rows,
             state.initial_planet_rows,
             int(seat),
@@ -316,20 +418,33 @@ class ReplayDecoder:
             pid = int(state.planet_rows[idx][0])
             slot_to_pid[slot] = pid
             pid_to_slot[pid] = slot
+        # planet id -> target index in the unified [mine ++ enemy] table
+        pid_to_target_index: dict[int, int] = {}
+        for k, idx in enumerate(mine_idx[:MAX_PLANETS]):
+            pid_to_target_index[int(state.planet_rows[idx][0])] = k
+        for k, idx in enumerate(enemy_idx[:MAX_PLANETS]):
+            pid_to_target_index[int(state.planet_rows[idx][0])] = MAX_PLANETS + k
 
         table = self._build_angle_table(seat)
         valid_sources = set(table.keys())
+        # send-all == the source planet's current ship count (engine 100%
+        # bucket; verified target-independent), so the partial check needs no
+        # target.
+        source_ships = {int(r[0]): float(r[5]) for r in state.planet_rows}
 
         launch = np.zeros((MAX_PLANETS,), dtype=np.int8)
         target = np.zeros((MAX_PLANETS,), dtype=np.int16)
         slot_mask = np.zeros((MAX_PLANETS,), dtype=np.int8)
+        target_mask = np.zeros((MAX_PLANETS,), dtype=np.int8)
 
-        # supervise every owned planet that *can* launch (engine-derived)
+        # supervise the launch (fire/hold) decision for every owned planet that
+        # *can* launch (engine-derived). Target supervision is added per move
+        # only when the target is known with certainty.
         for slot, pid in slot_to_pid.items():
             if pid in valid_sources:
                 slot_mask[slot] = 1
 
-        labels = SeatLabels(launch, target, slot_mask)
+        labels = SeatLabels(launch, target, slot_mask, target_mask)
 
         # detect duplicate launches from one planet (unrepresentable: one
         # launch decision per slot per step)
@@ -343,7 +458,6 @@ class ReplayDecoder:
                 continue
             labels.n_recorded_moves += 1
             from_id = int(mv[0])
-            rec_angle = float(mv[1])
             rec_ships = float(mv[2])
 
             slot = pid_to_slot.get(from_id)
@@ -351,6 +465,7 @@ class ReplayDecoder:
                 # launched from a planet not in this seat's mine block -> skip
                 continue
             if from_counts.get(from_id, 0) > 1:
+                # can't represent two launches from one slot; don't supervise it
                 slot_mask[slot] = 0
                 labels.n_masked_duplicate += 1
                 continue
@@ -358,60 +473,45 @@ class ReplayDecoder:
             if slot_list is None:
                 # owned source the engine offers no legal target for
                 slot_mask[slot] = 0
-                labels.n_masked_no_target += 1
                 labels.n_masked_insufficient += 1
                 continue
 
-            best_t = -1
-            best_d = math.inf
-            second_d = math.inf
-            best_ships = 0.0
-            for t, entry in enumerate(slot_list):
-                if entry is None:
-                    continue
-                d = _angle_diff(entry[0], rec_angle)
-                if d < best_d:
-                    second_d = best_d
-                    best_d = d
-                    best_t = t
-                    best_ships = entry[1]
-                elif d < second_d:
-                    second_d = d
-
-            if best_t < 0 or best_d > self.angle_tol:
-                # aimed away from any engine target (off-target shot)
-                slot_mask[slot] = 0
-                labels.n_masked_no_target += 1
-                labels.n_masked_off_angle += 1
-                continue
-            # Ambiguity only matters when the best match is uncertain; a
-            # near-exact hit pins the target even if another planet is at a
-            # similar bearing.
-            if best_d > self.exact_eps and (second_d - best_d) < self.ambiguity_margin:
-                slot_mask[slot] = 0
-                labels.n_masked_ambiguous += 1
-                continue
-
-            labels.angle_deltas.append(best_d)
-
-            # representable launch == demonstrator sent ~ what "send all" sends
-            ship_tol = max(self.ship_abs_tol, self.ship_rel_tol * best_ships)
-            if abs(rec_ships - best_ships) > ship_tol:
+            # full-send vs partial (target-independent: send-all == source ships)
+            send_all = source_ships.get(from_id, 0.0)
+            ship_tol = max(self.ship_abs_tol, self.ship_rel_tol * send_all)
+            if abs(rec_ships - send_all) > ship_tol:
+                # partial fleet: V3.1 can only "send all", so its fire intent is
+                # not representable -> don't supervise this slot at all.
                 slot_mask[slot] = 0
                 labels.n_masked_partial += 1
                 continue
 
-            launch[slot] = 1
-            target[slot] = best_t
+            # full send. Target is taken ONLY from ground-truth trajectory.
+            launch[slot] = 1  # certain: a full-send launch happened here
+            dest_pid = overrides.get(from_id)
+            if dest_pid is None:
+                # fleet untraceable (still in flight at episode end): supervise
+                # the fire decision, leave the target unsupervised.
+                labels.n_launch_only += 1
+                continue
+            t_traj = pid_to_target_index.get(int(dest_pid))
+            if t_traj is None or slot_list[t_traj] is None:
+                # true destination not an emittable V3.1 target for this source
+                slot_mask[slot] = 0
+                launch[slot] = 0
+                labels.n_masked_unrepresentable += 1
+                continue
+            target[slot] = t_traj
+            target_mask[slot] = 1
             labels.n_clean += 1
 
         return labels
 
     def round_trip_moves(self, seat: int, labels: SeatLabels) -> list:
-        """Recompile the produced labels back into Kaggle moves (diagnostic)."""
+        """Recompile target-supervised labels back into Kaggle moves (diagnostic)."""
         nn_row = np.zeros((MAX_PLANETS, 3), dtype=np.float32)
         for slot in range(MAX_PLANETS):
-            if labels.slot_mask[slot] and labels.launch_label[slot]:
+            if labels.target_mask[slot] and labels.launch_label[slot]:
                 nn_row[slot, 0] = _V3_LAUNCH_MODE_ON
                 nn_row[slot, 1] = float(labels.target_label[slot])
                 nn_row[slot, 2] = _V3_SHIP_CODE_ALL

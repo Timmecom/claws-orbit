@@ -84,6 +84,7 @@ def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0)
         launch = data["launch_label"]
         target = data["target_label"]
         mask = data["slot_mask"]
+        tmask = data["target_mask"]
         reward = data["reward"]
         for start in range(0, idx.size, batch_size):
             b = idx[start:start + batch_size]
@@ -92,11 +93,12 @@ def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0)
                 torch.as_tensor(launch[b].astype(np.int64), device=device),
                 torch.as_tensor(target[b].astype(np.int64), device=device),
                 torch.as_tensor(mask[b].astype(np.bool_), device=device),
+                torch.as_tensor(tmask[b].astype(np.bool_), device=device),
                 torch.as_tensor(reward[b].astype(np.float32), device=device),
             )
 
 
-def compute_losses(policy, obs, launch, target, mask, reward, value_coef):
+def compute_losses(policy, obs, launch, target, mask, tmask, reward, value_coef):
     launch_logits, target_logits, values = _forward(policy, obs)
     b = obs.shape[0]
     P = V3_MAX_NORMAL_PLANETS
@@ -116,7 +118,8 @@ def compute_losses(policy, obs, launch, target, mask, reward, value_coef):
 
     tl = target_logits.reshape(b * P, V3_TARGET_INDEX_DIM)
     target_t = target.reshape(b * P)
-    tsel = (launch_t == 1) & mask_f
+    # supervise the target only where it is known with certainty (target_mask)
+    tsel = tmask.reshape(b * P)
     n_pos = int(tsel.sum().item())
     if n_pos > 0:
         target_loss = F.cross_entropy(tl[tsel], target_t[tsel])
@@ -151,12 +154,12 @@ def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0)
     n_pos_tot = 0
     ctx = torch.enable_grad() if train else torch.no_grad()
     with ctx:
-        for obs, launch, target, mask, reward in iter_batches(
+        for obs, launch, target, mask, tmask, reward in iter_batches(
             shards, args.batch_size, device,
             val_mod=args.val_mod, want_val=not train, shuffle=train, seed=seed,
         ):
             total, logs = compute_losses(
-                policy, obs, launch, target, mask, reward, args.value_coef
+                policy, obs, launch, target, mask, tmask, reward, args.value_coef
             )
             if train:
                 optimizer.zero_grad(set_to_none=True)

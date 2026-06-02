@@ -1,23 +1,32 @@
 """Stage 2: decode replays into sharded V3.1 BC transitions.
 
 Reads a manifest (Stage 1), loads each replay once, sets the Rust engine to
-every step's state, reads the seat observation, and inverts the recorded move
-into V3.1 ``(launch, target_index)`` per-slot labels with masking
-(``offline.replay_codec``). Writes ``.npz`` shards plus a ``stats.json`` with
-the mask-rate and angle-delta diagnostics that gate the pipeline.
+every step's pre-action state, reads the seat observation, and inverts the
+recorded move into V3.1 ``(launch, target_index)`` per-slot labels
+(``offline.replay_codec``). The target is taken from ground-truth fleet
+trajectory (the planet the launched fleet actually reaches), never from angle
+matching -- firing angle is degenerate (collinear planets share a bearing) and
+mislabels ~17% of targets even on exact matches.
+
+Two masks:
+    slot_mask   -- supervise the launch (fire/hold) decision
+    target_mask -- supervise the target index (only where the fleet was traced)
+A full-send launch whose fleet couldn't be traced (still in flight at episode
+end) supervises the launch but not the target.
 
 Run on the subset first and inspect ``stats.json`` BEFORE scaling::
 
     python -m offline.extract_transitions \
         --manifest ../archive/offline/manifest.jsonl \
         --out-dir  ../archive/offline/shards \
-        --shard-size 50000
+        --shard-size 50000 --round-trip-check
 
 Each shard arrays (N = transitions in shard):
     obs          (N, OBS_DIM) float16
     launch_label (N, MAX_PLANETS) int8
     target_label (N, MAX_PLANETS) int16
-    slot_mask    (N, MAX_PLANETS) int8
+    slot_mask    (N, MAX_PLANETS) int8   1 == supervise launch
+    target_mask  (N, MAX_PLANETS) int8   1 == supervise target
     reward       (N,) float32     terminal seat outcome (+1/-1), the BC return
     done         (N,) bool
     episode_id   (N,) int64
@@ -40,6 +49,7 @@ from offline.replay_codec import (
     OBS_DIM,
     ReplayDecoder,
     decode_state_from_obs,
+    trace_launched_fleet,
 )
 
 
@@ -57,17 +67,19 @@ class _ShardWriter:
         self.launch: list[np.ndarray] = []
         self.target: list[np.ndarray] = []
         self.mask: list[np.ndarray] = []
+        self.tmask: list[np.ndarray] = []
         self.reward: list[float] = []
         self.done: list[bool] = []
         self.episode_id: list[int] = []
         self.seat: list[int] = []
         self.step: list[int] = []
 
-    def add(self, obs, launch, target, mask, reward, done, episode_id, seat, step):
+    def add(self, obs, launch, target, mask, tmask, reward, done, episode_id, seat, step):
         self.obs.append(obs.astype(np.float16))
         self.launch.append(launch)
         self.target.append(target)
         self.mask.append(mask)
+        self.tmask.append(tmask)
         self.reward.append(float(reward))
         self.done.append(bool(done))
         self.episode_id.append(int(episode_id) if episode_id is not None else -1)
@@ -87,6 +99,7 @@ class _ShardWriter:
             launch_label=np.stack(self.launch),
             target_label=np.stack(self.target),
             slot_mask=np.stack(self.mask),
+            target_mask=np.stack(self.tmask),
             reward=np.asarray(self.reward, dtype=np.float32),
             done=np.asarray(self.done, dtype=np.bool_),
             episode_id=np.asarray(self.episode_id, dtype=np.int64),
@@ -124,6 +137,8 @@ def main() -> None:
     ap.add_argument("--ship-rel-tol", type=float, default=0.10)
     ap.add_argument("--round-trip-check", action="store_true",
                     help="Recompile labels and assert they reproduce recorded moves.")
+    ap.add_argument("--no-trajectory", action="store_true",
+                    help="Disable ground-truth fleet-trajectory target id (angle-only).")
     args = ap.parse_args()
 
     rows = _load_manifest(args.manifest)
@@ -152,9 +167,7 @@ def main() -> None:
         return dec
 
     writer = _ShardWriter(args.out_dir, args.shard_size)
-    stats = defaultdict(float)
     stats_int = defaultdict(int)
-    angle_deltas: list[float] = []
     rt_mismatch = 0
     rt_checked = 0
     n_episodes = 0
@@ -225,9 +238,23 @@ def main() -> None:
                     continue
                 # action taken in response to the pre-action observation
                 moves = cur_cells[seat].get("action") or []
+                # ground-truth target ids by tracing each launched fleet to the
+                # planet it actually reaches (None -> angle-match fallback)
+                target_overrides: dict[int, int] = {}
+                if not args.no_trajectory:
+                    for mv in moves:
+                        if not mv or len(mv) < 3:
+                            continue
+                        dest = trace_launched_fleet(
+                            steps, i, int(mv[0]), float(mv[1]), float(mv[2])
+                        )
+                        if dest is not None:
+                            target_overrides[int(mv[0])] = dest
                 try:
                     obs = decoder.observation(seat)
-                    labels = decoder.invert_seat_action(state, seat, moves)
+                    labels = decoder.invert_seat_action(
+                        state, seat, moves, target_overrides=target_overrides
+                    )
                 except Exception as exc:
                     print(f"  [warn] invert failed ep={episode_id} step={i - 1} seat={seat}: {exc}")
                     continue
@@ -257,6 +284,7 @@ def main() -> None:
                     labels.launch_label,
                     labels.target_label,
                     labels.slot_mask,
+                    labels.target_mask,
                     row.get("reward") if row.get("reward") is not None else 0.0,
                     done,
                     episode_id,
@@ -266,59 +294,50 @@ def main() -> None:
                 stats_int["transitions"] += 1
                 stats_int["recorded_moves"] += labels.n_recorded_moves
                 stats_int["clean"] += labels.n_clean
+                stats_int["launch_only"] += labels.n_launch_only
                 stats_int["masked_partial"] += labels.n_masked_partial
-                stats_int["masked_ambiguous"] += labels.n_masked_ambiguous
-                stats_int["masked_no_target"] += labels.n_masked_no_target
-                stats_int["masked_off_angle"] += labels.n_masked_off_angle
                 stats_int["masked_insufficient"] += labels.n_masked_insufficient
+                stats_int["masked_unrepresentable"] += labels.n_masked_unrepresentable
                 stats_int["masked_duplicate"] += labels.n_masked_duplicate
-                stats_int["supervised_slots"] += int(labels.slot_mask.sum())
+                stats_int["launch_supervised_slots"] += int(labels.slot_mask.sum())
+                stats_int["target_supervised_slots"] += int(labels.target_mask.sum())
                 stats_int["positive_launch_slots"] += int(
                     (labels.launch_label * labels.slot_mask).sum()
                 )
-                angle_deltas.extend(labels.angle_deltas)
 
     writer.flush()
 
     moves = max(stats_int["recorded_moves"], 1)
     masked_total = (
         stats_int["masked_partial"]
-        + stats_int["masked_ambiguous"]
-        + stats_int["masked_no_target"]
+        + stats_int["masked_insufficient"]
+        + stats_int["masked_unrepresentable"]
         + stats_int["masked_duplicate"]
     )
     summary = {
         "episodes": n_episodes,
         "transitions": stats_int["transitions"],
         "recorded_moves": stats_int["recorded_moves"],
+        # full-send launches with a ground-truth target (launch + target supervised)
         "clean_labels": stats_int["clean"],
         "clean_frac": stats_int["clean"] / moves,
+        # full-send launches whose fleet we couldn't trace (launch supervised only)
+        "launch_only": stats_int["launch_only"],
         "masked_total": masked_total,
         "masked_frac": masked_total / moves,
         "masked_breakdown": {
             "partial": stats_int["masked_partial"],
-            "ambiguous": stats_int["masked_ambiguous"],
-            "no_target": stats_int["masked_no_target"],
-            "no_target_off_angle": stats_int["masked_off_angle"],
-            "no_target_insufficient": stats_int["masked_insufficient"],
+            "insufficient": stats_int["masked_insufficient"],
+            "unrepresentable": stats_int["masked_unrepresentable"],
             "duplicate": stats_int["masked_duplicate"],
         },
-        "supervised_slots": stats_int["supervised_slots"],
+        "launch_supervised_slots": stats_int["launch_supervised_slots"],
+        "target_supervised_slots": stats_int["target_supervised_slots"],
         "positive_launch_slots": stats_int["positive_launch_slots"],
         "steps_no_active_slot": stats_int["steps_no_active_slot"],
         "round_trip_checked": rt_checked,
         "round_trip_mismatch": rt_mismatch,
     }
-    if angle_deltas:
-        a = np.asarray(angle_deltas)
-        summary["angle_delta"] = {
-            "n": int(a.size),
-            "mean": float(a.mean()),
-            "p50": float(np.percentile(a, 50)),
-            "p90": float(np.percentile(a, 90)),
-            "p99": float(np.percentile(a, 99)),
-            "max": float(a.max()),
-        }
 
     stats_path = os.path.join(args.out_dir, "stats.json")
     with open(stats_path, "w", encoding="utf-8") as fh:

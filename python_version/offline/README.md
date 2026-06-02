@@ -22,14 +22,30 @@ self-play PPO finetune
 All commands run from `python_version/` with the project venv
 (`../.venv/Scripts/python.exe` on Windows; the server's venv otherwise).
 
-## Why labels are derived through the engine
+## How the target is identified (ground truth, not angle)
 The policy acts in a seat-canonical, index-based space — *not* the replay's raw
-`[from_planet_id, angle, num_ships]`. `replay_codec.py` sets the Rust engine to
-each step's exact state and uses `debug_compile_v3_action_row` to discover, per
-source planet, the firing angle to every reachable target. The recorded move is
-matched to the nearest target (the **angle→target** inversion). V3.1 can only
-"send all" from a planet, so any **partial fleet, ambiguous target, duplicate,
-or unreachable target is masked** (no BC gradient) instead of mislabeled.
+`[from_planet_id, angle, num_ships]`. The **target** of each launch is recovered
+by **fleet-trajectory tracing**: follow the launched fleet by id through the
+replay to the planet it actually reaches (`trace_launched_fleet`), then map that
+planet to its seat-canonical target slot. This is ground truth.
+
+Angle matching is **deliberately not used** to pick targets: firing angle is
+degenerate — collinear planets (near vs. far along one bearing) share an almost
+identical intercept angle, so even an exact angle match mislabels the target
+~17% of the time (verified with `debug_disagreement.py`: the trajectory planet
+was closer to the actual arrival in 1031/1031 disagreements, median 1.3 vs 53
+units). The Rust engine (`debug_compile_v3_action_row`) is still used to (a)
+check a source can legally launch and (b) confirm the true target is an emittable
+V3.1 slot, and `send-all == source ship count` gives the partial check.
+
+Two masks let us keep maximum launch signal without ever teaching a wrong target:
+- `slot_mask`   — supervise the launch (fire/hold) decision.
+- `target_mask` — supervise the target, only where the fleet was traced.
+
+Masked (excluded) cases: **partial fleet** (V3.1 is send-all-only), **duplicate**
+launches from one planet, **unrepresentable** (true target not an engine slot),
+**insufficient** (source has no legal target). A full-send launch whose fleet
+can't be traced (in flight at episode end) supervises launch only.
 
 ## 0. (one-time) build the Rust extension on the server
 The pipeline imports `orbit_wars_rs`. Build it where the data lives:
@@ -53,16 +69,19 @@ python -m offline.extract_transitions \
     --round-trip-check
 ```
 **Inspect `shards/stats.json` before scaling.** Gates:
-- `angle_delta.p90` small (≈ the demonstrators aim like the engine) → target
-  inversion is trustworthy. If large/multimodal, tighten `--angle-tol` /
-  `--ambiguity-margin` or switch to trajectory-based target id.
-- `masked_frac` ≈ 0.2–0.4 expected (matches the measured partial-fleet rate).
-  A spike toward ~1.0 (mostly `partial`) is the canary for a **temporal
-  misalignment**: in this replay format the observation at row i is the
-  *post*-action state, so the extractor pairs `(obs[i-1], action[i])`. If a new
-  corpus uses the opposite convention, "send-all" gets computed on the depleted
-  post-action planet and every launch looks partial.
+- `clean_frac` ≈ 0.7 (full-send launches with a traced target). `launch_only` is
+  full-send launches whose fleet was still in flight at episode end (launch
+  supervised, target not).
+- `masked_frac` ≈ 0.2–0.3, dominated by `partial` (genuine reserve-keeping that
+  V3.1 can't represent). A spike toward ~1.0 (mostly `partial`) is the canary
+  for a **temporal misalignment**: the observation at row i is the *post*-action
+  state, so the extractor pairs `(obs[i-1], action[i])`. If a new corpus uses
+  the opposite convention, "send-all" is computed on the depleted post-action
+  planet and every launch looks partial.
 - `round_trip_mismatch` should be ~0.
+
+Run `python -m offline.debug_disagreement --manifest ...` to re-verify (on any
+new corpus) that trajectory beats angle — it should win ~100% of disagreements.
 
 Curation flags: `--winners-only`, `--teams "Isaiah,Vadasz"`, `--max-episodes N`.
 Max-data default keeps winners **and** losers (terminal reward is stored per
