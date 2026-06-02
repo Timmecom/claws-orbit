@@ -125,6 +125,14 @@ subset_10 — see `offline.verify_mask` and `--validity compile`):
 - **multiprocessing.** `--workers N` runs N processes over episodes (each with
   its own Rust env), writing `shard_w<i>_*.npz` and merging counters. Near-linear
   in cores at scale.
+- **batched obs (default).** `debug_all_v3_observations` computes a step's V3
+  caches once and writes all seats, instead of one cache recompute per seat.
+  ~16% faster on subset_10 (2p halves / 4p quarters the cache computes), byte-
+  identical. `--no-batch-obs` reverts to per-seat calls for verification.
+- **fleet-index trajectory (default).** `--trace index` resolves targets via a
+  one-pass-per-episode fleet index (O(1) lookups) vs `--trace scan` (legacy
+  O(L*F) per launch). Break-even on light games, wins on fleet-heavy/long games;
+  byte-identical either way. (trace is ~3.5% of runtime, so minor end-to-end.)
 
 ```
 # thousands of replays, e.g. 16 cores:
