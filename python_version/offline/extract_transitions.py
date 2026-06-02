@@ -49,12 +49,14 @@ from offline.replay_codec import (
     OBS_DIM,
     ReplayDecoder,
     decode_state_from_obs,
+    obs_validity,
     trace_launched_fleet,
 )
 
 
 class _ShardWriter:
-    def __init__(self, out_dir: str, shard_size: int):
+    def __init__(self, out_dir: str, shard_size: int, name_prefix: str = "shard"):
+        self.name_prefix = name_prefix
         self.out_dir = out_dir
         self.shard_size = int(shard_size)
         os.makedirs(out_dir, exist_ok=True)
@@ -92,7 +94,7 @@ class _ShardWriter:
     def flush(self) -> None:
         if not self.obs:
             return
-        path = os.path.join(self.out_dir, f"shard_{self.shard_idx:05d}.npz")
+        path = os.path.join(self.out_dir, f"{self.name_prefix}_{self.shard_idx:05d}.npz")
         np.savez_compressed(
             path,
             obs=np.stack(self.obs),
@@ -121,33 +123,10 @@ def _load_manifest(path: str) -> list[dict]:
     return rows
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Extract V3.1 BC transitions from replays.")
-    ap.add_argument("--manifest", required=True)
-    ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--shard-size", type=int, default=50000)
-    ap.add_argument("--winners-only", action="store_true",
-                    help="Keep only seats that won (reward > 0).")
-    ap.add_argument("--teams", default=None,
-                    help="Comma-separated team allowlist (substring match).")
-    ap.add_argument("--max-episodes", type=int, default=0,
-                    help="Cap episodes processed (0 = all). Debug aid.")
-    ap.add_argument("--angle-tol", type=float, default=0.20)
-    ap.add_argument("--ambiguity-margin", type=float, default=0.08)
-    ap.add_argument("--ship-rel-tol", type=float, default=0.10)
-    ap.add_argument("--round-trip-check", action="store_true",
-                    help="Recompile labels and assert they reproduce recorded moves.")
-    ap.add_argument("--no-trajectory", action="store_true",
-                    help="Disable ground-truth fleet-trajectory target id (angle-only).")
-    args = ap.parse_args()
-
-    rows = _load_manifest(args.manifest)
-
-    # group manifest rows by episode file; keep the per-seat filter info
-    by_file: dict[str, list[dict]] = defaultdict(list)
-    for r in rows:
-        by_file[r["file"]].append(r)
-
+def _process_files(files, by_file, args, name_prefix):
+    """Worker: extract transitions for ``files`` into shards named with
+    ``name_prefix``; return a plain dict of summed counters. Self-contained so
+    it can run in a separate process (each builds its own Rust env decoders)."""
     team_filter = None
     if args.teams:
         team_filter = [t.strip().lower() for t in args.teams.split(",") if t.strip()]
@@ -166,15 +145,11 @@ def main() -> None:
             decoders[num_agents] = dec
         return dec
 
-    writer = _ShardWriter(args.out_dir, args.shard_size)
+    writer = _ShardWriter(args.out_dir, args.shard_size, name_prefix=name_prefix)
     stats_int = defaultdict(int)
     rt_mismatch = 0
     rt_checked = 0
     n_episodes = 0
-
-    files = sorted(by_file.keys())
-    if args.max_episodes:
-        files = files[: args.max_episodes]
 
     for fpath in files:
         file_rows = by_file[fpath]
@@ -252,8 +227,12 @@ def main() -> None:
                             target_overrides[int(mv[0])] = dest
                 try:
                     obs = decoder.observation(seat)
+                    # validity straight from the obs (no engine compiles) unless
+                    # explicitly using the slower compile path for verification
+                    validity = obs_validity(obs) if args.validity == "obs" else None
                     labels = decoder.invert_seat_action(
-                        state, seat, moves, target_overrides=target_overrides
+                        state, seat, moves,
+                        target_overrides=target_overrides, validity=validity,
                     )
                 except Exception as exc:
                     print(f"  [warn] invert failed ep={episode_id} step={i - 1} seat={seat}: {exc}")
@@ -307,6 +286,74 @@ def main() -> None:
 
     writer.flush()
 
+    result = dict(stats_int)
+    result["_n_episodes"] = n_episodes
+    result["_rt_checked"] = rt_checked
+    result["_rt_mismatch"] = rt_mismatch
+    return result
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Extract V3.1 BC transitions from replays.")
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--shard-size", type=int, default=50000)
+    ap.add_argument("--winners-only", action="store_true",
+                    help="Keep only seats that won (reward > 0).")
+    ap.add_argument("--teams", default=None,
+                    help="Comma-separated team allowlist (substring match).")
+    ap.add_argument("--max-episodes", type=int, default=0,
+                    help="Cap episodes processed (0 = all). Debug aid.")
+    ap.add_argument("--angle-tol", type=float, default=0.20)
+    ap.add_argument("--ambiguity-margin", type=float, default=0.08)
+    ap.add_argument("--ship-rel-tol", type=float, default=0.10)
+    ap.add_argument("--round-trip-check", action="store_true",
+                    help="Recompile labels and assert they reproduce recorded moves.")
+    ap.add_argument("--no-trajectory", action="store_true",
+                    help="Disable ground-truth fleet-trajectory target id (angle-only).")
+    ap.add_argument("--validity", choices=["obs", "compile"], default="obs",
+                    help="Source of (source,target) validity: 'obs' reads the "
+                         "observation mask (fast, default); 'compile' uses 88 "
+                         "engine compiles per step (slow, for verification).")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="Parallel worker processes over episodes (each gets its "
+                         "own Rust env). Shards are named shard_w<i>_*.npz.")
+    args = ap.parse_args()
+
+    rows = _load_manifest(args.manifest)
+    by_file: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        by_file[r["file"]].append(r)
+
+    files = sorted(by_file.keys())
+    if args.max_episodes:
+        files = files[: args.max_episodes]
+
+    workers = max(1, int(args.workers))
+    if workers == 1:
+        results = [_process_files(files, dict(by_file), args, "shard")]
+    else:
+        # round-robin file assignment for load balance; each worker gets only
+        # the manifest rows it needs.
+        chunks = [files[w::workers] for w in range(workers)]
+        tasks = [
+            (chunk, {f: by_file[f] for f in chunk}, args, f"shard_w{w}")
+            for w, chunk in enumerate(chunks) if chunk
+        ]
+        import multiprocessing as mp
+        with mp.Pool(len(tasks)) as pool:
+            results = pool.starmap(_process_files, tasks)
+
+    # merge worker counters
+    merged: dict[str, int] = defaultdict(int)
+    for res in results:
+        for k, v in res.items():
+            merged[k] += v
+    n_episodes = merged.pop("_n_episodes", 0)
+    rt_checked = merged.pop("_rt_checked", 0)
+    rt_mismatch = merged.pop("_rt_mismatch", 0)
+    stats_int = merged
+
     moves = max(stats_int["recorded_moves"], 1)
     masked_total = (
         stats_int["masked_partial"]
@@ -316,6 +363,8 @@ def main() -> None:
     )
     summary = {
         "episodes": n_episodes,
+        "workers": workers,
+        "validity_source": args.validity,
         "transitions": stats_int["transitions"],
         "recorded_moves": stats_int["recorded_moves"],
         # full-send launches with a ground-truth target (launch + target supervised)

@@ -46,6 +46,49 @@ BOARD_SIZE: float = 100.0
 _V3_LAUNCH_MODE_ON = 2.0
 _V3_SHIP_CODE_ALL = 4.0
 
+# --- observation layout (mirrors orbit_env_v3; verified byte-identical to the
+# engine-compile validity via offline.verify_mask, 0 mismatches on subset_10).
+# The trailing target-mask block + the mine/enemy "active" flags fully determine
+# V3.1 (source, target) representability, so reading them from the obs replaces
+# the 88 per-step engine compiles in _build_angle_table.
+_PLANET_FEATS: int = int(orbit_wars_rs.V3_PLANET_FEATS)
+_MY_BLOCK: int = MAX_PLANETS * _PLANET_FEATS
+_TARGET_MASK_OFFSET: int = (
+    2 * _MY_BLOCK
+    + 4 * int(orbit_wars_rs.V3_PLAYER_FEATS)
+    + 4 * int(orbit_wars_rs.V3_QUADRANT_FEATS)
+    + int(orbit_wars_rs.V3_BOARDSPEC_FEATS)
+    + int(orbit_wars_rs.V3_MAX_EXPANSION_CANDIDATES) * int(orbit_wars_rs.V3_EXPANSION_FEATS)
+    + int(orbit_wars_rs.V3_GLOBAL_FEATS)
+)
+_TARGET_MASK_END: int = _TARGET_MASK_OFFSET + MAX_PLANETS * TARGET_INDEX_DIM
+assert _TARGET_MASK_END == OBS_DIM, (_TARGET_MASK_END, OBS_DIM)
+_EYE = np.arange(MAX_PLANETS)
+
+
+def obs_validity(obs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """V3.1 launch/target validity read directly from one observation.
+
+    Returns ``(can_launch[MAX_PLANETS] bool, target_valid[MAX_PLANETS,
+    TARGET_INDEX_DIM] bool)`` -- identical to what the policy's action mask
+    (``apply_action_masks_torch_v3_1``) and the engine compile produce, but with
+    no extra engine calls. Replicates that masking exactly:
+    src/target "active" = planet-block feature 0 > 0; a (source, target) is
+    valid iff the obs target-mask bit is set AND the target slot is active; the
+    self-target diagonal is cleared; a source can launch iff it has any valid
+    target.
+    """
+    obs = np.asarray(obs)
+    mine = obs[:_MY_BLOCK].reshape(MAX_PLANETS, _PLANET_FEATS)
+    enemy = obs[_MY_BLOCK:2 * _MY_BLOCK].reshape(MAX_PLANETS, _PLANET_FEATS)
+    src_active = mine[:, 0] > 0
+    tgt_active = np.concatenate([mine[:, 0] > 0, enemy[:, 0] > 0])
+    mblock = obs[_TARGET_MASK_OFFSET:_TARGET_MASK_END].reshape(MAX_PLANETS, TARGET_INDEX_DIM) > 0.0
+    target_valid = mblock & tgt_active[None, :]
+    target_valid[_EYE, _EYE] = False  # can't target self (mine slot == source slot)
+    can_launch = src_active & target_valid.any(axis=1)
+    return can_launch, target_valid
+
 
 def _angle_diff(a: float, b: float) -> float:
     """Smallest absolute difference between two angles (radians)."""
@@ -395,13 +438,18 @@ class ReplayDecoder:
         seat: int,
         moves: list,
         target_overrides: Optional[dict[int, int]] = None,
+        validity: Optional[tuple[np.ndarray, np.ndarray]] = None,
     ) -> SeatLabels:
         """Produce V3.1 per-slot labels for ``seat`` given its recorded moves.
 
         ``target_overrides`` maps ``from_planet_id -> destination planet id`` as
-        determined by ground-truth fleet trajectory (``trace_launched_fleet``).
-        When present, the destination pins the target slot exactly; angle
-        matching is only the fallback for moves with no trajectory.
+        determined by ground-truth fleet trajectory (``trace_launched_fleet``);
+        the destination pins the target slot exactly.
+
+        ``validity`` is the ``(can_launch, target_valid)`` pair from
+        ``obs_validity(obs)``. If given, it determines which sources can launch
+        and which targets are representable -- no engine compiles. If None, it is
+        derived from ``_build_angle_table`` (88 compiles; kept for verification).
         """
         overrides = target_overrides or {}
         # seat-canonical ordering: mine slots 0..43, enemy slots 44..87.
@@ -425,8 +473,21 @@ class ReplayDecoder:
         for k, idx in enumerate(enemy_idx[:MAX_PLANETS]):
             pid_to_target_index[int(state.planet_rows[idx][0])] = MAX_PLANETS + k
 
-        table = self._build_angle_table(seat)
-        valid_sources = set(table.keys())
+        if validity is None:
+            # fall back to the engine compile table (verification / no-obs path)
+            table = self._build_angle_table(seat)
+            can_launch = np.zeros((MAX_PLANETS,), dtype=bool)
+            target_valid = np.zeros((MAX_PLANETS, TARGET_INDEX_DIM), dtype=bool)
+            for slot, pid in slot_to_pid.items():
+                slot_list = table.get(pid)
+                if slot_list is None:
+                    continue
+                can_launch[slot] = True
+                for t, entry in enumerate(slot_list):
+                    if entry is not None:
+                        target_valid[slot, t] = True
+        else:
+            can_launch, target_valid = validity
         # send-all == the source planet's current ship count (engine 100%
         # bucket; verified target-independent), so the partial check needs no
         # target.
@@ -438,10 +499,10 @@ class ReplayDecoder:
         target_mask = np.zeros((MAX_PLANETS,), dtype=np.int8)
 
         # supervise the launch (fire/hold) decision for every owned planet that
-        # *can* launch (engine-derived). Target supervision is added per move
-        # only when the target is known with certainty.
+        # *can* launch. Target supervision is added per move only when the target
+        # is known with certainty.
         for slot, pid in slot_to_pid.items():
-            if pid in valid_sources:
+            if can_launch[slot]:
                 slot_mask[slot] = 1
 
         labels = SeatLabels(launch, target, slot_mask, target_mask)
@@ -469,8 +530,7 @@ class ReplayDecoder:
                 slot_mask[slot] = 0
                 labels.n_masked_duplicate += 1
                 continue
-            slot_list = table.get(from_id)
-            if slot_list is None:
+            if not can_launch[slot]:
                 # owned source the engine offers no legal target for
                 slot_mask[slot] = 0
                 labels.n_masked_insufficient += 1
@@ -495,7 +555,7 @@ class ReplayDecoder:
                 labels.n_launch_only += 1
                 continue
             t_traj = pid_to_target_index.get(int(dest_pid))
-            if t_traj is None or slot_list[t_traj] is None:
+            if t_traj is None or not target_valid[slot, t_traj]:
                 # true destination not an emittable V3.1 target for this source
                 slot_mask[slot] = 0
                 launch[slot] = 0
