@@ -194,31 +194,42 @@ def main() -> None:
         decoder = get_decoder(episode_num_agents)
         n_episodes += 1
 
-        for i, step_cells in enumerate(steps):
-            global_obs = step_cells[0].get("observation")
-            if not global_obs or not global_obs.get("planets"):
+        # IMPORTANT temporal alignment: in these replays the observation
+        # stored at row i is the POST-action state (it already contains the
+        # fleet launched by action[i] and the depleted source planet).
+        # Verified empirically: at a launch step, the source planet's full
+        # ship count lives in obs[i-1] and is gone in obs[i]. So the
+        # pre-action state the agent actually decided on is row i-1, and the
+        # correct training pair is (obs[i-1], action[i]).
+        for i in range(1, n_steps):
+            prev_cells = steps[i - 1]
+            cur_cells = steps[i]
+            global_pre = prev_cells[0].get("observation")
+            if not global_pre or not global_pre.get("planets"):
                 continue
-            state = decode_state_from_obs(global_obs, prior_num_agents=episode_num_agents)
+            state = decode_state_from_obs(global_pre, prior_num_agents=episode_num_agents)
             state.num_agents = episode_num_agents  # episode-consistent ordering
             try:
                 decoder.load_state(state)
             except Exception as exc:  # malformed step; skip but keep going
-                print(f"  [warn] set_state failed ep={episode_id} step={i}: {exc}")
+                print(f"  [warn] set_state failed ep={episode_id} step={i - 1}: {exc}")
                 continue
 
             done = i == n_steps - 1
             for seat, row in seat_keep.items():
-                if seat >= len(step_cells):
+                if seat >= len(cur_cells):
                     continue
-                cell = step_cells[seat]
-                if cell.get("status") not in (None, "ACTIVE", "DONE"):
+                # status of the seat at the PRE-action row it decided on
+                prev_cell = prev_cells[seat] if seat < len(prev_cells) else {}
+                if prev_cell.get("status") not in (None, "ACTIVE", "DONE"):
                     continue
-                moves = cell.get("action") or []
+                # action taken in response to the pre-action observation
+                moves = cur_cells[seat].get("action") or []
                 try:
                     obs = decoder.observation(seat)
                     labels = decoder.invert_seat_action(state, seat, moves)
                 except Exception as exc:
-                    print(f"  [warn] invert failed ep={episode_id} step={i} seat={seat}: {exc}")
+                    print(f"  [warn] invert failed ep={episode_id} step={i - 1} seat={seat}: {exc}")
                     continue
 
                 if int(labels.slot_mask.sum()) == 0:
@@ -245,7 +256,7 @@ def main() -> None:
                     done,
                     episode_id,
                     seat,
-                    i,
+                    i - 1,  # pre-action step index (state row)
                 )
                 stats_int["transitions"] += 1
                 stats_int["recorded_moves"] += labels.n_recorded_moves

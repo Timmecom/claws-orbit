@@ -57,7 +57,11 @@ python -m offline.extract_transitions \
   inversion is trustworthy. If large/multimodal, tighten `--angle-tol` /
   `--ambiguity-margin` or switch to trajectory-based target id.
 - `masked_frac` ≈ 0.2–0.4 expected (matches the measured partial-fleet rate).
-  A spike means an inversion bug.
+  A spike toward ~1.0 (mostly `partial`) is the canary for a **temporal
+  misalignment**: in this replay format the observation at row i is the
+  *post*-action state, so the extractor pairs `(obs[i-1], action[i])`. If a new
+  corpus uses the opposite convention, "send-all" gets computed on the depleted
+  post-action planet and every launch looks partial.
 - `round_trip_mismatch` should be ~0.
 
 Curation flags: `--winners-only`, `--teams "Isaiah,Vadasz"`, `--max-episodes N`.
