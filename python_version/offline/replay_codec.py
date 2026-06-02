@@ -513,6 +513,12 @@ class ReplayDecoder:
     def observation(self, seat: int) -> np.ndarray:
         return np.asarray(self.env.debug_observation(0, int(seat)), dtype=np.float32)
 
+    def observations_all(self) -> np.ndarray:
+        """All seats' observations in one cache computation: (num_agents,
+        V3_OBS_DIM). Row ``s`` is identical to ``observation(s)`` but the step
+        caches are computed once instead of once per seat."""
+        return np.asarray(self.env.debug_all_v3_observations(0), dtype=np.float32)
+
     # -- the inversion ---------------------------------------------------------
     def _build_angle_table(self, seat: int) -> dict[int, list[tuple[float, float]]]:
         """For each legal source planet id, the engine's (angle, send-all ships)

@@ -207,6 +207,8 @@ def _process_files(files, by_file, args, name_prefix):
                 continue
 
             done = i == n_steps - 1
+            # all seats' obs in ONE cache computation (vs one per seat)
+            all_obs = decoder.observations_all() if args.batch_obs else None
             for seat, row in seat_keep.items():
                 if seat >= len(cur_cells):
                     continue
@@ -232,7 +234,7 @@ def _process_files(files, by_file, args, name_prefix):
                         if dest is not None:
                             target_overrides[int(mv[0])] = dest
                 try:
-                    obs = decoder.observation(seat)
+                    obs = all_obs[seat] if all_obs is not None else decoder.observation(seat)
                     # validity straight from the obs (no engine compiles) unless
                     # explicitly using the slower compile path for verification
                     validity = obs_validity(obs) if args.validity == "obs" else None
@@ -321,6 +323,9 @@ def main() -> None:
                     help="Fleet-trajectory method: 'index' (one pass per episode, "
                          "O(1) lookups, default) or 'scan' (legacy per-move "
                          "re-scan; for verification).")
+    ap.add_argument("--batch-obs", action=argparse.BooleanOptionalAction, default=True,
+                    help="Compute all seats' obs in one cache pass per step "
+                         "(default). --no-batch-obs uses per-seat calls (verify).")
     ap.add_argument("--validity", choices=["obs", "compile"], default="obs",
                     help="Source of (source,target) validity: 'obs' reads the "
                          "observation mask (fast, default); 'compile' uses 88 "

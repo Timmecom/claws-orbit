@@ -10,7 +10,7 @@ use env::{
     SHAPING_GAMMA, SHAPING_SCALE, TARGET_INDEX_DIM,
 };
 use numpy::{
-    IntoPyArray, PyArray1, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    IntoPyArray, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArray3, PyReadonlyArray4, PyUntypedArrayMethods,
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -5135,6 +5135,35 @@ impl VectorizedOrbitWarsV3 {
         let mut obs = vec![0.0f32; V3_OBS_DIM];
         env.write_v3_observation(player_id as i32, &mut obs, &caches);
         Ok(obs.into_pyarray(py).to_owned().into())
+    }
+
+    /// All seats' V3 observations for one env in a single cache computation.
+    /// Returns `(num_agents, V3_OBS_DIM)`. Each row equals
+    /// `debug_observation(idx, seat)` exactly, but the (player-agnostic) step
+    /// caches are computed once instead of once per seat.
+    pub fn debug_all_v3_observations<'py>(
+        &self,
+        py: Python<'py>,
+        idx: usize,
+    ) -> PyResult<pyo3::Bound<'py, PyArray2<f32>>> {
+        let env = self
+            .envs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let na = env.num_agents;
+        let caches = env.compute_v3_step_caches(&self.board_specs[idx]);
+        let mut obs = vec![0.0f32; na * V3_OBS_DIM];
+        for p in 0..na {
+            env.write_v3_observation(
+                p as i32,
+                &mut obs[p * V3_OBS_DIM..(p + 1) * V3_OBS_DIM],
+                &caches,
+            );
+        }
+        Ok(obs
+            .into_pyarray(py)
+            .reshape([na, V3_OBS_DIM])
+            .unwrap())
     }
 
     pub fn debug_observation_v2_backed(
