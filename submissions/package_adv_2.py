@@ -41,6 +41,8 @@ def _render_main_adv_2(
     rollout_type: int,
     mcts_seed: int,
     opponent_agent: str,
+    use_learned_value: bool,
+    immediate_value_weight: float,
 ) -> str:
     path = Path(__file__).resolve().parent / _MAIN_TEMPLATE_FILENAME
     if not path.exists():
@@ -87,6 +89,8 @@ def _render_main_adv_2(
         "ROLLOUT_TYPE": rollout_type,
         "MCTS_SEED": mcts_seed,
         "OPPONENT_AGENT": opponent_agent,
+        "USE_LEARNED_VALUE": use_learned_value,
+        "IMMEDIATE_VALUE_WEIGHT": immediate_value_weight,
     }
     for name, value in replacements.items():
         rendered = rendered.replace(f"{{{{{name}}}}}", repr(value))
@@ -98,11 +102,13 @@ def _render_main_adv_2(
 
 def _scenario_tag(args: argparse.Namespace, is_v3_1: bool) -> str:
     version = "v3_1" if is_v3_1 else "v3"
+    value_tag = "_value" if getattr(args, "use_learned_value", False) else ""
     return (
         f"adv2_k{args.num_candidates}"
         f"_x{args.num_rollouts}"
         f"_h{args.rollout_horizon}"
         f"_{args.opponent_agent}"
+        f"{value_tag}"
         f"_{version}"
     )
 
@@ -127,6 +133,8 @@ def main() -> None:
     parser.add_argument("--rollout-type", type=int, default=0)
     parser.add_argument("--mcts-seed", type=int, default=42)
     parser.add_argument("--opponent-agent", type=str, default="bleed_03h")
+    parser.add_argument("--use-learned-value", action="store_true")
+    parser.add_argument("--immediate-value-weight", type=float, default=0.35)
     args = parser.parse_args()
 
     ckpt = args.checkpoint_zip.resolve()
@@ -149,18 +157,25 @@ def main() -> None:
     consts = v3pkg.capture_constants()
     meta = v3pkg._read_meta(ckpt)
     policy_kwargs = v3pkg._extract_policy_kwargs(v3pkg._read_checkpoint_data(ckpt))
-    is_v3_1 = meta.get("space_version") == "v3.1"
+    space_version = str(meta.get("space_version") or "v3.1").lower()
+    is_v3_2 = space_version in {"v3.2", "v3_2", "3.2"}
+    is_v3_1 = space_version in {"v3.1", "v3_1", "3.1"} or is_v3_2
+    if args.use_learned_value and not is_v3_2:
+        raise SystemExit("--use-learned-value requires a checkpoint with metadata space_version='v3.2'")
     tag = _scenario_tag(args, is_v3_1)
+    if is_v3_2:
+        tag = tag.replace("_v3_1", "_v3_2")
     out_path = args.output.resolve() if args.output else (repo / "submissions" / f"{ckpt.stem}_{tag}.tar.gz").resolve()
 
     print(f"[package_adv_2] checkpoint       = {ckpt}")
     print(f"[package_adv_2] output           = {out_path}")
-    print(f"[package_adv_2] space_version    = {'v3.1' if is_v3_1 else 'v3'}")
+    print(f"[package_adv_2] space_version    = {'v3.2' if is_v3_2 else ('v3.1' if is_v3_1 else 'v3')}")
     print(f"[package_adv_2] constants        = obs:{consts['V3_OBS_DIM']} planets:{consts['V3_MAX_NORMAL_PLANETS']}")
     print(f"[package_adv_2] candidates       = {args.num_candidates}")
     print(f"[package_adv_2] rollouts         = {args.num_rollouts}")
     print(f"[package_adv_2] horizon          = {args.rollout_horizon}")
     print(f"[package_adv_2] opponent_agent   = {args.opponent_agent}")
+    print(f"[package_adv_2] learned_value    = {args.use_learned_value}")
 
     stage = Path(tempfile.mkdtemp(prefix="kaggle_pkg_adv2_"))
     try:
@@ -172,6 +187,11 @@ def main() -> None:
         (envs_dir / "__init__.py").write_text("", encoding="utf-8")
         src_text = args.orbit_env_src.read_text(encoding="utf-8")
         bundled = v3pkg.transform_orbit_env_v3(src_text, consts, is_v3_1=is_v3_1)
+        if is_v3_2:
+            bundled = bundled.replace(
+                "OrbitWarsTransformerPolicy = OrbitWarsTransformerPolicyV3_1",
+                "OrbitWarsTransformerPolicy = OrbitWarsTransformerPolicyV3_2",
+            )
         (envs_dir / "orbit_env.py").write_text(bundled, encoding="utf-8")
         print(f"[package_adv_2] generated envs/orbit_env.py ({len(bundled):,} chars)")
 
@@ -207,6 +227,8 @@ def main() -> None:
             rollout_type=args.rollout_type,
             mcts_seed=args.mcts_seed,
             opponent_agent=args.opponent_agent,
+            use_learned_value=args.use_learned_value,
+            immediate_value_weight=args.immediate_value_weight,
         )
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package_adv_2] generated main.py ({len(main_src):,} chars)")

@@ -76,6 +76,7 @@ _STRIP_NAMES = frozenset(
         "RustRuleOpponent",
         "SB3OpponentV3",
         "SB3OpponentV3_1",
+        "SB3OpponentV3_2",
         "RustOrbitWarsVecEnv",
         "V2AsV3Opponent",
         "_v3_to_v2_actions",

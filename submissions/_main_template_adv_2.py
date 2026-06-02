@@ -83,6 +83,8 @@ ROLLOUT_HORIZON = {{ROLLOUT_HORIZON}}
 ROLLOUT_TYPE = {{ROLLOUT_TYPE}}
 MCTS_SEED = {{MCTS_SEED}}
 OPPONENT_AGENT = {{OPPONENT_AGENT}}
+USE_LEARNED_VALUE = {{USE_LEARNED_VALUE}}
+IMMEDIATE_VALUE_WEIGHT = {{IMMEDIATE_VALUE_WEIGHT}}
 
 MASK_FILL_VALUE = -1.0e9
 
@@ -280,6 +282,61 @@ def _policy_logits_as_v3(model, obs_tensor):
     return logits.detach().cpu().numpy().reshape(MAX_PLANETS, V3_ACTION_LOGITS_PER_PLANET)
 
 
+def _terminal_reward_to_prob(reward):
+    reward = float(reward)
+    if reward > 0.0:
+        return 1.0
+    if reward < 0.0:
+        return 0.0
+    return 0.5
+
+
+def _value_search_action(model, player_id, logits_np, target_mask):
+    if not USE_LEARNED_VALUE:
+        return None
+    if not hasattr(_rust_env, "v32_candidate_observations"):
+        raise RuntimeError("orbit_wars_rs lacks v32_candidate_observations required for learned-value search")
+    torch = _torch
+    result = _rust_env.v32_candidate_observations(
+        env_idx=0,
+        player_id=player_id,
+        logits=np.ascontiguousarray(logits_np, dtype=np.float32),
+        target_mask=np.ascontiguousarray(target_mask, dtype=np.float32),
+        num_candidates=NUM_CANDIDATES,
+        rollout_horizon=ROLLOUT_HORIZON,
+        rollout_type=ROLLOUT_TYPE,
+        opponent_agent=OPPONENT_AGENT,
+        seed=MCTS_SEED,
+    )
+    immediate_obs = np.asarray(result["immediate_obs"], dtype=np.float32)
+    rollout_obs = np.asarray(result["rollout_obs"], dtype=np.float32)
+    obs_batch = np.concatenate([immediate_obs, rollout_obs], axis=0)
+    with torch.no_grad():
+        obs_tensor = torch.from_numpy(obs_batch)
+        if hasattr(model, "predict_win_proba"):
+            values = model.predict_win_proba(obs_tensor).detach().cpu().numpy().reshape(-1)
+        else:
+            values = torch.sigmoid(model.predict_win_logits(obs_tensor)).detach().cpu().numpy().reshape(-1)
+    k = immediate_obs.shape[0]
+    immediate_values = values[:k]
+    rollout_values = values[k:]
+
+    immediate_terminal = np.asarray(result["immediate_terminal"], dtype=bool)
+    rollout_terminal = np.asarray(result["rollout_terminal"], dtype=bool)
+    immediate_rewards = np.asarray(result["immediate_rewards"], dtype=np.float32)
+    rollout_rewards = np.asarray(result["rollout_rewards"], dtype=np.float32)
+    for i in range(k):
+        if immediate_terminal[i]:
+            immediate_values[i] = _terminal_reward_to_prob(immediate_rewards[i])
+        if rollout_terminal[i]:
+            rollout_values[i] = _terminal_reward_to_prob(rollout_rewards[i])
+
+    w = float(IMMEDIATE_VALUE_WEIGHT)
+    scores = w * immediate_values + (1.0 - w) * rollout_values
+    best_idx = int(np.argmax(scores))
+    return np.asarray(result["candidate_actions"], dtype=np.float32).reshape(k, MAX_PLANETS, 3)[best_idx]
+
+
 def agent(obs):
     global _runtime_error_logged
     try:
@@ -299,19 +356,21 @@ def agent(obs):
             MAX_PLANETS, TARGET_INDEX_DIM
         )
 
-        result = _rust_env.mcts_step(
-            env_idx=0,
-            player_id=player_id,
-            logits=np.ascontiguousarray(logits_np, dtype=np.float32),
-            target_mask=np.ascontiguousarray(target_mask, dtype=np.float32),
-            num_candidates=NUM_CANDIDATES,
-            num_rollouts=NUM_ROLLOUTS,
-            rollout_horizon=ROLLOUT_HORIZON,
-            rollout_type=ROLLOUT_TYPE,
-            opponent_agent=OPPONENT_AGENT,
-            seed=MCTS_SEED,
-        )
-        best_action = np.asarray(result["best_action"], dtype=np.float32).reshape(MAX_PLANETS, 3)
+        best_action = _value_search_action(model, player_id, logits_np, target_mask)
+        if best_action is None:
+            result = _rust_env.mcts_step(
+                env_idx=0,
+                player_id=player_id,
+                logits=np.ascontiguousarray(logits_np, dtype=np.float32),
+                target_mask=np.ascontiguousarray(target_mask, dtype=np.float32),
+                num_candidates=NUM_CANDIDATES,
+                num_rollouts=NUM_ROLLOUTS,
+                rollout_horizon=ROLLOUT_HORIZON,
+                rollout_type=ROLLOUT_TYPE,
+                opponent_agent=OPPONENT_AGENT,
+                seed=MCTS_SEED,
+            )
+            best_action = np.asarray(result["best_action"], dtype=np.float32).reshape(MAX_PLANETS, 3)
         return [
             [int(src), float(angle), int(ships)]
             for src, angle, ships in _rust_env.debug_compile_v3_action_row(
