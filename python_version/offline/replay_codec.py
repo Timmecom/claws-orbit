@@ -179,6 +179,117 @@ def trace_launched_fleet(
     return best_pid
 
 
+class FleetIndex:
+    """One forward pass over an episode -> O(1) fleet trajectory lookups.
+
+    ``trace_launched_fleet`` re-scans every fleet at every trace step for every
+    launch: O(launches * trace_len * fleets). Since each fleet id is unique and
+    present contiguously from launch to arrival, a single pass records, per
+    fleet: first-seen step (= launch), last-present step (arrival = last+1), the
+    last two positions (for the same linear extrapolation), and its launch
+    ``(from_id, ships, angle)``; plus the new fleets per step and the planet
+    positions per step. ``dest()`` is then O(planets) -- byte-identical results
+    to ``trace_launched_fleet`` (verified), but with no per-step fleet scans.
+
+    Build cost: O(sum_j (fleets_j + planets_j)) once per episode.
+    """
+
+    __slots__ = (
+        "n", "first_seen", "last_present", "last_xy", "prev_xy",
+        "lship", "langle", "src", "new_at",
+        "_steps", "_planet_cache",
+        "fleet_angle_tol", "fleet_ship_tol", "max_arrival_dist2",
+    )
+
+    def __init__(self, steps, *, fleet_angle_tol=0.05, fleet_ship_tol=1.0,
+                 max_arrival_dist=8.0):
+        n = len(steps)
+        self.n = n
+        self.first_seen: dict[int, int] = {}
+        self.last_present: dict[int, int] = {}
+        self.last_xy: dict[int, tuple[float, float]] = {}
+        self.prev_xy: dict[int, tuple[float, float]] = {}
+        self.lship: dict[int, float] = {}
+        self.langle: dict[int, float] = {}
+        self.src: dict[int, int] = {}
+        self.new_at: dict[int, list[int]] = {}
+        # planets are parsed lazily per arrival step (only ~unique arrival
+        # steps are ever queried), not eagerly for every step.
+        self._steps = steps
+        self._planet_cache: dict[int, list] = {}
+        self.fleet_angle_tol = float(fleet_angle_tol)
+        self.fleet_ship_tol = float(fleet_ship_tol)
+        self.max_arrival_dist2 = float(max_arrival_dist) ** 2
+
+        # single pass over fleets only -- this is the work scan repeats per launch
+        for j in range(n):
+            for f in _global_obs(steps[j]).get("fleets") or []:
+                fid = int(f[0])
+                last = self.last_xy.get(fid)
+                if last is None:
+                    # first appearance == launch step
+                    self.first_seen[fid] = j
+                    self.lship[fid] = float(f[6])
+                    self.langle[fid] = float(f[4])
+                    self.src[fid] = int(f[5])
+                    self.new_at.setdefault(j, []).append(fid)
+                else:
+                    # carry the previous step's position for extrapolation
+                    self.prev_xy[fid] = last
+                self.last_xy[fid] = (float(f[2]), float(f[3]))
+                self.last_present[fid] = j
+
+    def _planets(self, step: int):
+        cached = self._planet_cache.get(step)
+        if cached is None:
+            pl = _global_obs(self._steps[step]).get("planets") or []
+            cached = [(int(p[0]), float(p[2]), float(p[3])) for p in pl]
+            self._planet_cache[step] = cached
+        return cached
+
+    def dest(self, launch_row: int, from_id: int, angle: float,
+             ships: float) -> Optional[int]:
+        """Destination planet id for a move launched at ``launch_row`` -- same
+        contract as ``trace_launched_fleet`` (None if not uniquely traceable or
+        the fleet never arrives)."""
+        if launch_row <= 0 or launch_row >= self.n:
+            return None
+        from_id = int(from_id)
+        match = -1
+        for fid in self.new_at.get(launch_row, ()):  # new fleets this step
+            if self.src[fid] != from_id:
+                continue
+            if abs(self.lship[fid] - ships) <= self.fleet_ship_tol and \
+                    _angle_diff(self.langle[fid], angle) <= self.fleet_angle_tol:
+                if match >= 0:
+                    return None  # ambiguous -> can't pin uniquely
+                match = fid
+        if match < 0:
+            return None
+        lp = self.last_present[match]
+        if lp >= self.n - 1:
+            return None  # still in flight at episode end
+        arrival = lp + 1
+        lx, ly = self.last_xy[match]
+        prev = self.prev_xy.get(match)
+        if prev is None:
+            px, py = lx, ly
+        else:
+            px, py = 2.0 * lx - prev[0], 2.0 * ly - prev[1]
+        best_pid = None
+        best_d2 = math.inf
+        for pid, x, y in self._planets(arrival):
+            dx = x - px
+            dy = y - py
+            d2 = dx * dx + dy * dy
+            if d2 < best_d2:
+                best_d2 = d2
+                best_pid = pid
+        if best_pid is None or best_d2 > self.max_arrival_dist2:
+            return None
+        return best_pid
+
+
 @dataclass
 class StepState:
     """A single replay step decoded into engine-ready form."""

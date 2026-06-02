@@ -47,6 +47,7 @@ import numpy as np
 from offline.replay_codec import (
     MAX_PLANETS,
     OBS_DIM,
+    FleetIndex,
     ReplayDecoder,
     decode_state_from_obs,
     obs_validity,
@@ -181,6 +182,8 @@ def _process_files(files, by_file, args, name_prefix):
         n_steps = len(steps)
         decoder = get_decoder(episode_num_agents)
         n_episodes += 1
+        # one forward pass -> O(1) fleet trajectory lookups for the whole episode
+        fidx = FleetIndex(steps) if (args.trace == "index" and not args.no_trajectory) else None
 
         # IMPORTANT temporal alignment: in these replays the observation
         # stored at row i is the POST-action state (it already contains the
@@ -220,9 +223,12 @@ def _process_files(files, by_file, args, name_prefix):
                     for mv in moves:
                         if not mv or len(mv) < 3:
                             continue
-                        dest = trace_launched_fleet(
-                            steps, i, int(mv[0]), float(mv[1]), float(mv[2])
-                        )
+                        if fidx is not None:
+                            dest = fidx.dest(i, int(mv[0]), float(mv[1]), float(mv[2]))
+                        else:
+                            dest = trace_launched_fleet(
+                                steps, i, int(mv[0]), float(mv[1]), float(mv[2])
+                            )
                         if dest is not None:
                             target_overrides[int(mv[0])] = dest
                 try:
@@ -311,6 +317,10 @@ def main() -> None:
                     help="Recompile labels and assert they reproduce recorded moves.")
     ap.add_argument("--no-trajectory", action="store_true",
                     help="Disable ground-truth fleet-trajectory target id (angle-only).")
+    ap.add_argument("--trace", choices=["index", "scan"], default="index",
+                    help="Fleet-trajectory method: 'index' (one pass per episode, "
+                         "O(1) lookups, default) or 'scan' (legacy per-move "
+                         "re-scan; for verification).")
     ap.add_argument("--validity", choices=["obs", "compile"], default="obs",
                     help="Source of (source,target) validity: 'obs' reads the "
                          "observation mask (fast, default); 'compile' uses 88 "
