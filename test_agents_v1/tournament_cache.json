@@ -24392,6 +24392,161 @@
       },
       "updated_at": "2026-04-29T07:15:40.831937+00:00"
     },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"rust_rule:bleed_03h\"},\"right\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "rust_rule:bleed_03h"
+      },
+      "left_label": "rust_rule:bleed_03h",
+      "left_spec": "rust_rule:bleed_03h",
+      "right_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip"
+      },
+      "right_label": "v32_stoke_testing_2_50",
+      "right_spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 14.0,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 768.0,
+        "avg_steps": 158.0,
+        "games": 1,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"rust_rule:bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":0,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "rust_rule:bleed_03h"
+      },
+      "left_label": "rust_rule:bleed_03h",
+      "left_spec": "rust_rule:bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":0,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h0",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 28.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 8627.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 334.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"rust_rule:bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":25,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "rust_rule:bleed_03h"
+      },
+      "left_label": "rust_rule:bleed_03h",
+      "left_spec": "rust_rule:bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":25,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h25",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 0.0,
+        "avg_planets_b": 23.0,
+        "avg_ships_a": 0.0,
+        "avg_ships_b": 930.0,
+        "avg_steps": 177.0,
+        "games": 1,
+        "survival_a": 0.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"builtin\",\"spec\":\"rust_rule:bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":50,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "builtin",
+        "spec": "rust_rule:bleed_03h"
+      },
+      "left_label": "rust_rule:bleed_03h",
+      "left_spec": "rust_rule:bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":50,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h50",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 33.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 3378.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 262.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
     "{\"left\":{\"kind\":\"builtin\",\"spec\":\"safe_reserve_starter\"},\"right\":{\"kind\":\"builtin\",\"spec\":\"starter\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":500,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
       "created_at": "2026-04-28T23:34:28.142576+00:00",
       "left_fingerprint": {
@@ -134339,6 +134494,255 @@
         "wins_b": 248
       },
       "updated_at": "2026-05-15T05:23:47.888025+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":0,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip"
+      },
+      "left_label": "v32_stoke_testing_2_50",
+      "left_spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":0,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h0",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 21.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 2508.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 201.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":25,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip"
+      },
+      "left_label": "v32_stoke_testing_2_50",
+      "left_spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":25,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h25",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 21.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 2064.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 199.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"file\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":50,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "file",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip"
+      },
+      "left_label": "v32_stoke_testing_2_50",
+      "left_spec": "rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":50,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h50",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 25.0,
+        "avg_planets_b": 0.0,
+        "avg_ships_a": 3204.0,
+        "avg_ships_b": 0.0,
+        "avg_steps": 218.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 0.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":0,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":25,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":0,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h"
+      },
+      "left_label": "v32_stoke_testing_2_50_v32search_k5_h0",
+      "left_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":25,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h25",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 12.0,
+        "avg_planets_b": 20.0,
+        "avg_ships_a": 1890.0,
+        "avg_ships_b": 2149.0,
+        "avg_steps": 498.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":0,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":50,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":0,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h"
+      },
+      "left_label": "v32_stoke_testing_2_50_v32search_k5_h0",
+      "left_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=0&w=0.35&opp=bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":50,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h50",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 3.0,
+        "avg_planets_b": 29.0,
+        "avg_ships_a": 580.0,
+        "avg_ships_b": 6006.0,
+        "avg_steps": 498.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 0,
+        "wins_b": 1
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
+    },
+    "{\"left\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":25,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h\"},\"right\":{\"kind\":\"v32search\",\"params\":\"{\\\"h\\\":50,\\\"k\\\":5,\\\"opp\\\":\\\"bleed_03h\\\",\\\"rollout_type\\\":0,\\\"seed\\\":42,\\\"w\\\":0.35}\",\"path\":\"C:\\\\Builds\\\\hackathon\\\\claws-orbit\\\\rl\\\\checkpoints\\\\v3_2\\\\v32_stoke_testing_2_50.zip\",\"sha256\":\"1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06\",\"spec\":\"v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h\"},\"schema_version\":2,\"settings\":{\"fill\":null,\"n\":1,\"players\":2,\"policy_mode\":\"deterministic\",\"seed\":0}}": {
+      "created_at": "2026-05-29T17:54:39.044778+00:00",
+      "left_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":25,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h"
+      },
+      "left_label": "v32_stoke_testing_2_50_v32search_k5_h25",
+      "left_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=25&w=0.35&opp=bleed_03h",
+      "right_fingerprint": {
+        "kind": "v32search",
+        "params": "{\"h\":50,\"k\":5,\"opp\":\"bleed_03h\",\"rollout_type\":0,\"seed\":42,\"w\":0.35}",
+        "path": "C:\\Builds\\hackathon\\claws-orbit\\rl\\checkpoints\\v3_2\\v32_stoke_testing_2_50.zip",
+        "sha256": "1d595b30bfe91dfff16afd8882c8d46e6502ea3e430b3a63e01f88fcd0ee6e06",
+        "spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h"
+      },
+      "right_label": "v32_stoke_testing_2_50_v32search_k5_h50",
+      "right_spec": "v32search:rl/checkpoints/v3_2/v32_stoke_testing_2_50.zip?k=5&h=50&w=0.35&opp=bleed_03h",
+      "settings": {
+        "fill": null,
+        "n": 1,
+        "players": 2,
+        "policy_mode": "deterministic",
+        "seed": 0
+      },
+      "stats": {
+        "avg_planets_a": 21.0,
+        "avg_planets_b": 11.0,
+        "avg_ships_a": 11113.0,
+        "avg_ships_b": 493.0,
+        "avg_steps": 498.0,
+        "games": 1,
+        "survival_a": 1.0,
+        "survival_b": 1.0,
+        "ties": 0,
+        "wins_a": 1,
+        "wins_b": 0
+      },
+      "updated_at": "2026-05-29T17:54:39.044778+00:00"
     }
   },
   "schema_version": 2
