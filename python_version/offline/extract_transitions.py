@@ -1,0 +1,313 @@
+"""Stage 2: decode replays into sharded V3.1 BC transitions.
+
+Reads a manifest (Stage 1), loads each replay once, sets the Rust engine to
+every step's state, reads the seat observation, and inverts the recorded move
+into V3.1 ``(launch, target_index)`` per-slot labels with masking
+(``offline.replay_codec``). Writes ``.npz`` shards plus a ``stats.json`` with
+the mask-rate and angle-delta diagnostics that gate the pipeline.
+
+Run on the subset first and inspect ``stats.json`` BEFORE scaling::
+
+    python -m offline.extract_transitions \
+        --manifest ../archive/offline/manifest.jsonl \
+        --out-dir  ../archive/offline/shards \
+        --shard-size 50000
+
+Each shard arrays (N = transitions in shard):
+    obs          (N, OBS_DIM) float16
+    launch_label (N, MAX_PLANETS) int8
+    target_label (N, MAX_PLANETS) int16
+    slot_mask    (N, MAX_PLANETS) int8
+    reward       (N,) float32     terminal seat outcome (+1/-1), the BC return
+    done         (N,) bool
+    episode_id   (N,) int64
+    seat         (N,) int16
+    step         (N,) int32
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from collections import defaultdict
+from typing import Optional
+
+import numpy as np
+
+from offline.replay_codec import (
+    MAX_PLANETS,
+    OBS_DIM,
+    ReplayDecoder,
+    decode_state_from_obs,
+)
+
+
+class _ShardWriter:
+    def __init__(self, out_dir: str, shard_size: int):
+        self.out_dir = out_dir
+        self.shard_size = int(shard_size)
+        os.makedirs(out_dir, exist_ok=True)
+        self._reset()
+        self.shard_idx = 0
+        self.total = 0
+
+    def _reset(self) -> None:
+        self.obs: list[np.ndarray] = []
+        self.launch: list[np.ndarray] = []
+        self.target: list[np.ndarray] = []
+        self.mask: list[np.ndarray] = []
+        self.reward: list[float] = []
+        self.done: list[bool] = []
+        self.episode_id: list[int] = []
+        self.seat: list[int] = []
+        self.step: list[int] = []
+
+    def add(self, obs, launch, target, mask, reward, done, episode_id, seat, step):
+        self.obs.append(obs.astype(np.float16))
+        self.launch.append(launch)
+        self.target.append(target)
+        self.mask.append(mask)
+        self.reward.append(float(reward))
+        self.done.append(bool(done))
+        self.episode_id.append(int(episode_id) if episode_id is not None else -1)
+        self.seat.append(int(seat))
+        self.step.append(int(step))
+        self.total += 1
+        if len(self.obs) >= self.shard_size:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.obs:
+            return
+        path = os.path.join(self.out_dir, f"shard_{self.shard_idx:05d}.npz")
+        np.savez_compressed(
+            path,
+            obs=np.stack(self.obs),
+            launch_label=np.stack(self.launch),
+            target_label=np.stack(self.target),
+            slot_mask=np.stack(self.mask),
+            reward=np.asarray(self.reward, dtype=np.float32),
+            done=np.asarray(self.done, dtype=np.bool_),
+            episode_id=np.asarray(self.episode_id, dtype=np.int64),
+            seat=np.asarray(self.seat, dtype=np.int16),
+            step=np.asarray(self.step, dtype=np.int32),
+        )
+        print(f"  wrote {path}  ({len(self.obs)} transitions)")
+        self.shard_idx += 1
+        self._reset()
+
+
+def _load_manifest(path: str) -> list[dict]:
+    rows = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Extract V3.1 BC transitions from replays.")
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--shard-size", type=int, default=50000)
+    ap.add_argument("--winners-only", action="store_true",
+                    help="Keep only seats that won (reward > 0).")
+    ap.add_argument("--teams", default=None,
+                    help="Comma-separated team allowlist (substring match).")
+    ap.add_argument("--max-episodes", type=int, default=0,
+                    help="Cap episodes processed (0 = all). Debug aid.")
+    ap.add_argument("--angle-tol", type=float, default=0.20)
+    ap.add_argument("--ambiguity-margin", type=float, default=0.08)
+    ap.add_argument("--ship-rel-tol", type=float, default=0.10)
+    ap.add_argument("--round-trip-check", action="store_true",
+                    help="Recompile labels and assert they reproduce recorded moves.")
+    args = ap.parse_args()
+
+    rows = _load_manifest(args.manifest)
+
+    # group manifest rows by episode file; keep the per-seat filter info
+    by_file: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        by_file[r["file"]].append(r)
+
+    team_filter = None
+    if args.teams:
+        team_filter = [t.strip().lower() for t in args.teams.split(",") if t.strip()]
+
+    decoders: dict[int, ReplayDecoder] = {}
+
+    def get_decoder(num_agents: int) -> ReplayDecoder:
+        dec = decoders.get(num_agents)
+        if dec is None:
+            dec = ReplayDecoder(
+                num_agents,
+                angle_tol=args.angle_tol,
+                ambiguity_margin=args.ambiguity_margin,
+                ship_rel_tol=args.ship_rel_tol,
+            )
+            decoders[num_agents] = dec
+        return dec
+
+    writer = _ShardWriter(args.out_dir, args.shard_size)
+    stats = defaultdict(float)
+    stats_int = defaultdict(int)
+    angle_deltas: list[float] = []
+    rt_mismatch = 0
+    rt_checked = 0
+    n_episodes = 0
+
+    files = sorted(by_file.keys())
+    if args.max_episodes:
+        files = files[: args.max_episodes]
+
+    for fpath in files:
+        file_rows = by_file[fpath]
+        # which seats to keep for this episode
+        seat_keep: dict[int, dict] = {}
+        for r in file_rows:
+            if args.winners_only and not r.get("won"):
+                continue
+            if team_filter is not None:
+                team = (r.get("team") or "").lower()
+                if not any(t in team for t in team_filter):
+                    continue
+            seat_keep[int(r["seat"])] = r
+        if not seat_keep:
+            continue
+
+        try:
+            with open(fpath, "r", encoding="utf-8") as fh:
+                replay = json.load(fh)
+        except (json.JSONDecodeError, OSError) as exc:
+            print(f"  [skip] {os.path.basename(fpath)}: {exc}")
+            continue
+
+        steps = replay.get("steps") or []
+        if not steps:
+            continue
+        episode_num_agents = int(file_rows[0]["num_agents"])
+        episode_id = file_rows[0].get("episode_id")
+        n_steps = len(steps)
+        decoder = get_decoder(episode_num_agents)
+        n_episodes += 1
+
+        for i, step_cells in enumerate(steps):
+            global_obs = step_cells[0].get("observation")
+            if not global_obs or not global_obs.get("planets"):
+                continue
+            state = decode_state_from_obs(global_obs, prior_num_agents=episode_num_agents)
+            state.num_agents = episode_num_agents  # episode-consistent ordering
+            try:
+                decoder.load_state(state)
+            except Exception as exc:  # malformed step; skip but keep going
+                print(f"  [warn] set_state failed ep={episode_id} step={i}: {exc}")
+                continue
+
+            done = i == n_steps - 1
+            for seat, row in seat_keep.items():
+                if seat >= len(step_cells):
+                    continue
+                cell = step_cells[seat]
+                if cell.get("status") not in (None, "ACTIVE", "DONE"):
+                    continue
+                moves = cell.get("action") or []
+                try:
+                    obs = decoder.observation(seat)
+                    labels = decoder.invert_seat_action(state, seat, moves)
+                except Exception as exc:
+                    print(f"  [warn] invert failed ep={episode_id} step={i} seat={seat}: {exc}")
+                    continue
+
+                if int(labels.slot_mask.sum()) == 0:
+                    # nothing supervisable here (e.g. no owned launchable planet)
+                    stats_int["steps_no_active_slot"] += 1
+                    continue
+
+                if args.round_trip_check and labels.n_clean > 0:
+                    rt_checked += 1
+                    rt = decoder.round_trip_moves(seat, labels)
+                    rec = {int(m[0]) for m in moves if m and len(m) >= 3}
+                    got = {int(m[0]) for m in rt}
+                    # every recompiled launch source must be one the demonstrator
+                    # actually launched from (clean labels never invent moves)
+                    if not got.issubset(rec):
+                        rt_mismatch += 1
+
+                writer.add(
+                    obs,
+                    labels.launch_label,
+                    labels.target_label,
+                    labels.slot_mask,
+                    row.get("reward") if row.get("reward") is not None else 0.0,
+                    done,
+                    episode_id,
+                    seat,
+                    i,
+                )
+                stats_int["transitions"] += 1
+                stats_int["recorded_moves"] += labels.n_recorded_moves
+                stats_int["clean"] += labels.n_clean
+                stats_int["masked_partial"] += labels.n_masked_partial
+                stats_int["masked_ambiguous"] += labels.n_masked_ambiguous
+                stats_int["masked_no_target"] += labels.n_masked_no_target
+                stats_int["masked_duplicate"] += labels.n_masked_duplicate
+                stats_int["supervised_slots"] += int(labels.slot_mask.sum())
+                stats_int["positive_launch_slots"] += int(
+                    (labels.launch_label * labels.slot_mask).sum()
+                )
+                angle_deltas.extend(labels.angle_deltas)
+
+    writer.flush()
+
+    moves = max(stats_int["recorded_moves"], 1)
+    masked_total = (
+        stats_int["masked_partial"]
+        + stats_int["masked_ambiguous"]
+        + stats_int["masked_no_target"]
+        + stats_int["masked_duplicate"]
+    )
+    summary = {
+        "episodes": n_episodes,
+        "transitions": stats_int["transitions"],
+        "recorded_moves": stats_int["recorded_moves"],
+        "clean_labels": stats_int["clean"],
+        "clean_frac": stats_int["clean"] / moves,
+        "masked_total": masked_total,
+        "masked_frac": masked_total / moves,
+        "masked_breakdown": {
+            "partial": stats_int["masked_partial"],
+            "ambiguous": stats_int["masked_ambiguous"],
+            "no_target": stats_int["masked_no_target"],
+            "duplicate": stats_int["masked_duplicate"],
+        },
+        "supervised_slots": stats_int["supervised_slots"],
+        "positive_launch_slots": stats_int["positive_launch_slots"],
+        "steps_no_active_slot": stats_int["steps_no_active_slot"],
+        "round_trip_checked": rt_checked,
+        "round_trip_mismatch": rt_mismatch,
+    }
+    if angle_deltas:
+        a = np.asarray(angle_deltas)
+        summary["angle_delta"] = {
+            "n": int(a.size),
+            "mean": float(a.mean()),
+            "p50": float(np.percentile(a, 50)),
+            "p90": float(np.percentile(a, 90)),
+            "p99": float(np.percentile(a, 99)),
+            "max": float(a.max()),
+        }
+
+    stats_path = os.path.join(args.out_dir, "stats.json")
+    with open(stats_path, "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=2)
+
+    print("\n=== extraction summary ===")
+    print(json.dumps(summary, indent=2))
+    print(f"\nshards + stats in {args.out_dir}")
+
+
+if __name__ == "__main__":
+    main()
