@@ -15,8 +15,9 @@ use numpy::{
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyList, PyTuple};
+use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 use rayon::prelude::*;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -6789,11 +6790,1011 @@ impl OfflineFleetIndex {
     }
 }
 
+fn offline_seat_transform(
+    num_agents: usize,
+    player_id: usize,
+    board_size: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    if num_agents == 2 {
+        if player_id == 0 {
+            (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        } else {
+            (-1.0, 0.0, 0.0, -1.0, board_size, board_size)
+        }
+    } else {
+        match player_id {
+            0 => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+            1 => (0.0, 1.0, -1.0, 0.0, 0.0, board_size),
+            2 => (0.0, -1.0, 1.0, 0.0, board_size, 0.0),
+            3 => (-1.0, 0.0, 0.0, -1.0, board_size, board_size),
+            _ => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        }
+    }
+}
+
+fn offline_ordered_planets(
+    planet_rows: &[[f64; 7]],
+    initial_rows: &[[f64; 7]],
+    seat: usize,
+    num_agents: usize,
+) -> (Vec<usize>, Vec<usize>) {
+    let mut init_lookup: HashMap<i64, (f64, f64)> = HashMap::new();
+    for p in initial_rows {
+        init_lookup.insert(p[0] as i64, (p[2], p[3]));
+    }
+    let (xx, xy, yx, yy, ox, oy) = offline_seat_transform(num_agents, seat, 100.0);
+    let key = |idx: &usize| -> (u64, u64, i64) {
+        let p = &planet_rows[*idx];
+        let (ix, iy) = init_lookup.get(&(p[0] as i64)).copied().unwrap_or((p[2], p[3]));
+        (
+            (ox + xx * ix + xy * iy).to_bits(),
+            (oy + yx * ix + yy * iy).to_bits(),
+            p[0] as i64,
+        )
+    };
+    let mut mine = Vec::new();
+    let mut enemy = Vec::new();
+    for (idx, p) in planet_rows.iter().enumerate() {
+        if p[1] as i64 == seat as i64 {
+            mine.push(idx);
+        } else {
+            enemy.push(idx);
+        }
+    }
+    mine.sort_by_key(key);
+    enemy.sort_by_key(key);
+    (mine, enemy)
+}
+
+fn json_row_f64(row: &Value, idx: usize) -> Option<f64> {
+    row.as_array()?.get(idx)?.as_f64()
+}
+
+fn json_row_i64(row: &Value, idx: usize) -> Option<i64> {
+    let v = row.as_array()?.get(idx)?;
+    v.as_i64().or_else(|| v.as_f64().map(|x| x as i64))
+}
+
+fn json_global_obs(step_cells: &Value) -> Option<&Value> {
+    for cell in step_cells.as_array()? {
+        let obs = cell.get("observation")?;
+        if obs
+            .get("planets")
+            .and_then(Value::as_array)
+            .map(|p| !p.is_empty())
+            .unwrap_or(false)
+        {
+            return Some(obs);
+        }
+    }
+    None
+}
+
+fn json_action_moves(cell: Option<&Value>) -> Vec<(i64, f64, f64)> {
+    let mut out = Vec::new();
+    let Some(action) = cell.and_then(|c| c.get("action")).and_then(Value::as_array) else {
+        return out;
+    };
+    out.reserve(action.len());
+    for mv in action {
+        let Some(from_id) = json_row_i64(mv, 0) else { continue };
+        let Some(angle) = json_row_f64(mv, 1) else { continue };
+        let Some(ships) = json_row_f64(mv, 2) else { continue };
+        out.push((from_id, angle, ships));
+    }
+    out
+}
+
+fn json_status_active(cell: Option<&Value>) -> bool {
+    match cell.and_then(|c| c.get("status")) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s == "ACTIVE" || s == "DONE",
+        _ => false,
+    }
+}
+
+struct OfflineState {
+    planets: Vec<Planet>,
+    initial_planets: Vec<Planet>,
+    fleets: Vec<Fleet>,
+    comets: Vec<CometGroup>,
+    angular_velocity: f64,
+    step_count: usize,
+    next_fleet_id: usize,
+    next_planet_id: usize,
+    planet_rows: Vec<[f64; 7]>,
+    initial_rows: Vec<[f64; 7]>,
+}
+
+fn parse_planet_row(p: &Value) -> PyResult<[f64; 7]> {
+    Ok([
+        json_row_i64(p, 0).ok_or_else(|| PyValueError::new_err("planet id missing"))? as f64,
+        json_row_i64(p, 1).ok_or_else(|| PyValueError::new_err("planet owner missing"))? as f64,
+        json_row_f64(p, 2).ok_or_else(|| PyValueError::new_err("planet x missing"))?,
+        json_row_f64(p, 3).ok_or_else(|| PyValueError::new_err("planet y missing"))?,
+        json_row_f64(p, 4).ok_or_else(|| PyValueError::new_err("planet radius missing"))?,
+        json_row_f64(p, 5).ok_or_else(|| PyValueError::new_err("planet ships missing"))?,
+        json_row_f64(p, 6).ok_or_else(|| PyValueError::new_err("planet production missing"))?,
+    ])
+}
+
+fn parse_offline_state(obs: &Value, _prior_num_agents: usize) -> PyResult<OfflineState> {
+    let raw_planets = obs
+        .get("planets")
+        .and_then(Value::as_array)
+        .ok_or_else(|| PyValueError::new_err("observation.planets missing"))?;
+    let raw_initial = obs
+        .get("initial_planets")
+        .and_then(Value::as_array)
+        .unwrap_or(raw_planets);
+    let comet_ids: std::collections::HashSet<i64> = obs
+        .get("comet_planet_ids")
+        .and_then(Value::as_array)
+        .map(|xs| xs.iter().filter_map(|x| x.as_i64()).collect())
+        .unwrap_or_default();
+
+    let mut init_xy: HashMap<i64, (f64, f64)> = HashMap::new();
+    for p in raw_initial {
+        let row = parse_planet_row(p)?;
+        init_xy.insert(row[0] as i64, (row[2], row[3]));
+    }
+
+    let mut planets = Vec::with_capacity(raw_planets.len());
+    let mut planet_rows = Vec::with_capacity(raw_planets.len());
+    let mut max_id: i64 = -1;
+    for p in raw_planets {
+        let row = parse_planet_row(p)?;
+        let pid = row[0] as i64;
+        max_id = max_id.max(pid);
+        let (ix, iy) = init_xy.get(&pid).copied().unwrap_or((row[2], row[3]));
+        let is_comet = comet_ids.contains(&pid);
+        planets.push(Planet {
+            id: pid as usize,
+            owner: row[1] as i32,
+            x: row[2],
+            y: row[3],
+            radius: row[4],
+            ships: row[5],
+            production: row[6],
+            init_x: ix,
+            init_y: iy,
+            is_comet,
+            vx: 0.0,
+            vy: 0.0,
+        });
+        if !is_comet {
+            planet_rows.push(row);
+        }
+    }
+
+    let mut initial_planets = Vec::with_capacity(raw_initial.len());
+    let mut initial_rows = Vec::with_capacity(raw_initial.len());
+    for p in raw_initial {
+        let row = parse_planet_row(p)?;
+        let pid = row[0] as i64;
+        max_id = max_id.max(pid);
+        initial_planets.push(Planet {
+            id: pid as usize,
+            owner: row[1] as i32,
+            x: row[2],
+            y: row[3],
+            radius: row[4],
+            ships: row[5],
+            production: row[6],
+            init_x: row[2],
+            init_y: row[3],
+            is_comet: false,
+            vx: 0.0,
+            vy: 0.0,
+        });
+        initial_rows.push(row);
+    }
+
+    let mut fleets = Vec::new();
+    if let Some(raw_fleets) = obs.get("fleets").and_then(Value::as_array) {
+        fleets.reserve(raw_fleets.len());
+        for f in raw_fleets {
+            fleets.push(Fleet {
+                id: json_row_i64(f, 0).unwrap_or(0) as usize,
+                owner: json_row_i64(f, 1).unwrap_or(-1) as i32,
+                x: json_row_f64(f, 2).unwrap_or(0.0),
+                y: json_row_f64(f, 3).unwrap_or(0.0),
+                angle: json_row_f64(f, 4).unwrap_or(0.0),
+                from_planet_id: json_row_i64(f, 5).unwrap_or(0) as usize,
+                ships: json_row_f64(f, 6).unwrap_or(0.0),
+            });
+        }
+    }
+
+    let mut comets = Vec::new();
+    if let Some(raw_comets) = obs.get("comets").and_then(Value::as_array) {
+        comets.reserve(raw_comets.len());
+        for g in raw_comets {
+            let planet_ids = g
+                .get("planet_ids")
+                .and_then(Value::as_array)
+                .map(|xs| xs.iter().filter_map(|x| x.as_i64().map(|v| v as usize)).collect())
+                .unwrap_or_default();
+            let mut paths = Vec::new();
+            if let Some(raw_paths) = g.get("paths").and_then(Value::as_array) {
+                for path in raw_paths {
+                    let mut pts = Vec::new();
+                    if let Some(raw_pts) = path.as_array() {
+                        for pt in raw_pts {
+                            let Some(x) = json_row_f64(pt, 0) else { continue };
+                            let Some(y) = json_row_f64(pt, 1) else { continue };
+                            pts.push((x, y));
+                        }
+                    }
+                    paths.push(pts);
+                }
+            }
+            comets.push(CometGroup {
+                planet_ids,
+                paths,
+                path_index: g.get("path_index").and_then(Value::as_i64).unwrap_or(0),
+            });
+        }
+    }
+
+    Ok(OfflineState {
+        planets,
+        initial_planets,
+        fleets,
+        comets,
+        angular_velocity: obs
+            .get("angular_velocity")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+        step_count: obs
+            .get("step")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        next_fleet_id: obs
+            .get("next_fleet_id")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize,
+        next_planet_id: (max_id + 1).max(0) as usize,
+        planet_rows,
+        initial_rows,
+    })
+}
+
+type DebugPlanetTuple = (usize, i32, f64, f64, f64, f64, f64, f64, f64, bool);
+type DebugFleetTuple = (usize, i32, f64, f64, f64, usize, f64);
+type DebugCometTuple = (Vec<usize>, Vec<Vec<(f64, f64)>>, i64);
+
+fn debug_planet_tuples(planets: &[Planet]) -> Vec<DebugPlanetTuple> {
+    planets
+        .iter()
+        .map(|p| {
+            (
+                p.id,
+                p.owner,
+                p.x,
+                p.y,
+                p.radius,
+                p.ships,
+                p.production,
+                p.init_x,
+                p.init_y,
+                p.is_comet,
+            )
+        })
+        .collect()
+}
+
+fn debug_fleet_tuples(fleets: &[Fleet]) -> Vec<DebugFleetTuple> {
+    fleets
+        .iter()
+        .map(|f| {
+            (
+                f.id,
+                f.owner,
+                f.x,
+                f.y,
+                f.angle,
+                f.from_planet_id,
+                f.ships,
+            )
+        })
+        .collect()
+}
+
+fn debug_comet_tuples(comets: &[CometGroup]) -> Vec<DebugCometTuple> {
+    comets
+        .iter()
+        .map(|g| (g.planet_ids.clone(), g.paths.clone(), g.path_index))
+        .collect()
+}
+
+struct JsonFleetIndex {
+    inner: OfflineFleetIndex,
+}
+
+impl JsonFleetIndex {
+    fn new(steps: &[Value]) -> Self {
+        let mut fleets: HashMap<i64, OfflineFleetRec> = HashMap::new();
+        let mut new_at: HashMap<usize, HashMap<i64, Vec<i64>>> = HashMap::new();
+        let mut planets_by_step: Vec<Vec<(i64, f64, f64)>> = Vec::with_capacity(steps.len());
+        for (j, step) in steps.iter().enumerate() {
+            let Some(obs) = json_global_obs(step) else {
+                planets_by_step.push(Vec::new());
+                continue;
+            };
+            let mut planets = Vec::new();
+            if let Some(raw_planets) = obs.get("planets").and_then(Value::as_array) {
+                planets.reserve(raw_planets.len());
+                for p in raw_planets {
+                    let Some(pid) = json_row_i64(p, 0) else { continue };
+                    let Some(x) = json_row_f64(p, 2) else { continue };
+                    let Some(y) = json_row_f64(p, 3) else { continue };
+                    planets.push((pid, x, y));
+                }
+            }
+            planets_by_step.push(planets);
+            let Some(raw_fleets) = obs.get("fleets").and_then(Value::as_array) else {
+                continue;
+            };
+            for f in raw_fleets {
+                let Some(fid) = json_row_i64(f, 0) else { continue };
+                let pos = (json_row_f64(f, 2).unwrap_or(0.0), json_row_f64(f, 3).unwrap_or(0.0));
+                if let Some(rec) = fleets.get_mut(&fid) {
+                    rec.prev_xy = Some(rec.last_xy);
+                    rec.last_xy = pos;
+                    rec.last_present = j;
+                } else {
+                    let from_id = json_row_i64(f, 5).unwrap_or(0);
+                    fleets.insert(
+                        fid,
+                        OfflineFleetRec {
+                            last_present: j,
+                            last_xy: pos,
+                            prev_xy: None,
+                            ships: json_row_f64(f, 6).unwrap_or(0.0),
+                            angle: json_row_f64(f, 4).unwrap_or(0.0),
+                            from_id,
+                        },
+                    );
+                    new_at.entry(j).or_default().entry(from_id).or_default().push(fid);
+                }
+            }
+        }
+        Self {
+            inner: OfflineFleetIndex {
+                n: steps.len(),
+                fleets,
+                new_at,
+                planets_by_step,
+                dest_cache: HashMap::new(),
+                fleet_angle_tol: 0.05,
+                fleet_ship_tol: 1.0,
+                max_arrival_dist2: 8.0 * 8.0,
+                max_rows: 600,
+            },
+        }
+    }
+
+    fn dest(&mut self, launch_row: usize, from_id: i64, angle: f64, ships: f64) -> Option<i64> {
+        self.inner.dest(launch_row, from_id, angle, ships)
+    }
+}
+
+#[derive(Clone)]
+struct RustSeatLabels {
+    launch: [i8; V3_MAX_NORMAL_PLANETS],
+    target: [i16; V3_MAX_NORMAL_PLANETS],
+    slot_mask: [i8; V3_MAX_NORMAL_PLANETS],
+    target_mask: [i8; V3_MAX_NORMAL_PLANETS],
+    n_recorded_moves: i64,
+    n_clean: i64,
+    n_launch_only: i64,
+    n_masked_partial: i64,
+    n_masked_insufficient: i64,
+    n_masked_unrepresentable: i64,
+    n_masked_duplicate: i64,
+}
+
+impl Default for RustSeatLabels {
+    fn default() -> Self {
+        Self {
+            launch: [0; V3_MAX_NORMAL_PLANETS],
+            target: [0; V3_MAX_NORMAL_PLANETS],
+            slot_mask: [0; V3_MAX_NORMAL_PLANETS],
+            target_mask: [0; V3_MAX_NORMAL_PLANETS],
+            n_recorded_moves: 0,
+            n_clean: 0,
+            n_launch_only: 0,
+            n_masked_partial: 0,
+            n_masked_insufficient: 0,
+            n_masked_unrepresentable: 0,
+            n_masked_duplicate: 0,
+        }
+    }
+}
+
+fn offline_invert_labels_internal(
+    planet_rows: &[[f64; 7]],
+    initial_rows: &[[f64; 7]],
+    obs: &[f32],
+    seat: usize,
+    num_agents: usize,
+    moves: &[(i64, f64, f64)],
+    target_overrides: &HashMap<i64, i64>,
+    ship_rel_tol: f64,
+    ship_abs_tol: f64,
+) -> RustSeatLabels {
+    let target_mask_offset = 2 * V3_MY_PLANET_BLOCK
+        + 4 * V3_PLAYER_FEATS
+        + 4 * V3_QUADRANT_FEATS
+        + V3_BOARDSPEC_FEATS
+        + V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
+        + V3_GLOBAL_FEATS;
+    let (mine_idx, enemy_idx) = offline_ordered_planets(planet_rows, initial_rows, seat, num_agents);
+    let mut pid_to_slot: HashMap<i64, usize> = HashMap::new();
+    let mut pid_to_target: HashMap<i64, usize> = HashMap::new();
+    for (slot, &idx) in mine_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+        let pid = planet_rows[idx][0] as i64;
+        pid_to_slot.insert(pid, slot);
+        pid_to_target.insert(pid, slot);
+    }
+    for (k, &idx) in enemy_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+        pid_to_target.insert(planet_rows[idx][0] as i64, V3_MAX_NORMAL_PLANETS + k);
+    }
+    let mut source_ships: HashMap<i64, f64> = HashMap::new();
+    for p in planet_rows {
+        source_ships.insert(p[0] as i64, p[5]);
+    }
+    let mut target_active = [false; V3_TARGET_INDEX_DIM];
+    for i in 0..V3_MAX_NORMAL_PLANETS {
+        target_active[i] = obs[i * V3_PLANET_FEATS] > 0.0;
+        target_active[V3_MAX_NORMAL_PLANETS + i] =
+            obs[V3_MY_PLANET_BLOCK + i * V3_PLANET_FEATS] > 0.0;
+    }
+    let mut target_valid = [[false; V3_TARGET_INDEX_DIM]; V3_MAX_NORMAL_PLANETS];
+    let mut can_launch = [false; V3_MAX_NORMAL_PLANETS];
+    for src in 0..V3_MAX_NORMAL_PLANETS {
+        for tgt in 0..V3_TARGET_INDEX_DIM {
+            let valid = obs[target_mask_offset + src * V3_TARGET_INDEX_DIM + tgt] > 0.0
+                && target_active[tgt]
+                && !(tgt < V3_MAX_NORMAL_PLANETS && tgt == src);
+            target_valid[src][tgt] = valid;
+            can_launch[src] |= valid;
+        }
+    }
+    let mut labels = RustSeatLabels::default();
+    for &slot in pid_to_slot.values() {
+        if can_launch[slot] {
+            labels.slot_mask[slot] = 1;
+        }
+    }
+    let mut from_counts: HashMap<i64, usize> = HashMap::new();
+    for &(from_id, _, _) in moves {
+        *from_counts.entry(from_id).or_default() += 1;
+    }
+    for &(from_id, _, rec_ships) in moves {
+        labels.n_recorded_moves += 1;
+        let Some(&slot) = pid_to_slot.get(&from_id) else {
+            continue;
+        };
+        if from_counts.get(&from_id).copied().unwrap_or(0) > 1 {
+            labels.slot_mask[slot] = 0;
+            labels.n_masked_duplicate += 1;
+            continue;
+        }
+        if !can_launch[slot] {
+            labels.slot_mask[slot] = 0;
+            labels.n_masked_insufficient += 1;
+            continue;
+        }
+        let send_all = source_ships.get(&from_id).copied().unwrap_or(0.0);
+        let ship_tol = ship_abs_tol.max(ship_rel_tol * send_all);
+        if (rec_ships - send_all).abs() > ship_tol {
+            labels.slot_mask[slot] = 0;
+            labels.n_masked_partial += 1;
+            continue;
+        }
+        labels.launch[slot] = 1;
+        let Some(&dest_pid) = target_overrides.get(&from_id) else {
+            labels.n_launch_only += 1;
+            continue;
+        };
+        let Some(&t_traj) = pid_to_target.get(&dest_pid) else {
+            labels.slot_mask[slot] = 0;
+            labels.launch[slot] = 0;
+            labels.n_masked_unrepresentable += 1;
+            continue;
+        };
+        if !target_valid[slot][t_traj] {
+            labels.slot_mask[slot] = 0;
+            labels.launch[slot] = 0;
+            labels.n_masked_unrepresentable += 1;
+            continue;
+        }
+        labels.target[slot] = t_traj as i16;
+        labels.target_mask[slot] = 1;
+        labels.n_clean += 1;
+    }
+    labels
+}
+
+fn traceable_sources_internal(
+    planet_rows: &[[f64; 7]],
+    initial_rows: &[[f64; 7]],
+    seat: usize,
+    num_agents: usize,
+    moves: &[(i64, f64, f64)],
+    ship_rel_tol: f64,
+    ship_abs_tol: f64,
+) -> std::collections::HashSet<i64> {
+    let (mine_idx, _) = offline_ordered_planets(planet_rows, initial_rows, seat, num_agents);
+    let mine_pids: std::collections::HashSet<i64> = mine_idx
+        .iter()
+        .take(V3_MAX_NORMAL_PLANETS)
+        .map(|&idx| planet_rows[idx][0] as i64)
+        .collect();
+    let source_ships: HashMap<i64, f64> = planet_rows.iter().map(|p| (p[0] as i64, p[5])).collect();
+    let mut from_counts: HashMap<i64, usize> = HashMap::new();
+    for &(from_id, _, _) in moves {
+        *from_counts.entry(from_id).or_default() += 1;
+    }
+    let mut out = std::collections::HashSet::new();
+    for &(from_id, _, rec_ships) in moves {
+        if from_counts.get(&from_id).copied().unwrap_or(0) != 1 || !mine_pids.contains(&from_id) {
+            continue;
+        }
+        let send_all = source_ships.get(&from_id).copied().unwrap_or(0.0);
+        let ship_tol = ship_abs_tol.max(ship_rel_tol * send_all);
+        if (rec_ships - send_all).abs() <= ship_tol {
+            out.insert(from_id);
+        }
+    }
+    out
+}
+
+fn py_rows7(arr: PyReadonlyArray2<f64>, name: &str) -> PyResult<Vec<[f64; 7]>> {
+    let shape = arr.shape();
+    if shape.len() != 2 || shape[1] < 7 {
+        return Err(PyValueError::new_err(format!(
+            "{name} must be shaped (N, >=7), got {:?}",
+            shape
+        )));
+    }
+    let view = arr.as_array();
+    let mut out = Vec::with_capacity(shape[0]);
+    for r in 0..shape[0] {
+        out.push([
+            view[[r, 0]],
+            view[[r, 1]],
+            view[[r, 2]],
+            view[[r, 3]],
+            view[[r, 4]],
+            view[[r, 5]],
+            view[[r, 6]],
+        ]);
+    }
+    Ok(out)
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    planet_rows,
+    initial_planet_rows,
+    obs,
+    seat,
+    num_agents,
+    moves,
+    target_overrides,
+    ship_rel_tol=0.10,
+    ship_abs_tol=1.0
+))]
+fn offline_invert_seat_action<'py>(
+    py: Python<'py>,
+    planet_rows: PyReadonlyArray2<f64>,
+    initial_planet_rows: PyReadonlyArray2<f64>,
+    obs: PyReadonlyArray1<f32>,
+    seat: usize,
+    num_agents: usize,
+    moves: &pyo3::Bound<'py, PyAny>,
+    target_overrides: &pyo3::Bound<'py, PyAny>,
+    ship_rel_tol: f64,
+    ship_abs_tol: f64,
+) -> PyResult<pyo3::Bound<'py, PyDict>> {
+    let planet_rows = py_rows7(planet_rows, "planet_rows")?;
+    let initial_rows = py_rows7(initial_planet_rows, "initial_planet_rows")?;
+    let obs_shape = obs.shape();
+    if obs_shape.len() != 1 || obs_shape[0] != V3_OBS_DIM {
+        return Err(PyValueError::new_err(format!(
+            "obs must be shaped ({},), got {:?}",
+            V3_OBS_DIM, obs_shape
+        )));
+    }
+    let obs = obs.as_slice()?;
+    let target_mask_offset = 2 * V3_MY_PLANET_BLOCK
+        + 4 * V3_PLAYER_FEATS
+        + 4 * V3_QUADRANT_FEATS
+        + V3_BOARDSPEC_FEATS
+        + V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
+        + V3_GLOBAL_FEATS;
+
+    let (mine_idx, enemy_idx) = offline_ordered_planets(&planet_rows, &initial_rows, seat, num_agents);
+    let mut pid_to_slot: HashMap<i64, usize> = HashMap::new();
+    let mut pid_to_target: HashMap<i64, usize> = HashMap::new();
+    for (slot, &idx) in mine_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+        let pid = planet_rows[idx][0] as i64;
+        pid_to_slot.insert(pid, slot);
+        pid_to_target.insert(pid, slot);
+    }
+    for (k, &idx) in enemy_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+        pid_to_target.insert(planet_rows[idx][0] as i64, V3_MAX_NORMAL_PLANETS + k);
+    }
+
+    let mut source_ships: HashMap<i64, f64> = HashMap::new();
+    for p in &planet_rows {
+        source_ships.insert(p[0] as i64, p[5]);
+    }
+
+    let mut target_active = [false; V3_TARGET_INDEX_DIM];
+    for i in 0..V3_MAX_NORMAL_PLANETS {
+        target_active[i] = obs[i * V3_PLANET_FEATS] > 0.0;
+        target_active[V3_MAX_NORMAL_PLANETS + i] =
+            obs[V3_MY_PLANET_BLOCK + i * V3_PLANET_FEATS] > 0.0;
+    }
+    let mut target_valid = [[false; V3_TARGET_INDEX_DIM]; V3_MAX_NORMAL_PLANETS];
+    let mut can_launch = [false; V3_MAX_NORMAL_PLANETS];
+    for src in 0..V3_MAX_NORMAL_PLANETS {
+        for tgt in 0..V3_TARGET_INDEX_DIM {
+            let valid = obs[target_mask_offset + src * V3_TARGET_INDEX_DIM + tgt] > 0.0
+                && target_active[tgt]
+                && !(tgt < V3_MAX_NORMAL_PLANETS && tgt == src);
+            target_valid[src][tgt] = valid;
+            can_launch[src] |= valid;
+        }
+    }
+
+    let mut launch = vec![0i8; V3_MAX_NORMAL_PLANETS];
+    let mut target = vec![0i16; V3_MAX_NORMAL_PLANETS];
+    let mut slot_mask = vec![0i8; V3_MAX_NORMAL_PLANETS];
+    let mut tmask = vec![0i8; V3_MAX_NORMAL_PLANETS];
+    for (&_pid, &slot) in &pid_to_slot {
+        if can_launch[slot] {
+            slot_mask[slot] = 1;
+        }
+    }
+
+    let mut parsed_moves: Vec<(i64, f64, f64)> = Vec::new();
+    let n_moves = moves.len()?;
+    parsed_moves.reserve(n_moves);
+    let mut from_counts: HashMap<i64, usize> = HashMap::new();
+    for i in 0..n_moves {
+        let mv = moves.get_item(i)?;
+        if mv.len().unwrap_or(0) < 3 {
+            continue;
+        }
+        let from_id = row_i64(&mv, 0)?;
+        let angle = row_f64(&mv, 1)?;
+        let ships = row_f64(&mv, 2)?;
+        parsed_moves.push((from_id, angle, ships));
+        *from_counts.entry(from_id).or_default() += 1;
+    }
+
+    let mut n_recorded_moves = 0i64;
+    let mut n_clean = 0i64;
+    let mut n_launch_only = 0i64;
+    let mut n_masked_partial = 0i64;
+    let mut n_masked_insufficient = 0i64;
+    let mut n_masked_unrepresentable = 0i64;
+    let mut n_masked_duplicate = 0i64;
+
+    for (from_id, _angle, rec_ships) in parsed_moves {
+        n_recorded_moves += 1;
+        let Some(&slot) = pid_to_slot.get(&from_id) else {
+            continue;
+        };
+        if from_counts.get(&from_id).copied().unwrap_or(0) > 1 {
+            slot_mask[slot] = 0;
+            n_masked_duplicate += 1;
+            continue;
+        }
+        if !can_launch[slot] {
+            slot_mask[slot] = 0;
+            n_masked_insufficient += 1;
+            continue;
+        }
+        let send_all = source_ships.get(&from_id).copied().unwrap_or(0.0);
+        let ship_tol = ship_abs_tol.max(ship_rel_tol * send_all);
+        if (rec_ships - send_all).abs() > ship_tol {
+            slot_mask[slot] = 0;
+            n_masked_partial += 1;
+            continue;
+        }
+        launch[slot] = 1;
+        let dest_obj = target_overrides.call_method1("get", (from_id,))?;
+        if dest_obj.is_none() {
+            n_launch_only += 1;
+            continue;
+        }
+        let dest_pid = if let Ok(v) = dest_obj.extract::<i64>() {
+            v
+        } else {
+            dest_obj.extract::<f64>()? as i64
+        };
+        let Some(&t_traj) = pid_to_target.get(&dest_pid) else {
+            slot_mask[slot] = 0;
+            launch[slot] = 0;
+            n_masked_unrepresentable += 1;
+            continue;
+        };
+        if !target_valid[slot][t_traj] {
+            slot_mask[slot] = 0;
+            launch[slot] = 0;
+            n_masked_unrepresentable += 1;
+            continue;
+        }
+        target[slot] = t_traj as i16;
+        tmask[slot] = 1;
+        n_clean += 1;
+    }
+
+    let dict = PyDict::new(py);
+    dict.set_item("launch_label", launch.into_pyarray(py))?;
+    dict.set_item("target_label", target.into_pyarray(py))?;
+    dict.set_item("slot_mask", slot_mask.into_pyarray(py))?;
+    dict.set_item("target_mask", tmask.into_pyarray(py))?;
+    dict.set_item("n_recorded_moves", n_recorded_moves)?;
+    dict.set_item("n_clean", n_clean)?;
+    dict.set_item("n_launch_only", n_launch_only)?;
+    dict.set_item("n_masked_partial", n_masked_partial)?;
+    dict.set_item("n_masked_insufficient", n_masked_insufficient)?;
+    dict.set_item("n_masked_unrepresentable", n_masked_unrepresentable)?;
+    dict.set_item("n_masked_duplicate", n_masked_duplicate)?;
+    Ok(dict)
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    replay_path,
+    num_agents,
+    episode_id,
+    seats,
+    rewards,
+    ship_rel_tol=0.10,
+    ship_abs_tol=1.0
+))]
+fn offline_extract_episode_v31<'py>(
+    py: Python<'py>,
+    replay_path: &str,
+    num_agents: usize,
+    episode_id: i64,
+    seats: Vec<usize>,
+    rewards: Vec<f32>,
+    ship_rel_tol: f64,
+    ship_abs_tol: f64,
+) -> PyResult<pyo3::Bound<'py, PyDict>> {
+    let text = std::fs::read_to_string(replay_path)
+        .map_err(|e| PyValueError::new_err(format!("read replay failed: {e}")))?;
+    let root: Value = serde_json::from_str(&text)
+        .map_err(|e| PyValueError::new_err(format!("parse replay JSON failed: {e}")))?;
+    let steps_v = root
+        .get("steps")
+        .and_then(Value::as_array)
+        .ok_or_else(|| PyValueError::new_err("replay.steps missing"))?;
+    if steps_v.is_empty() {
+        let dict = PyDict::new(py);
+        dict.set_item("transitions", 0i64)?;
+        return Ok(dict);
+    }
+
+    let mut wrapper = VectorizedOrbitWarsV3::new(py, 1, num_agents, 0, false, false, false)?;
+    let mut fidx = JsonFleetIndex::new(steps_v);
+
+    let mut obs_out: Vec<f32> = Vec::new();
+    let mut launch_out: Vec<i8> = Vec::new();
+    let mut target_out: Vec<i16> = Vec::new();
+    let mut slot_mask_out: Vec<i8> = Vec::new();
+    let mut target_mask_out: Vec<i8> = Vec::new();
+    let mut reward_out: Vec<f32> = Vec::new();
+    let mut done_out: Vec<bool> = Vec::new();
+    let mut episode_out: Vec<i64> = Vec::new();
+    let mut seat_out: Vec<i16> = Vec::new();
+    let mut step_out: Vec<i32> = Vec::new();
+
+    let n_episodes = 1i64;
+    let mut transitions = 0i64;
+    let mut recorded_moves = 0i64;
+    let mut clean = 0i64;
+    let mut launch_only = 0i64;
+    let mut masked_partial = 0i64;
+    let mut masked_insufficient = 0i64;
+    let mut masked_unrepresentable = 0i64;
+    let mut masked_duplicate = 0i64;
+    let mut launch_supervised_slots = 0i64;
+    let mut target_supervised_slots = 0i64;
+    let mut positive_launch_slots = 0i64;
+    let mut steps_no_active_slot = 0i64;
+
+    for i in 1..steps_v.len() {
+        let prev_cells = &steps_v[i - 1];
+        let cur_cells = &steps_v[i];
+        let Some(global_pre) = json_global_obs(prev_cells) else {
+            continue;
+        };
+        let state = parse_offline_state(global_pre, num_agents)?;
+        let planet_rows = state.planet_rows.clone();
+        let initial_rows = state.initial_rows.clone();
+        let initial_planets = debug_planet_tuples(&state.initial_planets);
+        let real_planets = debug_planet_tuples(&state.planets);
+        let real_fleets = debug_fleet_tuples(&state.fleets);
+        let real_comets = debug_comet_tuples(&state.comets);
+        wrapper.debug_set_state(
+            0,
+            initial_planets,
+            Vec::new(),
+            Vec::new(),
+            state.angular_velocity,
+            0,
+            0,
+            state.initial_planets.len(),
+        )?;
+        wrapper.debug_set_state(
+            0,
+            real_planets,
+            real_fleets,
+            real_comets,
+            state.angular_velocity,
+            state.step_count,
+            state.next_fleet_id,
+            state.next_planet_id,
+        )?;
+        let env = &wrapper.envs[0];
+        let caches = env.compute_v3_step_caches(&wrapper.board_specs[0]);
+        let done = i == steps_v.len() - 1;
+        let mut all_obs = vec![0.0f32; num_agents * V3_OBS_DIM];
+        for p in 0..num_agents {
+            env.write_v3_observation(
+                p as i32,
+                &mut all_obs[p * V3_OBS_DIM..(p + 1) * V3_OBS_DIM],
+                &caches,
+            );
+        }
+
+        for (seat_pos, &seat) in seats.iter().enumerate() {
+            let prev_cell = prev_cells.as_array().and_then(|xs| xs.get(seat));
+            if !json_status_active(prev_cell) {
+                continue;
+            }
+            let cur_cell = cur_cells.as_array().and_then(|xs| xs.get(seat));
+            let moves = json_action_moves(cur_cell);
+            let mut target_overrides: HashMap<i64, i64> = HashMap::new();
+            let trace_candidates = traceable_sources_internal(
+                &planet_rows,
+                &initial_rows,
+                seat,
+                num_agents,
+                &moves,
+                ship_rel_tol,
+                ship_abs_tol,
+            );
+            for &(from_id, angle, ships) in &moves {
+                if !trace_candidates.contains(&from_id) {
+                    continue;
+                }
+                if let Some(dest) = fidx.dest(i, from_id, angle, ships) {
+                    target_overrides.insert(from_id, dest);
+                }
+            }
+            let obs_slice = &all_obs[seat * V3_OBS_DIM..(seat + 1) * V3_OBS_DIM];
+            let labels = offline_invert_labels_internal(
+                &planet_rows,
+                &initial_rows,
+                obs_slice,
+                seat,
+                num_agents,
+                &moves,
+                &target_overrides,
+                ship_rel_tol,
+                ship_abs_tol,
+            );
+            let slot_sum: i64 = labels.slot_mask.iter().map(|&v| v as i64).sum();
+            if slot_sum == 0 {
+                steps_no_active_slot += 1;
+                continue;
+            }
+
+            obs_out.extend_from_slice(obs_slice);
+            launch_out.extend_from_slice(&labels.launch);
+            target_out.extend_from_slice(&labels.target);
+            slot_mask_out.extend_from_slice(&labels.slot_mask);
+            target_mask_out.extend_from_slice(&labels.target_mask);
+            reward_out.push(rewards.get(seat_pos).copied().unwrap_or(0.0));
+            done_out.push(done);
+            episode_out.push(episode_id);
+            seat_out.push(seat as i16);
+            step_out.push((i - 1) as i32);
+
+            transitions += 1;
+            recorded_moves += labels.n_recorded_moves;
+            clean += labels.n_clean;
+            launch_only += labels.n_launch_only;
+            masked_partial += labels.n_masked_partial;
+            masked_insufficient += labels.n_masked_insufficient;
+            masked_unrepresentable += labels.n_masked_unrepresentable;
+            masked_duplicate += labels.n_masked_duplicate;
+            launch_supervised_slots += slot_sum;
+            target_supervised_slots += labels.target_mask.iter().map(|&v| v as i64).sum::<i64>();
+            positive_launch_slots += labels
+                .launch
+                .iter()
+                .zip(labels.slot_mask.iter())
+                .map(|(&a, &m)| (a as i64) * (m as i64))
+                .sum::<i64>();
+        }
+    }
+
+    let n = transitions as usize;
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "obs",
+        obs_out.into_pyarray(py).reshape([n, V3_OBS_DIM]).unwrap(),
+    )?;
+    dict.set_item(
+        "launch_label",
+        launch_out
+            .into_pyarray(py)
+            .reshape([n, V3_MAX_NORMAL_PLANETS])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "target_label",
+        target_out
+            .into_pyarray(py)
+            .reshape([n, V3_MAX_NORMAL_PLANETS])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "slot_mask",
+        slot_mask_out
+            .into_pyarray(py)
+            .reshape([n, V3_MAX_NORMAL_PLANETS])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "target_mask",
+        target_mask_out
+            .into_pyarray(py)
+            .reshape([n, V3_MAX_NORMAL_PLANETS])
+            .unwrap(),
+    )?;
+    dict.set_item("reward", reward_out.into_pyarray(py))?;
+    dict.set_item("done", done_out.into_pyarray(py))?;
+    dict.set_item("episode_id", episode_out.into_pyarray(py))?;
+    dict.set_item("seat", seat_out.into_pyarray(py))?;
+    dict.set_item("step", step_out.into_pyarray(py))?;
+    dict.set_item("_n_episodes", n_episodes)?;
+    dict.set_item("transitions", transitions)?;
+    dict.set_item("recorded_moves", recorded_moves)?;
+    dict.set_item("clean", clean)?;
+    dict.set_item("launch_only", launch_only)?;
+    dict.set_item("masked_partial", masked_partial)?;
+    dict.set_item("masked_insufficient", masked_insufficient)?;
+    dict.set_item("masked_unrepresentable", masked_unrepresentable)?;
+    dict.set_item("masked_duplicate", masked_duplicate)?;
+    dict.set_item("launch_supervised_slots", launch_supervised_slots)?;
+    dict.set_item("target_supervised_slots", target_supervised_slots)?;
+    dict.set_item("positive_launch_slots", positive_launch_slots)?;
+    dict.set_item("steps_no_active_slot", steps_no_active_slot)?;
+    dict.set_item("_rt_checked", 0i64)?;
+    dict.set_item("_rt_mismatch", 0i64)?;
+    Ok(dict)
+}
+
 #[pymodule]
 fn orbit_wars_rs(_py: Python, m: &pyo3::Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VectorizedOrbitWars>()?;
     m.add_class::<VectorizedOrbitWarsV3>()?;
     m.add_class::<OfflineFleetIndex>()?;
+    m.add_function(wrap_pyfunction!(offline_invert_seat_action, m)?)?;
+    m.add_function(wrap_pyfunction!(offline_extract_episode_v31, m)?)?;
     m.add_function(wrap_pyfunction!(point_to_segment_distance, m)?)?;
     m.add_function(wrap_pyfunction!(convert_v2_action_to_v3, m)?)?;
     m.add_function(wrap_pyfunction!(convert_v3_action_to_v2, m)?)?;

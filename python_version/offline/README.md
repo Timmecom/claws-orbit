@@ -89,6 +89,18 @@ Curation flags: `--winners-only`, `--teams "Isaiah,Vadasz"`, `--max-episodes N`.
 Max-data default keeps winners **and** losers (terminal reward is stored per
 transition for later down-weighting).
 
+For repeated Python-oracle benchmark/training runs, prewarm the parsed replay
+cache once:
+```
+python -m offline.build_replay_cache \
+    --manifest  ../archive/offline/manifest.jsonl \
+    --cache-dir ../archive/offline/replay_cache
+```
+Then pass `--cache-dir ../archive/offline/replay_cache --episode-extractor python`
+to extraction. The cache stores the exact parsed replay object and invalidates by
+replay mtime+size; the default Rust episode extractor parses replay JSON directly
+in Rust.
+
 ## 3. Behavioral cloning
 Architecture flags **must match** what you pass to `train_v3_off_1.py`
 (defaults already match `train_v3_4.py`: `d_model=128 nhead=4 num_layers=2`).
@@ -113,8 +125,15 @@ generation (only when not resuming from a prior checkpoint). Keep architecture
 flags identical to step 3.
 
 ## Scaling notes
-Two optimizations are built in (both verified byte-identical to the slow path on
-subset_10 — see `offline.verify_mask` and `--validity compile`):
+The fast path is `--episode-extractor rust --validity obs --trace rust
+--labeler rust` with uncompressed shards (the default). Verification paths remain
+available and have been checked byte-identical on subset_10:
+
+- **Rust episode extraction (default).** `--episode-extractor rust` parses replay
+  JSON, installs each replay state, builds all-seat observations, traces fleet
+  targets, inverts V3.1 labels, and returns shard-ready arrays in one extension
+  call per replay. `--episode-extractor python` keeps the step/seat Python loop
+  as the oracle.
 
 - **obs-mask validity (default).** Targets come from trajectory, so the only
   thing the old 88-compiles-per-step `_build_angle_table` provided was the
@@ -136,14 +155,31 @@ subset_10 — see `offline.verify_mask` and `--validity compile`):
   keeps the legacy scanner for verification; all three are byte-identical on
   subset_10. Extraction also prefilters duplicate/off-seat/partial moves before
   tracing, since those slots are masked and can never supervise a target.
+- **Rust label inversion (default).** `--labeler rust` moves V3.1 launch/target
+  label construction, masks, duplicate/partial/unrepresentable accounting, and
+  obs-mask validity application into the extension. `--labeler python` keeps the
+  original implementation as the oracle; Python vs Rust labels are byte-identical
+  on subset_10.
+- **parsed replay cache for Python oracle runs.** `--cache-dir <dir>` loads
+  replay dicts from a binary pickle cache after the first parse. Use
+  `offline.build_replay_cache` to prewarm this when running
+  `--episode-extractor python`; the Rust episode extractor parses directly in
+  Rust and does not use this cache.
+- **fast packed shard writes.** Shards are written with `np.savez` by default and
+  direct Rust episode batches are packed up to `--shard-size` without a
+  per-transition Python loop. Add `--compress-shards` only when disk space
+  matters more than extraction speed.
 
 ```
 # thousands of replays, e.g. 16 cores:
 python -m offline.extract_transitions --manifest <full>.jsonl \
     --out-dir <shards> --shard-size 50000 --workers 16
 ```
-Rule of thumb: ~0.7 s/episode single-process, divided by worker count. ~5000
-replays go from ~12 h (old compile path, 1 proc) to a few minutes.
+Subset_10 measurement on this branch: best observed fast path was 7.2 episodes/s,
+3.4k game-steps/s, and 10.4k seat-steps/s at 16 workers. Single-worker measured
+2.5 episodes/s, 1.2k game-steps/s, and 3.6k seat-steps/s. Larger corpora should
+scale better than subset_10 because process startup and tiny-corpus overhead are
+amortized.
 
 - `train_bc_v31.iter_batches` streams one shard at a time, so dataset size is
   bounded by shard size, not total corpus.

@@ -1641,6 +1641,8 @@ impl OrbitEnv {
         caches: &V3StepCaches,
         mut profile: Option<&mut V3CacheProfile>,
     ) -> Vec<ExpansionCandidate> {
+        const EXPANSION_SOURCE_TIE_EPS: f64 = 1e-3;
+        const EXPANSION_SCORE_TIE_EPS: f64 = 1e-3;
         let mine = &caches.mine[player_id];
         let enemy = &caches.enemy[player_id];
         let mut candidates = Vec::new();
@@ -1653,7 +1655,14 @@ impl OrbitEnv {
                     continue;
                 }
                 let eta = dist(src.x, src.y, tgt.x, tgt.y) / SHIP_SPEED;
-                if best.map(|b| eta < b.2).unwrap_or(true) {
+                let is_better = best
+                    .map(|(best_slot, best_idx, best_eta)| {
+                        eta + EXPANSION_SOURCE_TIE_EPS < best_eta
+                            || ((eta - best_eta).abs() <= EXPANSION_SOURCE_TIE_EPS
+                                && (src_slot, src_idx) < (best_slot, best_idx))
+                    })
+                    .unwrap_or(true);
+                if is_better {
                     best = Some((src_slot, src_idx, eta));
                 }
             }
@@ -1709,9 +1718,32 @@ impl OrbitEnv {
         }
         candidates.sort_by(|a, b| {
             b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .total_cmp(&a.score)
+                .then(a.target_slot.cmp(&b.target_slot))
+                .then(a.source_slot.cmp(&b.source_slot))
+                .then(a.target_planet_idx.cmp(&b.target_planet_idx))
+                .then(a.source_planet_idx.cmp(&b.source_planet_idx))
         });
+        let mut group_start = 0usize;
+        while group_start < candidates.len() {
+            let top_score = candidates[group_start].score;
+            let mut group_end = group_start + 1;
+            while group_end < candidates.len()
+                && (top_score - candidates[group_end].score).abs() <= EXPANSION_SCORE_TIE_EPS
+            {
+                group_end += 1;
+            }
+            if group_end - group_start > 1 {
+                candidates[group_start..group_end].sort_by(|a, b| {
+                    a.target_slot
+                        .cmp(&b.target_slot)
+                        .then(a.source_slot.cmp(&b.source_slot))
+                        .then(a.target_planet_idx.cmp(&b.target_planet_idx))
+                        .then(a.source_planet_idx.cmp(&b.source_planet_idx))
+                });
+            }
+            group_start = group_end;
+        }
         candidates.truncate(V3_MAX_EXPANSION_CANDIDATES);
         candidates
     }

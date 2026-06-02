@@ -37,8 +37,10 @@ Each shard arrays (N = transitions in shard):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import pickle
 from collections import defaultdict
 from typing import Optional
 
@@ -51,18 +53,28 @@ from offline.replay_codec import (
     ReplayDecoder,
     decode_state_from_obs,
     obs_validity,
+    RustExtractEpisodeV31,
     RustFleetIndex,
+    RustInvertSeatAction,
     trace_launched_fleet,
 )
 
 
 class _ShardWriter:
-    def __init__(self, out_dir: str, shard_size: int, name_prefix: str = "shard"):
+    def __init__(
+        self,
+        out_dir: str,
+        shard_size: int,
+        name_prefix: str = "shard",
+        compress: bool = False,
+    ):
         self.name_prefix = name_prefix
         self.out_dir = out_dir
         self.shard_size = int(shard_size)
+        self.compress = bool(compress)
         os.makedirs(out_dir, exist_ok=True)
         self._reset()
+        self._reset_batch()
         self.shard_idx = 0
         self.total = 0
 
@@ -78,7 +90,24 @@ class _ShardWriter:
         self.seat: list[int] = []
         self.step: list[int] = []
 
+    def _reset_batch(self) -> None:
+        self.batch_parts: dict[str, list[np.ndarray]] = {
+            "obs": [],
+            "launch_label": [],
+            "target_label": [],
+            "slot_mask": [],
+            "target_mask": [],
+            "reward": [],
+            "done": [],
+            "episode_id": [],
+            "seat": [],
+            "step": [],
+        }
+        self.batch_count = 0
+
     def add(self, obs, launch, target, mask, tmask, reward, done, episode_id, seat, step):
+        if self.batch_count:
+            self._flush_batch()
         self.obs.append(obs.astype(np.float16))
         self.launch.append(launch)
         self.target.append(target)
@@ -94,11 +123,12 @@ class _ShardWriter:
             self.flush()
 
     def flush(self) -> None:
+        if self.batch_count:
+            self._flush_batch()
         if not self.obs:
             return
         path = os.path.join(self.out_dir, f"{self.name_prefix}_{self.shard_idx:05d}.npz")
-        np.savez_compressed(
-            path,
+        arrays = dict(
             obs=np.stack(self.obs),
             launch_label=np.stack(self.launch),
             target_label=np.stack(self.target),
@@ -110,9 +140,68 @@ class _ShardWriter:
             seat=np.asarray(self.seat, dtype=np.int16),
             step=np.asarray(self.step, dtype=np.int32),
         )
+        if self.compress:
+            np.savez_compressed(path, **arrays)
+        else:
+            np.savez(path, **arrays)
         print(f"  wrote {path}  ({len(self.obs)} transitions)")
         self.shard_idx += 1
         self._reset()
+
+    def _write_payload(self, payload: dict[str, np.ndarray], n: int) -> None:
+        path = os.path.join(self.out_dir, f"{self.name_prefix}_{self.shard_idx:05d}.npz")
+        if self.compress:
+            np.savez_compressed(path, **payload)
+        else:
+            np.savez(path, **payload)
+        print(f"  wrote {path}  ({n} transitions)")
+        self.shard_idx += 1
+
+    def _coerce_batch_slice(self, arrays: dict, start: int, end: int) -> dict[str, np.ndarray]:
+        return {
+            "obs": np.asarray(arrays["obs"][start:end], dtype=np.float16),
+            "launch_label": np.asarray(arrays["launch_label"][start:end], dtype=np.int8),
+            "target_label": np.asarray(arrays["target_label"][start:end], dtype=np.int16),
+            "slot_mask": np.asarray(arrays["slot_mask"][start:end], dtype=np.int8),
+            "target_mask": np.asarray(arrays["target_mask"][start:end], dtype=np.int8),
+            "reward": np.asarray(arrays["reward"][start:end], dtype=np.float32),
+            "done": np.asarray(arrays["done"][start:end], dtype=np.bool_),
+            "episode_id": np.asarray(arrays["episode_id"][start:end], dtype=np.int64),
+            "seat": np.asarray(arrays["seat"][start:end], dtype=np.int16),
+            "step": np.asarray(arrays["step"][start:end], dtype=np.int32),
+        }
+
+    def _append_batch_slice(self, arrays: dict, start: int, end: int) -> None:
+        part = self._coerce_batch_slice(arrays, start, end)
+        for key, value in part.items():
+            self.batch_parts[key].append(value)
+        self.batch_count += end - start
+
+    def _flush_batch(self) -> None:
+        if self.batch_count <= 0:
+            return
+        payload = {
+            key: (parts[0] if len(parts) == 1 else np.concatenate(parts, axis=0))
+            for key, parts in self.batch_parts.items()
+        }
+        self._write_payload(payload, self.batch_count)
+        self._reset_batch()
+
+    def add_batch(self, arrays: dict) -> None:
+        n = int(np.asarray(arrays["reward"]).shape[0])
+        if n <= 0:
+            return
+        if self.obs:
+            self.flush()
+        start = 0
+        while start < n:
+            room = self.shard_size - self.batch_count
+            end = min(start + room, n)
+            self._append_batch_slice(arrays, start, end)
+            self.total += end - start
+            if self.batch_count >= self.shard_size:
+                self._flush_batch()
+            start = end
 
 
 def _load_manifest(path: str) -> list[dict]:
@@ -123,6 +212,41 @@ def _load_manifest(path: str) -> list[dict]:
             if line:
                 rows.append(json.loads(line))
     return rows
+
+
+def _cache_path(cache_dir: str, replay_path: str) -> str:
+    key = hashlib.sha1(os.path.abspath(replay_path).encode("utf-8")).hexdigest()
+    return os.path.join(cache_dir, f"{key}.pkl")
+
+
+def _load_replay(path: str, cache_dir: Optional[str] = None) -> dict:
+    if not cache_dir:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+
+    os.makedirs(cache_dir, exist_ok=True)
+    stat = os.stat(path)
+    cpath = _cache_path(cache_dir, path)
+    try:
+        with open(cpath, "rb") as fh:
+            payload = pickle.load(fh)
+        meta = payload.get("meta", {})
+        if meta.get("mtime_ns") == stat.st_mtime_ns and meta.get("size") == stat.st_size:
+            return payload["replay"]
+    except (OSError, pickle.PickleError, EOFError, KeyError, TypeError):
+        pass
+
+    with open(path, "r", encoding="utf-8") as fh:
+        replay = json.load(fh)
+    tmp = cpath + ".tmp"
+    with open(tmp, "wb") as fh:
+        pickle.dump(
+            {"meta": {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}, "replay": replay},
+            fh,
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+    os.replace(tmp, cpath)
+    return replay
 
 
 def _process_files(files, by_file, args, name_prefix):
@@ -147,7 +271,12 @@ def _process_files(files, by_file, args, name_prefix):
             decoders[num_agents] = dec
         return dec
 
-    writer = _ShardWriter(args.out_dir, args.shard_size, name_prefix=name_prefix)
+    writer = _ShardWriter(
+        args.out_dir,
+        args.shard_size,
+        name_prefix=name_prefix,
+        compress=args.compress_shards,
+    )
     stats_int = defaultdict(int)
     rt_mismatch = 0
     rt_checked = 0
@@ -168,9 +297,62 @@ def _process_files(files, by_file, args, name_prefix):
         if not seat_keep:
             continue
 
+        episode_num_agents = int(file_rows[0]["num_agents"])
+        episode_id = file_rows[0].get("episode_id")
+
+        use_rust_episode = (
+            args.episode_extractor == "rust"
+            and RustExtractEpisodeV31 is not None
+            and args.validity == "obs"
+            and args.trace == "rust"
+            and args.labeler == "rust"
+            and not args.no_trajectory
+            and not args.round_trip_check
+        )
+        if use_rust_episode:
+            try:
+                seats = sorted(seat_keep)
+                rewards = [
+                    float(seat_keep[s].get("reward") if seat_keep[s].get("reward") is not None else 0.0)
+                    for s in seats
+                ]
+                batch = RustExtractEpisodeV31(
+                    fpath,
+                    episode_num_agents,
+                    int(episode_id) if episode_id is not None else -1,
+                    seats,
+                    rewards,
+                    args.ship_rel_tol,
+                    1.0,
+                )
+                if int(batch.get("transitions", 0)) > 0:
+                    writer.add_batch(batch)
+                for key in (
+                    "transitions",
+                    "recorded_moves",
+                    "clean",
+                    "launch_only",
+                    "masked_partial",
+                    "masked_insufficient",
+                    "masked_unrepresentable",
+                    "masked_duplicate",
+                    "launch_supervised_slots",
+                    "target_supervised_slots",
+                    "positive_launch_slots",
+                    "steps_no_active_slot",
+                ):
+                    stats_int[key] += int(batch.get(key, 0))
+                n_episodes += int(batch.get("_n_episodes", 0))
+                rt_checked += int(batch.get("_rt_checked", 0))
+                rt_mismatch += int(batch.get("_rt_mismatch", 0))
+                continue
+            except Exception as exc:
+                if not args.rust_episode_fallback:
+                    raise
+                print(f"  [warn] rust episode extractor failed ep={episode_id}: {exc}; falling back to Python")
+
         try:
-            with open(fpath, "r", encoding="utf-8") as fh:
-                replay = json.load(fh)
+            replay = _load_replay(fpath, args.cache_dir)
         except (json.JSONDecodeError, OSError) as exc:
             print(f"  [skip] {os.path.basename(fpath)}: {exc}")
             continue
@@ -178,8 +360,6 @@ def _process_files(files, by_file, args, name_prefix):
         steps = replay.get("steps") or []
         if not steps:
             continue
-        episode_num_agents = int(file_rows[0]["num_agents"])
-        episode_id = file_rows[0].get("episode_id")
         n_steps = len(steps)
         decoder = get_decoder(episode_num_agents)
         n_episodes += 1
@@ -207,6 +387,8 @@ def _process_files(files, by_file, args, name_prefix):
                 continue
             state = decode_state_from_obs(global_pre, prior_num_agents=episode_num_agents)
             state.num_agents = episode_num_agents  # episode-consistent ordering
+            planet_rows_np = np.asarray(state.planet_rows, dtype=np.float64)
+            initial_planet_rows_np = np.asarray(state.initial_planet_rows, dtype=np.float64)
             try:
                 decoder.load_state(state)
             except Exception as exc:  # malformed step; skip but keep going
@@ -248,11 +430,26 @@ def _process_files(files, by_file, args, name_prefix):
                     obs = all_obs[seat] if all_obs is not None else decoder.observation(seat)
                     # validity straight from the obs (no engine compiles) unless
                     # explicitly using the slower compile path for verification
-                    validity = obs_validity(obs) if args.validity == "obs" else None
-                    labels = decoder.invert_seat_action(
-                        state, seat, moves,
-                        target_overrides=target_overrides, validity=validity,
-                    )
+                    if (
+                        args.labeler == "rust"
+                        and args.validity == "obs"
+                        and RustInvertSeatAction is not None
+                    ):
+                        labels = decoder.invert_seat_action_rust(
+                            state,
+                            seat,
+                            moves,
+                            target_overrides,
+                            obs,
+                            planet_rows_np=planet_rows_np,
+                            initial_planet_rows_np=initial_planet_rows_np,
+                        )
+                    else:
+                        validity = obs_validity(obs) if args.validity == "obs" else None
+                        labels = decoder.invert_seat_action(
+                            state, seat, moves,
+                            target_overrides=target_overrides, validity=validity,
+                        )
                 except Exception as exc:
                     print(f"  [warn] invert failed ep={episode_id} step={i - 1} seat={seat}: {exc}")
                     continue
@@ -317,6 +514,12 @@ def main() -> None:
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--shard-size", type=int, default=50000)
+    ap.add_argument("--compress-shards", action="store_true",
+                    help="Write compressed .npz shards. Default is uncompressed "
+                         "for faster large-corpus extraction.")
+    ap.add_argument("--cache-dir", default=None,
+                    help="Optional parsed-replay pickle cache directory. The "
+                         "cache is invalidated by replay mtime+size.")
     ap.add_argument("--winners-only", action="store_true",
                     help="Keep only seats that won (reward > 0).")
     ap.add_argument("--teams", default=None,
@@ -342,6 +545,16 @@ def main() -> None:
                     help="Source of (source,target) validity: 'obs' reads the "
                          "observation mask (fast, default); 'compile' uses 88 "
                          "engine compiles per step (slow, for verification).")
+    ap.add_argument("--labeler", choices=["rust", "python"], default="rust",
+                    help="Action-label inversion implementation. 'rust' is the "
+                         "fast obs-validity path; 'python' is the oracle/fallback.")
+    ap.add_argument("--episode-extractor", choices=["rust", "python"], default="rust",
+                    help="Episode extraction implementation. 'rust' parses the "
+                         "replay and emits full episode arrays in one extension "
+                         "call; 'python' uses the step/seat oracle loop.")
+    ap.add_argument("--rust-episode-fallback", action=argparse.BooleanOptionalAction, default=True,
+                    help="If the Rust episode extractor rejects a replay, fall "
+                         "back to the Python oracle path (default).")
     ap.add_argument("--workers", type=int, default=1,
                     help="Parallel worker processes over episodes (each gets its "
                          "own Rust env). Shards are named shard_w<i>_*.npz.")
@@ -392,6 +605,11 @@ def main() -> None:
         "episodes": n_episodes,
         "workers": workers,
         "validity_source": args.validity,
+        "labeler": args.labeler,
+        "trace": args.trace,
+        "episode_extractor": args.episode_extractor,
+        "cache_dir": args.cache_dir,
+        "compressed_shards": bool(args.compress_shards),
         "transitions": stats_int["transitions"],
         "recorded_moves": stats_int["recorded_moves"],
         # full-send launches with a ground-truth target (launch + target supervised)

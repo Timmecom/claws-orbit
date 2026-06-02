@@ -298,6 +298,8 @@ class FleetIndex:
 
 
 RustFleetIndex = getattr(orbit_wars_rs, "OfflineFleetIndex", None)
+RustInvertSeatAction = getattr(orbit_wars_rs, "offline_invert_seat_action", None)
+RustExtractEpisodeV31 = getattr(orbit_wars_rs, "offline_extract_episode_v31", None)
 
 
 @dataclass
@@ -732,6 +734,48 @@ class ReplayDecoder:
             labels.n_clean += 1
 
         return labels
+
+    def invert_seat_action_rust(
+        self,
+        state: StepState,
+        seat: int,
+        moves: list,
+        target_overrides: Optional[dict[int, int]],
+        obs: np.ndarray,
+        planet_rows_np: Optional[np.ndarray] = None,
+        initial_planet_rows_np: Optional[np.ndarray] = None,
+    ) -> SeatLabels:
+        """Rust implementation of ``invert_seat_action`` for the fast path.
+
+        It intentionally only supports obs-derived validity. The Python method
+        remains the compile-path oracle for verification.
+        """
+        if RustInvertSeatAction is None:
+            raise RuntimeError("orbit_wars_rs.offline_invert_seat_action is unavailable")
+        out = RustInvertSeatAction(
+            planet_rows_np if planet_rows_np is not None else np.asarray(state.planet_rows, dtype=np.float64),
+            initial_planet_rows_np if initial_planet_rows_np is not None else np.asarray(state.initial_planet_rows, dtype=np.float64),
+            np.asarray(obs, dtype=np.float32),
+            int(seat),
+            int(state.num_agents),
+            moves,
+            target_overrides or {},
+            self.ship_rel_tol,
+            self.ship_abs_tol,
+        )
+        return SeatLabels(
+            np.asarray(out["launch_label"], dtype=np.int8),
+            np.asarray(out["target_label"], dtype=np.int16),
+            np.asarray(out["slot_mask"], dtype=np.int8),
+            np.asarray(out["target_mask"], dtype=np.int8),
+            n_recorded_moves=int(out["n_recorded_moves"]),
+            n_clean=int(out["n_clean"]),
+            n_launch_only=int(out["n_launch_only"]),
+            n_masked_partial=int(out["n_masked_partial"]),
+            n_masked_insufficient=int(out["n_masked_insufficient"]),
+            n_masked_unrepresentable=int(out["n_masked_unrepresentable"]),
+            n_masked_duplicate=int(out["n_masked_duplicate"]),
+        )
 
     def round_trip_moves(self, seat: int, labels: SeatLabels) -> list:
         """Recompile target-supervised labels back into Kaggle moves (diagnostic)."""
