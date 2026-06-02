@@ -113,15 +113,26 @@ generation (only when not resuming from a prior checkpoint). Keep architecture
 flags identical to step 3.
 
 ## Scaling notes
-- `extract_transitions` is embarrassingly parallel per episode — shard the
-  manifest across processes/machines and merge `shards/` dirs.
-- The bottleneck is `_build_angle_table`: per (step, seat) it does
-  `TARGET_INDEX_DIM` (88) engine compiles, each recomputing V3 caches. Targets
-  are now resolved by trajectory, so the table is used only as a
-  **(source × target) validity mask** plus the can-launch set — the stored
-  angles/ships are no longer read. This validity largely already exists in the
-  obs target-mask block (`_v3_1_target_mask_from_obs`); deriving representability
-  from there (or a single Rust call that returns the 44×88 valid-target mask)
-  would remove the 88 compiles entirely. See the `offline-rl-pipeline` memory.
+Two optimizations are built in (both verified byte-identical to the slow path on
+subset_10 — see `offline.verify_mask` and `--validity compile`):
+
+- **obs-mask validity (default).** Targets come from trajectory, so the only
+  thing the old 88-compiles-per-step `_build_angle_table` provided was the
+  (source × target) validity mask + can-launch set — which already exists in the
+  observation's target-mask block. `obs_validity(obs)` reads it directly, with
+  **no engine compiles**. Measured ~13× faster per episode (9.1 → 0.7 s/ep on
+  subset_10). `--validity compile` restores the slow path for re-verification.
+- **multiprocessing.** `--workers N` runs N processes over episodes (each with
+  its own Rust env), writing `shard_w<i>_*.npz` and merging counters. Near-linear
+  in cores at scale.
+
+```
+# thousands of replays, e.g. 16 cores:
+python -m offline.extract_transitions --manifest <full>.jsonl \
+    --out-dir <shards> --shard-size 50000 --workers 16
+```
+Rule of thumb: ~0.7 s/episode single-process, divided by worker count. ~5000
+replays go from ~12 h (old compile path, 1 proc) to a few minutes.
+
 - `train_bc_v31.iter_batches` streams one shard at a time, so dataset size is
   bounded by shard size, not total corpus.
