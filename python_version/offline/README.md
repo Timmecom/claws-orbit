@@ -8,7 +8,7 @@ replays/*.json
    │  (1) build_manifest.py        index (episode, seat) rows
    ▼
 manifest.jsonl
-   │  (2) extract_transitions.py   set engine state → obs + masked V3.1 labels
+   │  (2) extract_transitions.py   obs + V3.1 labels (trajectory targets, masks)
    ▼
 shards/shard_*.npz + stats.json
    │  (3) train_bc_v31.py          masked per-planet cross-entropy
@@ -19,8 +19,9 @@ bc_v31.pt  (policy state_dict)
 self-play PPO finetune
 ```
 
-All commands run from `python_version/` with the project venv
-(`../.venv/Scripts/python.exe` on Windows; the server's venv otherwise).
+Pipeline commands (steps 1–4) run from `python_version/` with the project venv
+(`../.venv/Scripts/python.exe` on Windows; the server's venv otherwise). The
+one-time build (step 0) runs from the repo root.
 
 ## How the target is identified (ground truth, not angle)
 The policy acts in a seat-canonical, index-based space — *not* the replay's raw
@@ -48,9 +49,10 @@ launches from one planet, **unrepresentable** (true target not an engine slot),
 can't be traced (in flight at episode end) supervises launch only.
 
 ## 0. (one-time) build the Rust extension on the server
-The pipeline imports `orbit_wars_rs`. Build it where the data lives:
+The pipeline imports `orbit_wars_rs`. Build it once **from the repo root** (where
+`Cargo.toml` lives) into the venv:
 ```
-maturin develop --release          # or the project's usual build step
+maturin develop --release          # needs cargo on PATH; see root README.md
 ```
 
 ## 1. Manifest
@@ -113,11 +115,13 @@ flags identical to step 3.
 ## Scaling notes
 - `extract_transitions` is embarrassingly parallel per episode — shard the
   manifest across processes/machines and merge `shards/` dirs.
-- The per-(step,seat) inversion does `TARGET_INDEX_DIM` (88) engine compiles,
-  each recomputing V3 caches. For very large corpora add a Rust
-  `debug_target_angles(idx, player) → (44×88)` method (exposing the angles
-  already in `compute_v3_step_caches`) and switch `_build_angle_table` to a
-  single lookup — see the `offline-rl-pipeline` memory.
+- The bottleneck is `_build_angle_table`: per (step, seat) it does
+  `TARGET_INDEX_DIM` (88) engine compiles, each recomputing V3 caches. Targets
+  are now resolved by trajectory, so the table is used only as a
+  **(source × target) validity mask** plus the can-launch set — the stored
+  angles/ships are no longer read. This validity largely already exists in the
+  obs target-mask block (`_v3_1_target_mask_from_obs`); deriving representability
+  from there (or a single Rust call that returns the 44×88 valid-target mask)
+  would remove the 88 compiles entirely. See the `offline-rl-pipeline` memory.
 - `train_bc_v31.iter_batches` streams one shard at a time, so dataset size is
   bounded by shard size, not total corpus.
-```
