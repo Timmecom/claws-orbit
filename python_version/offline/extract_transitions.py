@@ -269,6 +269,8 @@ def main() -> None:
                 stats_int["masked_partial"] += labels.n_masked_partial
                 stats_int["masked_ambiguous"] += labels.n_masked_ambiguous
                 stats_int["masked_no_target"] += labels.n_masked_no_target
+                stats_int["masked_off_angle"] += labels.n_masked_off_angle
+                stats_int["masked_insufficient"] += labels.n_masked_insufficient
                 stats_int["masked_duplicate"] += labels.n_masked_duplicate
                 stats_int["supervised_slots"] += int(labels.slot_mask.sum())
                 stats_int["positive_launch_slots"] += int(
@@ -297,6 +299,8 @@ def main() -> None:
             "partial": stats_int["masked_partial"],
             "ambiguous": stats_int["masked_ambiguous"],
             "no_target": stats_int["masked_no_target"],
+            "no_target_off_angle": stats_int["masked_off_angle"],
+            "no_target_insufficient": stats_int["masked_insufficient"],
             "duplicate": stats_int["masked_duplicate"],
         },
         "supervised_slots": stats_int["supervised_slots"],

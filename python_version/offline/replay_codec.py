@@ -87,7 +87,9 @@ class SeatLabels:
     n_clean: int = 0
     n_masked_partial: int = 0
     n_masked_ambiguous: int = 0
-    n_masked_no_target: int = 0
+    n_masked_no_target: int = 0          # off_angle + insufficient (sum)
+    n_masked_off_angle: int = 0          # aimed away from any engine target
+    n_masked_insufficient: int = 0       # source owned but no legal target
     n_masked_duplicate: int = 0
     angle_deltas: list[float] = field(default_factory=list)
 
@@ -354,8 +356,10 @@ class ReplayDecoder:
                 continue
             slot_list = table.get(from_id)
             if slot_list is None:
+                # owned source the engine offers no legal target for
                 slot_mask[slot] = 0
                 labels.n_masked_no_target += 1
+                labels.n_masked_insufficient += 1
                 continue
 
             best_t = -1
@@ -375,8 +379,10 @@ class ReplayDecoder:
                     second_d = d
 
             if best_t < 0 or best_d > self.angle_tol:
+                # aimed away from any engine target (off-target shot)
                 slot_mask[slot] = 0
                 labels.n_masked_no_target += 1
+                labels.n_masked_off_angle += 1
                 continue
             # Ambiguity only matters when the best match is uncertain; a
             # near-exact hit pins the target even if another planet is at a
