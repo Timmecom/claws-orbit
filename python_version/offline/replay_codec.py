@@ -197,12 +197,12 @@ class FleetIndex:
     __slots__ = (
         "n", "first_seen", "last_present", "last_xy", "prev_xy",
         "lship", "langle", "src", "new_at",
-        "_steps", "_planet_cache",
-        "fleet_angle_tol", "fleet_ship_tol", "max_arrival_dist2",
+        "_steps", "_planet_cache", "_dest_cache",
+        "fleet_angle_tol", "fleet_ship_tol", "max_arrival_dist2", "max_rows",
     )
 
     def __init__(self, steps, *, fleet_angle_tol=0.05, fleet_ship_tol=1.0,
-                 max_arrival_dist=8.0):
+                 max_arrival_dist=8.0, max_rows=600):
         n = len(steps)
         self.n = n
         self.first_seen: dict[int, int] = {}
@@ -212,14 +212,16 @@ class FleetIndex:
         self.lship: dict[int, float] = {}
         self.langle: dict[int, float] = {}
         self.src: dict[int, int] = {}
-        self.new_at: dict[int, list[int]] = {}
+        self.new_at: dict[int, dict[int, list[int]]] = {}
         # planets are parsed lazily per arrival step (only ~unique arrival
         # steps are ever queried), not eagerly for every step.
         self._steps = steps
         self._planet_cache: dict[int, list] = {}
+        self._dest_cache: dict[int, Optional[int]] = {}
         self.fleet_angle_tol = float(fleet_angle_tol)
         self.fleet_ship_tol = float(fleet_ship_tol)
         self.max_arrival_dist2 = float(max_arrival_dist) ** 2
+        self.max_rows = int(max_rows)
 
         # single pass over fleets only -- this is the work scan repeats per launch
         for j in range(n):
@@ -231,8 +233,9 @@ class FleetIndex:
                     self.first_seen[fid] = j
                     self.lship[fid] = float(f[6])
                     self.langle[fid] = float(f[4])
-                    self.src[fid] = int(f[5])
-                    self.new_at.setdefault(j, []).append(fid)
+                    from_id = int(f[5])
+                    self.src[fid] = from_id
+                    self.new_at.setdefault(j, {}).setdefault(from_id, []).append(fid)
                 else:
                     # carry the previous step's position for extrapolation
                     self.prev_xy[fid] = last
@@ -256,9 +259,7 @@ class FleetIndex:
             return None
         from_id = int(from_id)
         match = -1
-        for fid in self.new_at.get(launch_row, ()):  # new fleets this step
-            if self.src[fid] != from_id:
-                continue
+        for fid in self.new_at.get(launch_row, {}).get(from_id, ()):
             if abs(self.lship[fid] - ships) <= self.fleet_ship_tol and \
                     _angle_diff(self.langle[fid], angle) <= self.fleet_angle_tol:
                 if match >= 0:
@@ -266,8 +267,12 @@ class FleetIndex:
                 match = fid
         if match < 0:
             return None
+        cached = self._dest_cache.get(match)
+        if match in self._dest_cache:
+            return cached
         lp = self.last_present[match]
-        if lp >= self.n - 1:
+        if lp >= self.n - 1 or lp + 1 >= launch_row + self.max_rows:
+            self._dest_cache[match] = None
             return None  # still in flight at episode end
         arrival = lp + 1
         lx, ly = self.last_xy[match]
@@ -286,8 +291,13 @@ class FleetIndex:
                 best_d2 = d2
                 best_pid = pid
         if best_pid is None or best_d2 > self.max_arrival_dist2:
+            self._dest_cache[match] = None
             return None
+        self._dest_cache[match] = best_pid
         return best_pid
+
+
+RustFleetIndex = getattr(orbit_wars_rs, "OfflineFleetIndex", None)
 
 
 @dataclass
@@ -518,6 +528,45 @@ class ReplayDecoder:
         V3_OBS_DIM). Row ``s`` is identical to ``observation(s)`` but the step
         caches are computed once instead of once per seat."""
         return np.asarray(self.env.debug_all_v3_observations(0), dtype=np.float32)
+
+    def traceable_full_send_sources(self, state: StepState, seat: int, moves: list) -> set[int]:
+        """Cheap prefilter for trajectory lookup.
+
+        Only full-send, single-launch moves from planets in this seat's source
+        block can produce a supervised V3.1 target. Partial/duplicate/off-seat
+        moves are masked later by ``invert_seat_action`` anyway, so tracing them
+        only wastes work.
+        """
+        mine_idx, _enemy_idx = seat_ordered_planet_indices(
+            state.planet_rows,
+            state.initial_planet_rows,
+            int(seat),
+            state.num_agents,
+            BOARD_SIZE,
+        )
+        mine_pids = {
+            int(state.planet_rows[idx][0])
+            for idx in mine_idx[:MAX_PLANETS]
+        }
+        source_ships = {int(r[0]): float(r[5]) for r in state.planet_rows}
+        from_counts: dict[int, int] = {}
+        for mv in moves:
+            if mv and len(mv) >= 3:
+                from_id = int(mv[0])
+                from_counts[from_id] = from_counts.get(from_id, 0) + 1
+
+        out: set[int] = set()
+        for mv in moves:
+            if not mv or len(mv) < 3:
+                continue
+            from_id = int(mv[0])
+            if from_counts.get(from_id, 0) != 1 or from_id not in mine_pids:
+                continue
+            send_all = source_ships.get(from_id, 0.0)
+            ship_tol = max(self.ship_abs_tol, self.ship_rel_tol * send_all)
+            if abs(float(mv[2]) - send_all) <= ship_tol:
+                out.add(from_id)
+        return out
 
     # -- the inversion ---------------------------------------------------------
     def _build_angle_table(self, seat: int) -> dict[int, list[tuple[float, float]]]:

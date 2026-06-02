@@ -51,6 +51,7 @@ from offline.replay_codec import (
     ReplayDecoder,
     decode_state_from_obs,
     obs_validity,
+    RustFleetIndex,
     trace_launched_fleet,
 )
 
@@ -182,8 +183,14 @@ def _process_files(files, by_file, args, name_prefix):
         n_steps = len(steps)
         decoder = get_decoder(episode_num_agents)
         n_episodes += 1
-        # one forward pass -> O(1) fleet trajectory lookups for the whole episode
-        fidx = FleetIndex(steps) if (args.trace == "index" and not args.no_trajectory) else None
+        # one forward pass -> O(1)-ish fleet trajectory lookups for the whole episode
+        fidx = None
+        if not args.no_trajectory:
+            if args.trace == "rust":
+                fidx_cls = RustFleetIndex or FleetIndex
+                fidx = fidx_cls(steps)
+            elif args.trace == "index":
+                fidx = FleetIndex(steps)
 
         # IMPORTANT temporal alignment: in these replays the observation
         # stored at row i is the POST-action state (it already contains the
@@ -222,17 +229,21 @@ def _process_files(files, by_file, args, name_prefix):
                 # planet it actually reaches (None -> angle-match fallback)
                 target_overrides: dict[int, int] = {}
                 if not args.no_trajectory:
+                    trace_candidates = decoder.traceable_full_send_sources(state, seat, moves)
                     for mv in moves:
                         if not mv or len(mv) < 3:
                             continue
+                        from_id = int(mv[0])
+                        if from_id not in trace_candidates:
+                            continue
                         if fidx is not None:
-                            dest = fidx.dest(i, int(mv[0]), float(mv[1]), float(mv[2]))
+                            dest = fidx.dest(i, from_id, float(mv[1]), float(mv[2]))
                         else:
                             dest = trace_launched_fleet(
-                                steps, i, int(mv[0]), float(mv[1]), float(mv[2])
+                                steps, i, from_id, float(mv[1]), float(mv[2])
                             )
                         if dest is not None:
-                            target_overrides[int(mv[0])] = dest
+                            target_overrides[from_id] = dest
                 try:
                     obs = all_obs[seat] if all_obs is not None else decoder.observation(seat)
                     # validity straight from the obs (no engine compiles) unless
@@ -319,10 +330,11 @@ def main() -> None:
                     help="Recompile labels and assert they reproduce recorded moves.")
     ap.add_argument("--no-trajectory", action="store_true",
                     help="Disable ground-truth fleet-trajectory target id (angle-only).")
-    ap.add_argument("--trace", choices=["index", "scan"], default="index",
-                    help="Fleet-trajectory method: 'index' (one pass per episode, "
-                         "O(1) lookups, default) or 'scan' (legacy per-move "
-                         "re-scan; for verification).")
+    ap.add_argument("--trace", choices=["rust", "index", "scan"], default="rust",
+                    help="Fleet-trajectory method: 'rust' (compiled one-pass "
+                         "index, default; falls back to Python index until the "
+                         "extension is rebuilt), 'index' (Python one-pass index), "
+                         "or 'scan' (legacy per-move re-scan; for verification).")
     ap.add_argument("--batch-obs", action=argparse.BooleanOptionalAction, default=True,
                     help="Compute all seats' obs in one cache pass per step "
                          "(default). --no-batch-obs uses per-seat calls (verify).")

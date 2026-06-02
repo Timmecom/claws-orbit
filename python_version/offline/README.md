@@ -129,10 +129,13 @@ subset_10 — see `offline.verify_mask` and `--validity compile`):
   caches once and writes all seats, instead of one cache recompute per seat.
   ~16% faster on subset_10 (2p halves / 4p quarters the cache computes), byte-
   identical. `--no-batch-obs` reverts to per-seat calls for verification.
-- **fleet-index trajectory (default).** `--trace index` resolves targets via a
-  one-pass-per-episode fleet index (O(1) lookups) vs `--trace scan` (legacy
-  O(L*F) per launch). Break-even on light games, wins on fleet-heavy/long games;
-  byte-identical either way. (trace is ~3.5% of runtime, so minor end-to-end.)
+- **Rust fleet-index trajectory (default).** `--trace rust` resolves targets via
+  a compiled one-pass-per-episode fleet index. It preserves the legacy uniqueness,
+  arrival-distance, and `max_rows` semantics, but avoids Python's per-launch
+  O(L*F) fleet scans. `--trace index` keeps the Python index and `--trace scan`
+  keeps the legacy scanner for verification; all three are byte-identical on
+  subset_10. Extraction also prefilters duplicate/off-seat/partial moves before
+  tracing, since those slots are masked and can never supervise a target.
 
 ```
 # thousands of replays, e.g. 16 cores:

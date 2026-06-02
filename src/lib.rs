@@ -15,8 +15,9 @@ use numpy::{
 };
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyTuple};
+use pyo3::types::{PyAny, PyList, PyTuple};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -6568,10 +6569,231 @@ fn convert_v3_action_to_v2(launch_mode: f32, target: f32, bucket: f32) -> [f32; 
     env_v3::convert_v3_triplet_to_v2(launch_mode, target, bucket)
 }
 
+#[derive(Clone, Copy)]
+struct OfflineFleetRec {
+    last_present: usize,
+    last_xy: (f64, f64),
+    prev_xy: Option<(f64, f64)>,
+    ships: f64,
+    angle: f64,
+    from_id: i64,
+}
+
+#[pyclass]
+pub struct OfflineFleetIndex {
+    n: usize,
+    fleets: HashMap<i64, OfflineFleetRec>,
+    new_at: HashMap<usize, HashMap<i64, Vec<i64>>>,
+    planets_by_step: Vec<Vec<(i64, f64, f64)>>,
+    dest_cache: HashMap<i64, Option<i64>>,
+    fleet_angle_tol: f64,
+    fleet_ship_tol: f64,
+    max_arrival_dist2: f64,
+    max_rows: usize,
+}
+
+fn py_dict_get<'py>(obj: &pyo3::Bound<'py, PyAny>, key: &str) -> PyResult<Option<pyo3::Bound<'py, PyAny>>> {
+    let v = obj.call_method1("get", (key,))?;
+    if v.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some(v))
+    }
+}
+
+fn replay_global_obs<'py>(
+    step_cells: &pyo3::Bound<'py, PyAny>,
+) -> PyResult<Option<pyo3::Bound<'py, PyAny>>> {
+    let n = step_cells.len()?;
+    for i in 0..n {
+        let cell = step_cells.get_item(i)?;
+        let Some(obs) = py_dict_get(&cell, "observation")? else {
+            continue;
+        };
+        let Some(planets) = py_dict_get(&obs, "planets")? else {
+            continue;
+        };
+        if planets.len()? > 0 {
+            return Ok(Some(obs));
+        }
+    }
+    Ok(None)
+}
+
+fn row_f64(row: &pyo3::Bound<'_, PyAny>, idx: usize) -> PyResult<f64> {
+    row.get_item(idx)?.extract::<f64>()
+}
+
+fn row_i64(row: &pyo3::Bound<'_, PyAny>, idx: usize) -> PyResult<i64> {
+    let item = row.get_item(idx)?;
+    if let Ok(v) = item.extract::<i64>() {
+        Ok(v)
+    } else {
+        Ok(item.extract::<f64>()? as i64)
+    }
+}
+
+#[pymethods]
+impl OfflineFleetIndex {
+    #[new]
+    #[pyo3(signature = (steps, fleet_angle_tol=0.05, fleet_ship_tol=1.0, max_arrival_dist=8.0, max_rows=600))]
+    fn new(
+        steps: &pyo3::Bound<'_, PyAny>,
+        fleet_angle_tol: f64,
+        fleet_ship_tol: f64,
+        max_arrival_dist: f64,
+        max_rows: usize,
+    ) -> PyResult<Self> {
+        let n = steps.len()?;
+        let mut fleets: HashMap<i64, OfflineFleetRec> = HashMap::new();
+        let mut new_at: HashMap<usize, HashMap<i64, Vec<i64>>> = HashMap::new();
+        let mut planets_by_step: Vec<Vec<(i64, f64, f64)>> = Vec::with_capacity(n);
+
+        for j in 0..n {
+            let step_cells = steps.get_item(j)?;
+            let obs_opt = replay_global_obs(&step_cells)?;
+            let Some(obs) = obs_opt else {
+                planets_by_step.push(Vec::new());
+                continue;
+            };
+
+            let mut planets = Vec::new();
+            if let Some(py_planets) = py_dict_get(&obs, "planets")? {
+                let pn = py_planets.len()?;
+                planets.reserve(pn);
+                for pi in 0..pn {
+                    let p = py_planets.get_item(pi)?;
+                    planets.push((row_i64(&p, 0)?, row_f64(&p, 2)?, row_f64(&p, 3)?));
+                }
+            }
+            planets_by_step.push(planets);
+
+            let Some(py_fleets) = py_dict_get(&obs, "fleets")? else {
+                continue;
+            };
+            let fn_ = py_fleets.len()?;
+            for fi in 0..fn_ {
+                let f = py_fleets.get_item(fi)?;
+                let fid = row_i64(&f, 0)?;
+                let pos = (row_f64(&f, 2)?, row_f64(&f, 3)?);
+                if let Some(rec) = fleets.get_mut(&fid) {
+                    rec.prev_xy = Some(rec.last_xy);
+                    rec.last_xy = pos;
+                    rec.last_present = j;
+                } else {
+                    let from_id = row_i64(&f, 5)?;
+                    fleets.insert(
+                        fid,
+                        OfflineFleetRec {
+                            last_present: j,
+                            last_xy: pos,
+                            prev_xy: None,
+                            ships: row_f64(&f, 6)?,
+                            angle: row_f64(&f, 4)?,
+                            from_id,
+                        },
+                    );
+                    new_at
+                        .entry(j)
+                        .or_default()
+                        .entry(from_id)
+                        .or_default()
+                        .push(fid);
+                }
+            }
+        }
+
+        Ok(Self {
+            n,
+            fleets,
+            new_at,
+            planets_by_step,
+            dest_cache: HashMap::new(),
+            fleet_angle_tol,
+            fleet_ship_tol,
+            max_arrival_dist2: max_arrival_dist * max_arrival_dist,
+            max_rows,
+        })
+    }
+
+    pub fn dest(
+        &mut self,
+        launch_row: usize,
+        from_id: i64,
+        angle: f64,
+        ships: f64,
+    ) -> Option<i64> {
+        if launch_row == 0 || launch_row >= self.n {
+            return None;
+        }
+        let mut matched: Option<i64> = None;
+        let Some(by_src) = self.new_at.get(&launch_row) else {
+            return None;
+        };
+        let Some(cands) = by_src.get(&from_id) else {
+            return None;
+        };
+        for &fid in cands {
+            let Some(rec) = self.fleets.get(&fid) else {
+                continue;
+            };
+            if rec.from_id != from_id {
+                continue;
+            }
+            let angle_delta = ((rec.angle - angle + std::f64::consts::PI)
+                .rem_euclid(2.0 * std::f64::consts::PI)
+                - std::f64::consts::PI)
+                .abs();
+            if (rec.ships - ships).abs() <= self.fleet_ship_tol
+                && angle_delta <= self.fleet_angle_tol
+            {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(fid);
+            }
+        }
+        let fid = matched?;
+        if let Some(cached) = self.dest_cache.get(&fid) {
+            return *cached;
+        }
+        let rec = *self.fleets.get(&fid)?;
+        let arrival = rec.last_present + 1;
+        if arrival >= self.n || arrival >= launch_row + self.max_rows {
+            self.dest_cache.insert(fid, None);
+            return None;
+        }
+        let (px, py) = if let Some((x0, y0)) = rec.prev_xy {
+            (2.0 * rec.last_xy.0 - x0, 2.0 * rec.last_xy.1 - y0)
+        } else {
+            rec.last_xy
+        };
+        let mut best_pid: Option<i64> = None;
+        let mut best_d2 = f64::INFINITY;
+        for &(pid, x, y) in &self.planets_by_step[arrival] {
+            let dx = x - px;
+            let dy = y - py;
+            let d2 = dx * dx + dy * dy;
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best_pid = Some(pid);
+            }
+        }
+        let out = if best_d2 <= self.max_arrival_dist2 {
+            best_pid
+        } else {
+            None
+        };
+        self.dest_cache.insert(fid, out);
+        out
+    }
+}
+
 #[pymodule]
 fn orbit_wars_rs(_py: Python, m: &pyo3::Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VectorizedOrbitWars>()?;
     m.add_class::<VectorizedOrbitWarsV3>()?;
+    m.add_class::<OfflineFleetIndex>()?;
     m.add_function(wrap_pyfunction!(point_to_segment_distance, m)?)?;
     m.add_function(wrap_pyfunction!(convert_v2_action_to_v3, m)?)?;
     m.add_function(wrap_pyfunction!(convert_v3_action_to_v2, m)?)?;
