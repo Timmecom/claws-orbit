@@ -203,6 +203,9 @@ def main() -> None:
     ap.add_argument("--use-reachability-summary", action="store_true")
     ap.add_argument("--use-relation-target-keys", action="store_true")
     ap.add_argument("--use-source-conditioned-targets", action="store_true")
+    ap.add_argument("--wandb", action="store_true", help="Log metrics to Weights & Biases.")
+    ap.add_argument("--wandb-project", default="orbit-offline-rl")
+    ap.add_argument("--wandb-name", default=None, help="W&B run name (default: out basename).")
     args = ap.parse_args()
 
     shards = sorted(glob.glob(args.shards))
@@ -221,6 +224,15 @@ def main() -> None:
     )
     print(f"shards: {len(shards)}  device: {device}")
     print(f"policy_kwargs: {policy_kwargs}")
+
+    use_wandb = bool(args.wandb)
+    if use_wandb:
+        import wandb
+        wandb.init(
+            project=args.wandb_project,
+            name=args.wandb_name or os.path.basename(args.out),
+            config={**vars(args), "stage": "bc_v31", "n_shards": len(shards)},
+        )
 
     policy = build_policy(policy_kwargs, args.lr, device)
     n_params = sum(p.numel() for p in policy.parameters())
@@ -245,6 +257,15 @@ def main() -> None:
             f"({dt:.1f}s, {tr['n_batches']}tr/{va['n_batches']}val batches)"
         )
         val_total = va["launch_loss"] + va["target_loss"]
+        if use_wandb:
+            wandb.log({
+                "epoch": epoch,
+                "train/launch_loss": tr["launch_loss"], "train/target_loss": tr["target_loss"],
+                "train/launch_acc": tr["launch_acc"], "train/target_acc": tr["target_acc"],
+                "val/launch_loss": va["launch_loss"], "val/target_loss": va["target_loss"],
+                "val/launch_acc": va["launch_acc"], "val/target_acc": va["target_acc"],
+                "val/total_loss": val_total, "epoch_sec": dt,
+            })
         if va["n_batches"] > 0 and val_total < best_val:
             best_val = val_total
             torch.save(policy.state_dict(), args.out)
@@ -261,6 +282,8 @@ def main() -> None:
     # always save final too
     torch.save(policy.state_dict(), args.out + ".final.pt")
     print(f"done. best val total loss = {best_val:.4f}")
+    if use_wandb:
+        wandb.finish()
 
 
 if __name__ == "__main__":

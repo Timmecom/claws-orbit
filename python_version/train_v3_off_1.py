@@ -2392,6 +2392,8 @@ def main() -> None:
     gen_schedule = build_gen_schedule(PHASES)
     parser = argparse.ArgumentParser(description="V3 self-play curriculum over Rust OrbitWars.")
     parser.add_argument("--run-name", type=str, default="v3__")
+    parser.add_argument("--wandb", action="store_true", help="Log to Weights & Biases (syncs TensorBoard).")
+    parser.add_argument("--wandb-project", default="orbit-offline-rl")
     parser.add_argument("--total-timesteps", type=int, default=STEPS_PER_GEN)
     parser.add_argument("--num-envs", type=int, default=128)
     parser.add_argument("--load-model", type=str, default=None)
@@ -2521,6 +2523,15 @@ def main() -> None:
     auto_n_steps = max(500, 65536 // max(args.num_envs, 1)) if args.n_steps <= 0 else args.n_steps
     Path(args.save_dir).mkdir(parents=True, exist_ok=True)
     log_dir = os.path.join(args.log_dir, args.run_name)
+
+    if args.wandb:
+        import wandb
+        wandb.init(
+            project=args.wandb_project,
+            name=args.run_name,
+            config=vars(args),
+            sync_tensorboard=True,
+        )
 
     print("=" * 68)
     print(f"  V3 trainer     : python_version/train_v3_off_1.py (offline BC -> PPO)")
