@@ -63,13 +63,25 @@ python -m offline.build_manifest \
 ```
 
 ## 2. Extract (validate on the subset FIRST)
+Fast default path (Rust episode extractor):
 ```
 python -m offline.extract_transitions \
     --manifest   ../archive/offline/manifest.jsonl \
     --out-dir    ../archive/offline/shards \
-    --shard-size 50000 \
-    --round-trip-check
+    --shard-size 50000
 ```
+One-time correctness check on a new corpus (slower — see note):
+```
+python -m offline.extract_transitions ... --round-trip-check
+```
+> The fast Rust episode extractor only runs when `--episode-extractor rust`
+> (default), `--validity obs`, `--trace rust`, `--labeler rust`, trajectory on,
+> **and** `--round-trip-check` is NOT set. Any of `--round-trip-check`,
+> `--validity compile`, `--labeler python`, `--trace {index,scan}`,
+> `--episode-extractor python`, or `--no-trajectory` falls back to the per-step
+> Python loop (the verification oracle). So `--round-trip-check` is a slow
+> verification mode, not the production path.
+
 **Inspect `shards/stats.json` before scaling.** Gates:
 - `clean_frac` ≈ 0.7 (full-send launches with a traced target). `launch_only` is
   full-send launches whose fleet was still in flight at episode end (launch
@@ -100,6 +112,22 @@ Then pass `--cache-dir ../archive/offline/replay_cache --episode-extractor pytho
 to extraction. The cache stores the exact parsed replay object and invalidates by
 replay mtime+size; the default Rust episode extractor parses replay JSON directly
 in Rust.
+
+## Diagnostics & verification (offline/)
+Run any of these on a manifest to (re)validate or profile a corpus:
+
+| tool | purpose |
+|---|---|
+| `verify_mask.py` | obs-derived validity == engine-compile validity (0 mismatches expected) |
+| `debug_disagreement.py` | adjudicates trajectory vs angle target id (trajectory should win ~100%) |
+| `profile_masks.py` | fine-grained breakdown of why moves are masked (partial / unrepresentable / …) |
+| `microbench_trace.py` | times scan vs Python-index vs Rust-index fleet tracing + asserts identical dests |
+| `bench_extract.py` | re-proves compile-vs-obs byte-identical and reports episodes/s, steps/s |
+| `microtime_rust.py` | per-op Rust timing (set_state / caches / obs write) on a heavy state |
+
+To prove a config is correct, diff its shards against the oracle
+(`--episode-extractor python --labeler python --trace scan --validity compile`):
+every array (labels, masks, reward, ids, **and obs**) must be byte-identical.
 
 ## 3. Behavioral cloning
 Architecture flags **must match** what you pass to `train_v3_off_1.py`
