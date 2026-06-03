@@ -1,0 +1,24 @@
+{
+  "episodes": 1000,
+  "workers": 16,
+  "validity_source": "obs",
+  "transitions": 643664,
+  "recorded_moves": 595646,
+  "clean_labels": 455510,
+  "clean_frac": 0.7647327439452292,
+  "launch_only": 15747,
+  "masked_total": 108127,
+  "masked_frac": 0.18152896183303505,
+  "masked_breakdown": {
+    "partial": 91769,
+    "insufficient": 0,
+    "unrepresentable": 9300,
+    "duplicate": 7058
+  },
+  "launch_supervised_slots": 5928538,
+  "target_supervised_slots": 455510,
+  "positive_launch_slots": 471257,
+  "steps_no_active_slot": 92766,
+  "round_trip_checked": 0,
+  "round_trip_mismatch": 0
+}
