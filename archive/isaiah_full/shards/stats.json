@@ -1,0 +1,29 @@
+{
+  "episodes": 4673,
+  "workers": 40,
+  "validity_source": "obs",
+  "labeler": "rust",
+  "trace": "rust",
+  "episode_extractor": "rust",
+  "cache_dir": null,
+  "compressed_shards": false,
+  "transitions": 3502223,
+  "recorded_moves": 5175724,
+  "clean_labels": 4113377,
+  "clean_frac": 0.7947442715260705,
+  "launch_only": 126452,
+  "masked_total": 795274,
+  "masked_frac": 0.15365463846217456,
+  "masked_breakdown": {
+    "partial": 584010,
+    "insufficient": 0,
+    "unrepresentable": 137780,
+    "duplicate": 73484
+  },
+  "launch_supervised_slots": 33719101,
+  "target_supervised_slots": 4113377,
+  "positive_launch_slots": 4239829,
+  "steps_no_active_slot": 493619,
+  "round_trip_checked": 0,
+  "round_trip_mismatch": 0
+}

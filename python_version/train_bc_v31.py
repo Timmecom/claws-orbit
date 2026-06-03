@@ -63,39 +63,88 @@ def _forward(policy, obs):
     return dist.launch_logits, dist.target_logits, values
 
 
-def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0):
-    """Stream mini-batches from shards, routing episodes to train or val by
-    ``episode_id % 10``. Loads one shard at a time (scales to large corpora)."""
+def _to_gpu_batch(np_batch, device):
+    """numpy batch -> GPU tensors (cast on GPU, bit-identical to CPU astype)."""
+    obs, launch, target, mask, tmask, reward = np_batch
+    return (
+        torch.as_tensor(obs, device=device).float(),
+        torch.as_tensor(launch, device=device).long(),
+        torch.as_tensor(target, device=device).long(),
+        torch.as_tensor(mask, device=device).bool(),
+        torch.as_tensor(tmask, device=device).bool(),
+        torch.as_tensor(reward, device=device).float(),
+    )
+
+
+def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
+                 n_workers=None, prefetch=None):
+    """Stream mini-batches from shards, routing episodes to train/val by
+    ``episode_id % 10``. Loads one shard at a time (scales to large corpora).
+
+    The per-batch CPU prep (fancy-index of the float16 rows) is parallelized
+    across ``n_workers`` threads and prefetched, but batches are YIELDED IN THE
+    EXACT SAME ORDER as the single-thread path — the rng / shuffle sequence is
+    consumed identically in the main thread, and the GPU casts happen in the main
+    thread in order — so training is bit-for-bit unchanged. This is purely a
+    throughput optimization (keeps the otherwise-idle CPU cores feeding the GPU).
+    Worker threads touch numpy only (CUDA stays single-threaded in the consumer).
+    """
+    import collections
+    import concurrent.futures as _cf
+
+    if n_workers is None:
+        n_workers = int(os.environ.get("BC_LOADER_WORKERS", "16"))
+    if prefetch is None:
+        prefetch = int(os.environ.get("BC_PREFETCH", str(max(2 * n_workers, 8))))
+
     rng = np.random.default_rng(seed)
     order = list(range(len(shards)))
     if shuffle:
         rng.shuffle(order)
-    for si in order:
-        data = np.load(shards[si])
-        ep = data["episode_id"]
-        is_val = (np.abs(ep) % 10) < val_mod
-        sel = is_val if want_val else ~is_val
-        idx = np.nonzero(sel)[0]
-        if idx.size == 0:
-            continue
-        if shuffle:
-            rng.shuffle(idx)
-        obs = data["obs"]
-        launch = data["launch_label"]
-        target = data["target_label"]
-        mask = data["slot_mask"]
-        tmask = data["target_mask"]
-        reward = data["reward"]
-        for start in range(0, idx.size, batch_size):
-            b = idx[start:start + batch_size]
-            yield (
-                torch.as_tensor(obs[b].astype(np.float32), device=device),
-                torch.as_tensor(launch[b].astype(np.int64), device=device),
-                torch.as_tensor(target[b].astype(np.int64), device=device),
-                torch.as_tensor(mask[b].astype(np.bool_), device=device),
-                torch.as_tensor(tmask[b].astype(np.bool_), device=device),
-                torch.as_tensor(reward[b].astype(np.float32), device=device),
-            )
+
+    def _plan():
+        # Deterministic generator of (arrays, batch_index_array). rng is consumed
+        # here in the SAME order as the original single-thread loop.
+        for si in order:
+            data = np.load(shards[si])
+            ep = data["episode_id"]
+            is_val = (np.abs(ep) % 10) < val_mod
+            sel = is_val if want_val else ~is_val
+            idx = np.nonzero(sel)[0]
+            if idx.size == 0:
+                continue
+            if shuffle:
+                rng.shuffle(idx)
+            arrs = (data["obs"], data["launch_label"], data["target_label"],
+                    data["slot_mask"], data["target_mask"], data["reward"])
+            for start in range(0, idx.size, batch_size):
+                yield arrs, idx[start:start + batch_size]
+
+    def _prep(item):
+        # CPU-only fancy-index (numpy memcpy releases the GIL -> threads scale).
+        arrs, b = item
+        return tuple(a[b] for a in arrs)
+
+    if n_workers <= 0:
+        for item in _plan():
+            yield _to_gpu_batch(_prep(item), device)
+        return
+
+    it = _plan()
+    with _cf.ThreadPoolExecutor(max_workers=n_workers) as ex:
+        futures = collections.deque()
+        for _ in range(prefetch):
+            try:
+                futures.append(ex.submit(_prep, next(it)))
+            except StopIteration:
+                break
+        while futures:
+            np_batch = futures.popleft().result()   # consumed strictly in order
+            try:
+                futures.append(ex.submit(_prep, next(it)))
+            except StopIteration:
+                pass
+            yield _to_gpu_batch(np_batch, device)
 
 
 def compute_losses(policy, obs, launch, target, mask, tmask, reward, value_coef):
@@ -145,7 +194,8 @@ def compute_losses(policy, obs, launch, target, mask, tmask, reward, value_coef)
     }
 
 
-def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0):
+def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0,
+              log_cb=None):
     policy.train(train)
     agg = {"launch_loss": 0.0, "target_loss": 0.0, "value_loss": 0.0,
            "launch_acc": 0.0, "target_acc": 0.0}
@@ -172,6 +222,8 @@ def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0)
             n_batches += 1
             n_sup_tot += logs["n_sup"]
             n_pos_tot += logs["n_pos"]
+            if train and log_cb is not None:
+                log_cb(n_batches, logs)
     if n_batches:
         for k in agg:
             agg[k] /= n_batches
@@ -206,6 +258,8 @@ def main() -> None:
     ap.add_argument("--wandb", action="store_true", help="Log metrics to Weights & Biases.")
     ap.add_argument("--wandb-project", default="orbit-offline-rl")
     ap.add_argument("--wandb-name", default=None, help="W&B run name (default: out basename).")
+    ap.add_argument("--wandb-log-every", type=int, default=200,
+                    help="Log intra-epoch train metrics to W&B every N batches (0 disables).")
     args = ap.parse_args()
 
     shards = sorted(glob.glob(args.shards))
@@ -243,9 +297,27 @@ def main() -> None:
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     best_val = float("inf")
+
+    # Intra-epoch (per-batch) train logging so the W&B curves update continuously
+    # during each epoch instead of only at the epoch boundary. Val stays per-epoch
+    # (it needs a full validation pass). gstep is a global batch counter.
+    gstep = [0]
+
+    def _train_log_cb(_nb, logs):
+        gstep[0] += 1
+        if args.wandb_log_every > 0 and (gstep[0] % args.wandb_log_every == 0):
+            wandb.log({
+                "train_step/launch_loss": logs["launch_loss"],
+                "train_step/target_loss": logs["target_loss"],
+                "train_step/launch_acc": logs["launch_acc"],
+                "train_step/target_acc": logs["target_acc"],
+                "batch": gstep[0],
+            })
+
     for epoch in range(args.epochs):
         t0 = time.time()
-        tr = run_epoch(policy, shards, args, device, train=True, optimizer=optimizer, seed=epoch)
+        tr = run_epoch(policy, shards, args, device, train=True, optimizer=optimizer, seed=epoch,
+                       log_cb=(_train_log_cb if use_wandb else None))
         va = run_epoch(policy, shards, args, device, train=False, seed=epoch)
         dt = time.time() - t0
         print(
