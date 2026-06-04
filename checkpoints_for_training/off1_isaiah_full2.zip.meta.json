@@ -1,0 +1,18 @@
+{
+  "run_name": "off1_isaiah_full",
+  "generation": 2,
+  "phase_index": 1,
+  "phase_name": "Testing Phase",
+  "opponent_tag": "pool[rust_rule:pressure, rust_rule:greedy_expand, rust_rule:bleed_basic, rust_rule:bleed_03b, rust_rule:random, rust_rule:starter, rust_rule:starter_20, rust_rule:rand_starter, rust_rule:center_obsessed, rust_rule:edge_obsessed, rust_rule:opener, rust_rule:greedy_neutral_starter, rust_rule:high_prod_starter, rust_rule:trap_weak_source, rust_rule:center_controller, rust_rule:edge_raider, rust_rule:pressure_balancer]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": "both",
+  "total_timesteps": 5000000,
+  "checkpoint_kind": "final",
+  "anti_drizzle_lambda": 0.002,
+  "consolidation_coef": 0.1,
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3.py",
+  "space_version": "v3.1",
+  "obs_mode": "full"
+}
