@@ -152,6 +152,47 @@ python train_v3_off_1.py \
 generation (only when not resuming from a prior checkpoint). Keep architecture
 flags identical to step 3.
 
+## 5. Offline V3.2 win-value model
+The V3.2 policy is V3.1-compatible and adds an auxiliary head:
+`policy.predict_win_proba(obs) -> P(win | state)`. Train that head directly from
+the same offline shards:
+
+```
+python train_win_value_v32.py \
+    --shards "../archive/offline/shards/shard_*.npz" \
+    --out    ../checkpoints_for_training/win_value_v32.pt \
+    --init   ../checkpoints_for_training/bc_v31.pt \
+    --epochs 10 --batch-size 2048 --lr 3e-4 \
+    --train-scope head --label-smoothing 0.05 --balance-outcome
+```
+
+Output files:
+- `win_value_v32.pt` is the best bare V3.2 policy `state_dict`.
+- `win_value_v32.pt.meta.json` records architecture, split, initialization, and
+  calibration metrics.
+- `win_value_v32.pt.final.pt` is the final epoch state.
+
+Training scopes:
+- `head`: train only `win_value_net.*`; safest default for BC/PPO warm starts.
+- `critic`: train the win head plus the shared entity encoder/critic path; use
+  after head-only plateaus.
+- `all`: train the entire policy module; useful for experiments, not the first
+  production run.
+
+For a cheap implementation smoke test, cap rows and use CPU:
+
+```
+python train_win_value_v32.py \
+    --shards "../archive/offline/shards/shard_*.npz" \
+    --out ../checkpoints_for_training/win_value_v32_smoke.pt \
+    --epochs 1 --batch-size 512 --max-train-rows 2048 --max-val-rows 1024 \
+    --device cpu --d-model 16 --num-layers 1
+```
+
+For the full server corpus, keep `--train-scope head` first, initialize from the
+best BC or PPO warm-start checkpoint whose architecture matches the flags, then
+compare Brier/ECE and replay value curves before trying `--train-scope critic`.
+
 ## Scaling notes
 The fast path is `--episode-extractor rust --validity obs --trace rust
 --labeler rust` with uncompressed shards (the default). Verification paths remain

@@ -231,3 +231,32 @@ The agent looks too conservative in its launch gating and staging logic. The fir
   - Notes: delaying comet evacuation hurt the matchup, so it is not a useful direction.
 
 - Exhaustion note: the remaining logical constant levers have been exercised enough to show they are low-signal on this matchup. The current best known setting remains `OPENING_ANCHOR_PROD = 2`, which reached 2 / 5.
+
+
+
+
+We want to work on a new rust_rule agent called The Seer. 
+
+
+
+The idea is quite simple but would require some advanced techniques employed in producer, bleed, RL obs space. Basically as follows:
+
+
+
+
+
+What is the reachability score and the capturability score for all y planets and neutral planets from the enemy's perspective? Resolving the fleets in travel first and then the fleets still based on planets. 
+
+
+
+Then, for each of my owned planets, if the planet has high scoring for being captured by enemy
+
+
+```
+What is the LB score for the just submitted? One thing I must say is that while w eare ensuring not to overfit based on our OOF, we must not overfit to Public LB. So, if a change is reasonable and the OOF increase quite sharply but not so on the LB we might trust it more. In fact I want you to create a md documenting all the recorded OOFs (everything entirely) then a score from 0-10 based on how much trusted it can be then for those that were submitted put their LB score all in a neat table then a remark for some key ones.
+```
+
+docker run --rm -v "${winpwd}:/io" -w /io ghcr.io/pyo3/maturin build --release --manylinux 2014 -i python3.11 -o target/wheels
+
+python .\python_version\train_v3_4_bc.py --run-name state_curri_3_ --save-dir .\rl\checkpoints\v3\ --state-curriculum --state-curriculum-frac 0.1 --load-model .\rl\checkpoints\v3\state_curri_3_ckpt_gen0_4499968_steps.zip --start-gen 1
+
