@@ -43,6 +43,15 @@ def _render_main_adv_2(
     opponent_agent: str,
     use_learned_value: bool,
     immediate_value_weight: float,
+    candidate_rule_agents: list,
+    selection_margin: float,
+    evaluator: str,
+    value_policy_kwargs: dict,
+    value_state_filename: str,
+    heuristic_profile_filename: str,
+    has_policy_4p: bool,
+    policy_4p_kwargs: dict,
+    policy_4p_filename: str,
 ) -> str:
     path = Path(__file__).resolve().parent / _MAIN_TEMPLATE_FILENAME
     if not path.exists():
@@ -91,6 +100,15 @@ def _render_main_adv_2(
         "OPPONENT_AGENT": opponent_agent,
         "USE_LEARNED_VALUE": use_learned_value,
         "IMMEDIATE_VALUE_WEIGHT": immediate_value_weight,
+        "CANDIDATE_RULE_AGENT": list(candidate_rule_agents),
+        "SELECTION_MARGIN": selection_margin,
+        "EVALUATOR": evaluator,
+        "VALUE_POLICY_KWARGS": value_policy_kwargs,
+        "VALUE_STATE_FILENAME": value_state_filename,
+        "HEURISTIC_PROFILE_FILENAME": heuristic_profile_filename,
+        "HAS_POLICY_4P": has_policy_4p,
+        "POLICY_KWARGS_4P": policy_4p_kwargs or {},
+        "POLICY_4P_FILENAME": policy_4p_filename,
     }
     for name, value in replacements.items():
         rendered = rendered.replace(f"{{{{{name}}}}}", repr(value))
@@ -117,6 +135,14 @@ def main() -> None:
     repo = REPO_ROOT
     parser = argparse.ArgumentParser(description="Package a V3/V3.1 checkpoint with Rust-only V3.2 lookahead.")
     parser.add_argument("checkpoint_zip", type=Path, help="Path to the V3/V3.1 .zip checkpoint.")
+    parser.add_argument(
+        "--policy-4p",
+        type=Path,
+        default=None,
+        help="Optional separate checkpoint .zip used only for 4-player games. If "
+        "omitted, the primary checkpoint is used for both 2p and 4p. Must share the "
+        "primary checkpoint's space_version.",
+    )
     parser.add_argument("-o", "--output", type=Path, default=None, help="Output tar.gz path.")
     parser.add_argument("--keep-build", action="store_true")
     parser.add_argument("--no-sanity", action="store_true")
@@ -135,7 +161,33 @@ def main() -> None:
     parser.add_argument("--opponent-agent", type=str, default="bleed_03h")
     parser.add_argument("--use-learned-value", action="store_true")
     parser.add_argument("--immediate-value-weight", type=float, default=0.35)
+    parser.add_argument(
+        "--candidate-rule-agent",
+        "--rule",
+        dest="candidate_rule_agent",
+        action="append",
+        default=None,
+        metavar="AGENT",
+        help="Rule agent injected as a ranked candidate right after the greedy move. "
+        "Repeatable; order = candidate rank (e.g. --rule producer --rule penguin "
+        "makes producer the 2nd-ranked and penguin the 3rd-ranked move). Each "
+        "consumes one of --num-candidates.",
+    )
+    parser.add_argument("--selection-margin", "--margin", type=float, default=0.0)
+    parser.add_argument("--evaluator", choices=("policy", "nn", "heu"), default="policy")
+    parser.add_argument(
+        "--value-checkpoint",
+        type=Path,
+        default=repo / "checkpoints_for_training" / "win_value_v32_bowwow_fresh_lr3e5_es.pt",
+    )
+    parser.add_argument(
+        "--heuristic-profile",
+        type=Path,
+        default=repo / "archive" / "bowwow_fresh" / "advanced_eval_weights_es.json",
+    )
     args = parser.parse_args()
+
+    rule_agents = [name for name in (args.candidate_rule_agent or []) if name]
 
     ckpt = args.checkpoint_zip.resolve()
     if not ckpt.exists():
@@ -162,12 +214,45 @@ def main() -> None:
     is_v3_1 = space_version in {"v3.1", "v3_1", "3.1"} or is_v3_2
     if args.use_learned_value and not is_v3_2:
         raise SystemExit("--use-learned-value requires a checkpoint with metadata space_version='v3.2'")
+    if args.selection_margin < 0.0:
+        raise SystemExit("--selection-margin must be >= 0")
+
+    policy_4p = None
+    policy_4p_kwargs: dict = {}
+    if args.policy_4p is not None:
+        policy_4p = args.policy_4p.resolve()
+        if not policy_4p.exists():
+            raise SystemExit(f"--policy-4p checkpoint not found: {policy_4p}")
+        meta_4p = v3pkg._read_meta(policy_4p)
+        sv_4p = str(meta_4p.get("space_version") or "v3.1").lower()
+        is_v3_2_4p = sv_4p in {"v3.2", "v3_2", "3.2"}
+        is_v3_1_4p = sv_4p in {"v3.1", "v3_1", "3.1"} or is_v3_2_4p
+        if (is_v3_1_4p, is_v3_2_4p) != (is_v3_1, is_v3_2):
+            raise SystemExit(
+                f"--policy-4p space_version ({sv_4p!r}) does not match the primary "
+                f"checkpoint space_version ({space_version!r}). The obs/action "
+                f"constants are baked in globally, so both checkpoints must use the "
+                f"same space."
+            )
+        policy_4p_kwargs = v3pkg._extract_policy_kwargs(v3pkg._read_checkpoint_data(policy_4p))
+
+    value_meta = {}
+    if args.evaluator == "nn":
+        if not args.value_checkpoint.exists():
+            raise SystemExit(f"value checkpoint not found: {args.value_checkpoint}")
+        value_meta_path = args.value_checkpoint.with_suffix(args.value_checkpoint.suffix + ".meta.json")
+        if not value_meta_path.exists():
+            raise SystemExit(f"value checkpoint metadata not found: {value_meta_path}")
+        value_meta = json.loads(value_meta_path.read_text(encoding="utf-8"))
+    if args.evaluator == "heu" and not args.heuristic_profile.exists():
+        raise SystemExit(f"heuristic profile not found: {args.heuristic_profile}")
     tag = _scenario_tag(args, is_v3_1)
     if is_v3_2:
         tag = tag.replace("_v3_1", "_v3_2")
     out_path = args.output.resolve() if args.output else (repo / "submissions" / f"{ckpt.stem}_{tag}.tar.gz").resolve()
 
     print(f"[package_adv_2] checkpoint       = {ckpt}")
+    print(f"[package_adv_2] policy_4p        = {policy_4p or 'none (2p policy used for 4p)'}")
     print(f"[package_adv_2] output           = {out_path}")
     print(f"[package_adv_2] space_version    = {'v3.2' if is_v3_2 else ('v3.1' if is_v3_1 else 'v3')}")
     print(f"[package_adv_2] constants        = obs:{consts['V3_OBS_DIM']} planets:{consts['V3_MAX_NORMAL_PLANETS']}")
@@ -176,11 +261,26 @@ def main() -> None:
     print(f"[package_adv_2] horizon          = {args.rollout_horizon}")
     print(f"[package_adv_2] opponent_agent   = {args.opponent_agent}")
     print(f"[package_adv_2] learned_value    = {args.use_learned_value}")
+    print(f"[package_adv_2] evaluator        = {args.evaluator}")
+    print(f"[package_adv_2] candidate_rules  = {rule_agents or 'none'}")
+    print(f"[package_adv_2] margin           = {args.selection_margin}")
 
     stage = Path(tempfile.mkdtemp(prefix="kaggle_pkg_adv2_"))
     try:
         pol_size = v2pkg._extract_policy(ckpt, stage / "policy.pth")
         print(f"[package_adv_2] extracted policy.pth ({pol_size:,} bytes)")
+        policy_4p_filename = "policy_4p.pth"
+        if policy_4p is not None:
+            p4_size = v2pkg._extract_policy(policy_4p, stage / policy_4p_filename)
+            print(f"[package_adv_2] extracted {policy_4p_filename} ({p4_size:,} bytes)")
+        value_state_filename = "win_value.pt"
+        heuristic_profile_filename = "heuristic_profile.json"
+        if args.evaluator == "nn":
+            shutil.copy2(args.value_checkpoint, stage / value_state_filename)
+            print(f"[package_adv_2] bundled {value_state_filename}")
+        if args.evaluator == "heu":
+            shutil.copy2(args.heuristic_profile, stage / heuristic_profile_filename)
+            print(f"[package_adv_2] bundled {heuristic_profile_filename}")
 
         envs_dir = stage / "envs"
         envs_dir.mkdir()
@@ -229,6 +329,15 @@ def main() -> None:
             opponent_agent=args.opponent_agent,
             use_learned_value=args.use_learned_value,
             immediate_value_weight=args.immediate_value_weight,
+            candidate_rule_agents=rule_agents,
+            selection_margin=args.selection_margin,
+            evaluator=args.evaluator,
+            value_policy_kwargs=value_meta.get("policy_kwargs", {}),
+            value_state_filename=value_state_filename,
+            heuristic_profile_filename=heuristic_profile_filename,
+            has_policy_4p=policy_4p is not None,
+            policy_4p_kwargs=policy_4p_kwargs,
+            policy_4p_filename=policy_4p_filename,
         )
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package_adv_2] generated main.py ({len(main_src):,} chars)")
@@ -247,6 +356,12 @@ def main() -> None:
         with tarfile.open(out_path, "r:gz") as tf:
             top = {m.name.split("/")[1] for m in tf.getmembers() if m.name.startswith("./") and len(m.name.split("/")) > 1}
         expected = {"main.py", "policy.pth", "envs", "gymnasium", "sb4", "orbit_wars_rs"}
+        if policy_4p is not None:
+            expected.add(policy_4p_filename)
+        if args.evaluator == "nn":
+            expected.add(value_state_filename)
+        if args.evaluator == "heu":
+            expected.add(heuristic_profile_filename)
         missing = expected - top
         if missing:
             raise SystemExit(f"tarball is missing expected entries: {missing}")

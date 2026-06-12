@@ -159,7 +159,7 @@ def transform_orbit_env_v3(src: str, consts: dict, is_v3_1: bool = False) -> str
                 continue
             node.names = keep
         if isinstance(node, ast.ImportFrom):
-            if node.module == "orbit_env":
+            if node.module in {"orbit_env", "state_set_curriculum"}:
                 continue
             keep = [a for a in node.names if a.name not in _STRIP_FROM_IMPORTS]
             if not keep:
