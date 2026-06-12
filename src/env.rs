@@ -158,19 +158,22 @@ impl StepCaches {
 pub const SHAPING_SCALE: f32 = 0.002;
 // Discount factor used by the potential-based shaping term `F = γΦ' − Φ`.
 // MUST equal the PPO discount applied by the Python trainers (currently
-// 0.9975) so the Ng/Harada/Russell (1999)
+// 1.0) so the Ng/Harada/Russell (1999)
 // policy-invariance guarantee holds exactly. If you change one, change both.
-pub const SHAPING_GAMMA: f32 = 0.9975;
+pub const SHAPING_GAMMA: f32 = 1.0;
 pub const INVALID_PENALTY: f32 = 0.001;
-pub const REWARD_CLIP: f32 = 1.05; 
+pub const REWARD_CLIP: f32 = 1.05;
 pub const TERMINAL_WIN: f32 = 1.0;
 pub const TERMINAL_LOSS: f32 = -1.0;
 /// Extra terminal reward paid to the *winner only*, scaled by the fraction of
-/// the episode left unplayed (`steps_remaining / EPISODE_STEPS`). Rewards
-/// decisive, early wins; losers are unaffected, so there is never an incentive
-/// to end the game early when behind. Kept small enough that
-/// `TERMINAL_WIN + WIN_TIME_BONUS` (= 1.2) stays under the V3 reward clip (1.5).
-pub const WIN_TIME_BONUS: f32 = 0.2;
+/// the episode *played* (`1 - steps_remaining / EPISODE_STEPS`). Rewards drawn-
+/// out wins: the later the win lands, the larger the bonus (→ `WIN_TIME_BONUS`
+/// at the step cap). Losers are unaffected, so there is never an incentive to
+/// throw a game to extend it. Disabled (0.0) for the clean-baseline run: with
+/// the trainer discount set to γ=1, win-timing is already neutral and the
+/// win/loss terminal is the entire reward signal. Re-enable up to
+/// `V3_REWARD_CLIP − TERMINAL_WIN` to bias toward longer wins.
+pub const WIN_TIME_BONUS: f32 = 0.05;
 /// Temperature for the soft-max aggregation of rival seats in the shaping
 /// potential. The exponent is applied to per-stat *shares*, so it is scale-
 /// invariant across ships / production / planets. Larger → closer to the single

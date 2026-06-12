@@ -58,7 +58,12 @@ fn rand_bucket(choices: &[(u32, f64)]) -> u32 {
     choices.last().unwrap().0
 }
 
-fn inbound_enemy_ships(_env: &OrbitEnv, caches: &StepCaches, planet_idx: usize, player: usize) -> f64 {
+fn inbound_enemy_ships(
+    _env: &OrbitEnv,
+    caches: &StepCaches,
+    planet_idx: usize,
+    player: usize,
+) -> f64 {
     let counts = &caches.inbound[planet_idx];
     let total: u32 = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
     let friendly = if player < 4 { counts[player] } else { 0 };
@@ -66,7 +71,12 @@ fn inbound_enemy_ships(_env: &OrbitEnv, caches: &StepCaches, planet_idx: usize, 
 }
 
 #[allow(dead_code)]
-fn inbound_friendly_ships(_env: &OrbitEnv, caches: &StepCaches, planet_idx: usize, player: usize) -> f64 {
+fn inbound_friendly_ships(
+    _env: &OrbitEnv,
+    caches: &StepCaches,
+    planet_idx: usize,
+    player: usize,
+) -> f64 {
     if player < 4 {
         caches.inbound[planet_idx][player] as f64
     } else {
@@ -79,7 +89,12 @@ fn inbound_friendly_ships(_env: &OrbitEnv, caches: &StepCaches, planet_idx: usiz
 pub struct Noop;
 
 impl RuleAgent for Noop {
-    fn act(&self, _env: &OrbitEnv, _player_id: i32, _caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        _env: &OrbitEnv,
+        _player_id: i32,
+        _caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         Vec::new()
     }
 }
@@ -89,7 +104,12 @@ impl RuleAgent for Noop {
 pub struct NoopTerrible;
 
 impl RuleAgent for NoopTerrible {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         let mut rng = rand::thread_rng();
         if rng.gen::<f64>() < 0.01 {
             Starter { min_ships: 40.0 }.act(env, player_id, caches)
@@ -104,7 +124,12 @@ impl RuleAgent for NoopTerrible {
 pub struct Random;
 
 impl RuleAgent for Random {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -148,7 +173,12 @@ pub struct Starter {
 }
 
 impl RuleAgent for Starter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -187,7 +217,12 @@ pub struct RandStarter {
 }
 
 impl RuleAgent for RandStarter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         let mut rng = rand::thread_rng();
         if rng.gen::<f64>() < self.starter_prob {
             Starter { min_ships: 40.0 }.act(env, player_id, caches)
@@ -202,7 +237,12 @@ impl RuleAgent for RandStarter {
 pub struct FarthestTarget;
 
 impl RuleAgent for FarthestTarget {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -236,7 +276,12 @@ impl RuleAgent for FarthestTarget {
 pub struct WeakestSource;
 
 impl RuleAgent for WeakestSource {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -284,7 +329,12 @@ impl RuleAgent for WeakestSource {
 pub struct StrongestEnemySuicide;
 
 impl RuleAgent for StrongestEnemySuicide {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -323,20 +373,22 @@ impl RuleAgent for StrongestEnemySuicide {
 pub struct CenterObsessed;
 
 impl RuleAgent for CenterObsessed {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
         let player = player_id as usize;
 
-        let closest_to_center = caches.enemy[player]
-            .iter()
-            .copied()
-            .min_by(|&a, &b| {
-                dist_to_center(&env.planets[a])
-                    .partial_cmp(&dist_to_center(&env.planets[b]))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+        let closest_to_center = caches.enemy[player].iter().copied().min_by(|&a, &b| {
+            dist_to_center(&env.planets[a])
+                .partial_cmp(&dist_to_center(&env.planets[b]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         let Some(tgt_idx) = closest_to_center else {
             return Vec::new();
@@ -360,7 +412,12 @@ impl RuleAgent for CenterObsessed {
 pub struct EdgeObsessed;
 
 impl RuleAgent for EdgeObsessed {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -372,14 +429,11 @@ impl RuleAgent for EdgeObsessed {
             if src.ships < 1.0 {
                 continue;
             }
-            let best = caches.enemy[player]
-                .iter()
-                .copied()
-                .max_by(|&a, &b| {
-                    dist_to_center(&env.planets[a])
-                        .partial_cmp(&dist_to_center(&env.planets[b]))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                });
+            let best = caches.enemy[player].iter().copied().max_by(|&a, &b| {
+                dist_to_center(&env.planets[a])
+                    .partial_cmp(&dist_to_center(&env.planets[b]))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
             if let Some(tgt_idx) = best {
                 let angle = nearest_target_angle(env, src_idx, tgt_idx);
                 moves.push((src.id, angle, src.ships * 0.25));
@@ -394,7 +448,12 @@ impl RuleAgent for EdgeObsessed {
 pub struct OneShipNeutral;
 
 impl RuleAgent for OneShipNeutral {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -409,7 +468,9 @@ impl RuleAgent for OneShipNeutral {
             let best = caches.enemy[player]
                 .iter()
                 .copied()
-                .filter(|&i| is_neutral(&env.planets[i]) && is_static_target(&env.planets[i], player))
+                .filter(|&i| {
+                    is_neutral(&env.planets[i]) && is_static_target(&env.planets[i], player)
+                })
                 .min_by(|&a, &b| {
                     let da = dist(src.x, src.y, env.planets[a].x, env.planets[a].y);
                     let db = dist(src.x, src.y, env.planets[b].x, env.planets[b].y);
@@ -429,7 +490,12 @@ impl RuleAgent for OneShipNeutral {
 pub struct OneShipEnemy;
 
 impl RuleAgent for OneShipEnemy {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -464,7 +530,12 @@ impl RuleAgent for OneShipEnemy {
 pub struct Opener;
 
 impl RuleAgent for Opener {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -518,7 +589,12 @@ impl RuleAgent for Opener {
 pub struct OneMorePlanetShuttle;
 
 impl RuleAgent for OneMorePlanetShuttle {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -551,7 +627,9 @@ impl RuleAgent for OneMorePlanetShuttle {
             let best = caches.enemy[player]
                 .iter()
                 .copied()
-                .filter(|&i| is_neutral(&env.planets[i]) && is_static_target(&env.planets[i], player))
+                .filter(|&i| {
+                    is_neutral(&env.planets[i]) && is_static_target(&env.planets[i], player)
+                })
                 .min_by(|&a, &b| {
                     let da = dist(src.x, src.y, env.planets[a].x, env.planets[a].y);
                     let db = dist(src.x, src.y, env.planets[b].x, env.planets[b].y);
@@ -587,7 +665,12 @@ impl RuleAgent for OneMorePlanetShuttle {
 pub struct GreedyNeutralStarter;
 
 impl RuleAgent for GreedyNeutralStarter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -632,7 +715,12 @@ impl RuleAgent for GreedyNeutralStarter {
 pub struct HighProdStarter;
 
 impl RuleAgent for HighProdStarter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -640,7 +728,12 @@ impl RuleAgent for HighProdStarter {
         let mut rng = rand::thread_rng();
         let min_ships: f64 = rng.gen_range(50.0..130.0);
 
-        let total_prod: f64 = env.planets.iter().map(|p| p.production).sum::<f64>().max(1.0);
+        let total_prod: f64 = env
+            .planets
+            .iter()
+            .map(|p| p.production)
+            .sum::<f64>()
+            .max(1.0);
         let mut moves = Vec::new();
 
         for &src_idx in &caches.mine[player] {
@@ -653,8 +746,7 @@ impl RuleAgent for HighProdStarter {
                 let tgt = &env.planets[tgt_idx];
                 let d = dist(src.x, src.y, tgt.x, tgt.y);
                 let prod_share = tgt.production / total_prod;
-                let score = 1.80 * prod_share + 1.20 * tgt.production
-                    - 0.15 * d * d / 2500.0;
+                let score = 1.80 * prod_share + 1.20 * tgt.production - 0.15 * d * d / 2500.0;
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {
                     best = Some((tgt_idx, score));
                 }
@@ -673,7 +765,12 @@ impl RuleAgent for HighProdStarter {
 pub struct SafeReserveStarter;
 
 impl RuleAgent for SafeReserveStarter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -695,8 +792,7 @@ impl RuleAgent for SafeReserveStarter {
                     continue;
                 }
                 let d = dist(src.x, src.y, tgt.x, tgt.y);
-                let score = 0.90 * tgt.production
-                    - 0.70 * d * d / 2500.0;
+                let score = 0.90 * tgt.production - 0.70 * d * d / 2500.0;
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {
                     best = Some((tgt_idx, score));
                 }
@@ -716,7 +812,12 @@ impl RuleAgent for SafeReserveStarter {
 pub struct MultiSourceFocusStarter;
 
 impl RuleAgent for MultiSourceFocusStarter {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -762,7 +863,12 @@ impl RuleAgent for MultiSourceFocusStarter {
 pub struct AntiStarterDefender;
 
 impl RuleAgent for AntiStarterDefender {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -809,7 +915,12 @@ impl RuleAgent for AntiStarterDefender {
 pub struct AntiNeutralRusher;
 
 impl RuleAgent for AntiNeutralRusher {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -832,9 +943,7 @@ impl RuleAgent for AntiNeutralRusher {
                 }
                 let d = dist(src.x, src.y, tgt.x, tgt.y);
                 let enemy_in = inbound_enemy_ships(env, caches, tgt_idx, player);
-                let score = 1.10 * tgt.production
-                    + 0.70 * enemy_in
-                    - 0.45 * d * d / 2500.0;
+                let score = 1.10 * tgt.production + 0.70 * enemy_in - 0.45 * d * d / 2500.0;
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {
                     best = Some((tgt_idx, score));
                 }
@@ -854,7 +963,12 @@ impl RuleAgent for AntiNeutralRusher {
 pub struct TrapWeakSource;
 
 impl RuleAgent for TrapWeakSource {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -894,7 +1008,12 @@ impl RuleAgent for TrapWeakSource {
 pub struct CenterController;
 
 impl RuleAgent for CenterController {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -914,9 +1033,7 @@ impl RuleAgent for CenterController {
                 let tgt = &env.planets[tgt_idx];
                 let d = dist(src.x, src.y, tgt.x, tgt.y);
                 let dtc = dist_to_center(tgt);
-                let score = -1.20 * dtc / 2500.0
-                    - 0.20 * d * d / 2500.0
-                    + 0.55 * tgt.production;
+                let score = -1.20 * dtc / 2500.0 - 0.20 * d * d / 2500.0 + 0.55 * tgt.production;
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {
                     best = Some((tgt_idx, score));
                 }
@@ -936,7 +1053,12 @@ impl RuleAgent for CenterController {
 pub struct EdgeRaider;
 
 impl RuleAgent for EdgeRaider {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -956,9 +1078,7 @@ impl RuleAgent for EdgeRaider {
                 let tgt = &env.planets[tgt_idx];
                 let d = dist(src.x, src.y, tgt.x, tgt.y);
                 let dtc = dist_to_center(tgt);
-                let score = 1.30 * dtc / 2500.0
-                    + 0.45 * tgt.production
-                    - 0.05 * d * d / 2500.0;
+                let score = 1.30 * dtc / 2500.0 + 0.45 * tgt.production - 0.05 * d * d / 2500.0;
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {
                     best = Some((tgt_idx, score));
                 }
@@ -978,7 +1098,12 @@ impl RuleAgent for EdgeRaider {
 pub struct PressureBalancer;
 
 impl RuleAgent for PressureBalancer {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -994,7 +1119,8 @@ impl RuleAgent for PressureBalancer {
         let ship_share = my_ships / total_ships;
         let prod_share = my_prod / total_prod;
 
-        let ahead = ship_share > rng.gen_range(0.30..0.40) || prod_share > rng.gen_range(0.30..0.45);
+        let ahead =
+            ship_share > rng.gen_range(0.30..0.40) || prod_share > rng.gen_range(0.30..0.45);
         let behind = ship_share < rng.gen_range(0.15..0.25);
 
         let mut moves = Vec::new();
@@ -1026,8 +1152,7 @@ impl RuleAgent for PressureBalancer {
                 } else if behind {
                     1.25 * tgt.production - 0.55 * d * d / 2500.0
                 } else {
-                    0.75 * tgt.production - 0.35 * d * d / 2500.0
-                        + rng.gen_range(-0.05..0.05)
+                    0.75 * tgt.production - 0.35 * d * d / 2500.0 + rng.gen_range(-0.05..0.05)
                 };
 
                 if best.map(|(_, bs)| score > bs).unwrap_or(true) {

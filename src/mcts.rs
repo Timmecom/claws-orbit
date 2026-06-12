@@ -1,8 +1,9 @@
 use crate::env::{OrbitEnv, ACTION_DIM, MAX_ACTIONS};
 use crate::env_v3::{
     BoardSpec, V3StepCaches, V3_ACTION_DIM, V3_ACTION_LOGITS_PER_PLANET, V3_LAUNCH_CHOICES,
-    V3_MAX_NORMAL_PLANETS, V3_OBS_DIM, V3_SHIP_BUCKETS, V3_TARGET_INDEX_DIM,
+    V3_MAX_NORMAL_PLANETS, V3_OBS_DIM, V3_SHIP_BUCKETS, V3_SOURCE_MODE_PCTS, V3_TARGET_INDEX_DIM,
 };
+use crate::eval;
 use crate::rule_agents;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
@@ -15,6 +16,11 @@ pub struct MctsConfig {
     pub rollout_type: u8,
     pub seed: u64,
     pub opponent_agent: String,
+    pub candidate_rule_agent: String,
+    /// Skip evaluating candidates whose action row is identical to an earlier
+    /// one. Only valid when rollouts are deterministic: duplicates would get
+    /// different rollout seeds, so stochastic rollouts must keep them.
+    pub dedup_candidates: bool,
 }
 
 pub struct MctsResult {
@@ -28,6 +34,8 @@ pub struct CandidateObservationResult {
     pub candidate_actions: Vec<f32>,
     pub immediate_obs: Vec<f32>,
     pub rollout_obs: Vec<f32>,
+    pub immediate_eval: Vec<eval::EvalBreakdown>,
+    pub rollout_eval: Vec<eval::EvalBreakdown>,
     pub immediate_terminal: Vec<bool>,
     pub rollout_terminal: Vec<bool>,
     pub immediate_rewards: Vec<f32>,
@@ -46,6 +54,109 @@ struct PlanetDistribution {
 
 struct CandidateAction {
     action_row: Vec<f32>,
+}
+
+fn angle_delta(a: f64, b: f64) -> f64 {
+    let two_pi = std::f64::consts::PI * 2.0;
+    let mut d = (a - b).rem_euclid(two_pi);
+    if d > std::f64::consts::PI {
+        d = two_pi - d;
+    }
+    d
+}
+
+fn nearest_source_pct_bucket(ships: f64, source_ships: f64) -> usize {
+    if source_ships <= 0.0 {
+        return 0;
+    }
+    let frac = (ships / source_ships).clamp(0.0, 1.0);
+    let mut best = 0usize;
+    let mut best_delta = f64::INFINITY;
+    for (idx, pct) in V3_SOURCE_MODE_PCTS.iter().copied().enumerate() {
+        let delta = (frac - pct).abs();
+        if delta < best_delta {
+            best = idx;
+            best_delta = delta;
+        }
+    }
+    best
+}
+
+fn rule_agent_candidate(
+    env: &OrbitEnv,
+    board_spec: &BoardSpec,
+    player_id: i32,
+    agent_name: &str,
+) -> Option<Vec<f32>> {
+    if agent_name.is_empty() || player_id < 0 || player_id as usize >= env.num_agents {
+        return None;
+    }
+
+    let p_idx = player_id as usize;
+    let caches = env.compute_v3_step_caches(board_spec);
+    let mine = &caches.mine[p_idx];
+    let enemy = &caches.enemy[p_idx];
+    let mut agent = rule_agents::get_rule_agent(agent_name);
+    let moves = agent.act(env, player_id, &caches.base);
+    if moves.is_empty() {
+        return None;
+    }
+
+    let mut out = vec![0.0f32; V3_ACTION_DIM];
+    for (src_id, angle, ships) in moves.into_iter().take(V3_MAX_NORMAL_PLANETS) {
+        let Some(src_slot) = mine
+            .iter()
+            .take(V3_MAX_NORMAL_PLANETS)
+            .position(|&idx| env.planets[idx].id == src_id)
+        else {
+            continue;
+        };
+        let src_idx = mine[src_slot];
+        let src = &env.planets[src_idx];
+        if src.ships < 1.0 || ships <= 0.0 {
+            continue;
+        }
+
+        let mut best_target: Option<(usize, f64)> = None;
+        for (target_slot, &tgt_idx) in mine.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+            if tgt_idx == src_idx {
+                continue;
+            }
+            let (route_angle, _) = rule_agents::lead_target_angle(env, src_idx, tgt_idx, ships);
+            let delta = angle_delta(angle, route_angle);
+            if best_target.map_or(true, |(_, best)| delta < best) {
+                best_target = Some((target_slot, delta));
+            }
+        }
+        for (enemy_slot, &tgt_idx) in enemy.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
+            let (route_angle, _) = rule_agents::lead_target_angle(env, src_idx, tgt_idx, ships);
+            let delta = angle_delta(angle, route_angle);
+            let target_slot = V3_MAX_NORMAL_PLANETS + enemy_slot;
+            if best_target.map_or(true, |(_, best)| delta < best) {
+                best_target = Some((target_slot, delta));
+            }
+        }
+
+        let Some((target_slot, _)) = best_target else {
+            continue;
+        };
+        out[src_slot * 3] = 2.0;
+        out[src_slot * 3 + 1] = target_slot as f32;
+        out[src_slot * 3 + 2] = nearest_source_pct_bucket(ships, src.ships) as f32;
+    }
+
+    if out.chunks_exact(3).any(|row| row[0] > 0.0) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn push_candidate_if_new(candidates: &mut Vec<CandidateAction>, action_row: Vec<f32>) {
+    if candidates.iter().any(|c| c.action_row == action_row) {
+        return;
+    }
+    candidates.push(CandidateAction { action_row });
 }
 
 fn masked_softmax(logits: &[f32], mask: Option<&[f32]>, out: &mut [f32]) {
@@ -222,6 +333,9 @@ fn sampled_candidate(
 }
 
 fn generate_candidates(
+    env: &OrbitEnv,
+    board_spec: &BoardSpec,
+    player_id: i32,
     dists: &[PlanetDistribution],
     config: &MctsConfig,
     rng: &mut ChaCha8Rng,
@@ -238,6 +352,22 @@ fn generate_candidates(
     candidates.push(CandidateAction {
         action_row: greedy.clone(),
     });
+
+    // Rule-agent candidates, in priority order. `candidate_rule_agent` is a
+    // comma-separated list (e.g. "producer,penguin"); each name contributes one
+    // candidate, inserted right after greedy so list order == candidate rank.
+    for rule_name in config.candidate_rule_agent.split(',') {
+        let rule_name = rule_name.trim();
+        if rule_name.is_empty() {
+            continue;
+        }
+        if candidates.len() >= config.num_candidates {
+            break;
+        }
+        if let Some(rule_row) = rule_agent_candidate(env, board_spec, player_id, rule_name) {
+            push_candidate_if_new(&mut candidates, rule_row);
+        }
+    }
 
     if candidates.len() < config.num_candidates {
         candidates.push(CandidateAction {
@@ -375,55 +505,14 @@ fn fill_random_actions(
     }
 }
 
-fn score_state(env: &OrbitEnv, player_id: i32) -> f32 {
-    let pid = player_id as usize;
-    let mut my_ships = 0.0_f64;
-    let mut my_prod = 0.0_f64;
-    let mut total_ships = 0.0_f64;
-    let mut total_prod = 0.0_f64;
-
-    for planet in &env.planets {
-        total_ships += planet.ships;
-        total_prod += planet.production;
-        if planet.owner == player_id {
-            my_ships += planet.ships;
-            my_prod += planet.production;
-        }
-    }
-    for fleet in &env.fleets {
-        total_ships += fleet.ships;
-        if fleet.owner == player_id {
-            my_ships += fleet.ships;
-        }
-    }
-
-    if total_ships <= 0.0 && total_prod <= 0.0 {
-        return 0.0;
-    }
-
-    let ship_ratio = if total_ships > 0.0 {
-        my_ships / total_ships
-    } else {
-        0.0
-    };
-    let prod_ratio = if total_prod > 0.0 {
-        my_prod / total_prod
-    } else {
-        0.0
-    };
-
-    // Combine: heavier weight on production (long-term advantage)
-    let score = 0.4 * ship_ratio + 0.6 * prod_ratio;
-    // Map to [-1, 1] range (0.5 = even, scaled by num_agents expected share)
-    let num_agents = env.num_agents as f32;
-    let expected_share = 1.0 / num_agents;
-    ((score as f32) - expected_share) / expected_share
+fn score_state(env: &OrbitEnv, board_spec: &BoardSpec, player_id: i32) -> f32 {
+    eval::advanced_score_state(env, &board_spec, player_id)
 }
 
 fn rollout(env: &mut OrbitEnv, player_id: i32, config: &MctsConfig, board_spec: &BoardSpec) -> f32 {
     let horizon = config.rollout_horizon;
 
-    let rule_agent = rule_agents::get_rule_agent(&config.opponent_agent);
+    let mut rule_agent = rule_agents::get_rule_agent(&config.opponent_agent);
     let mut moves = Vec::with_capacity(MAX_ACTIONS);
 
     for _step in 0..horizon {
@@ -459,7 +548,7 @@ fn rollout(env: &mut OrbitEnv, player_id: i32, config: &MctsConfig, board_spec: 
     if env.done {
         env.rewards[player_id as usize]
     } else {
-        score_state(env, player_id)
+        score_state(env, board_spec, player_id)
     }
 }
 
@@ -512,7 +601,7 @@ fn evaluate_candidate(
         if env_clone.done {
             total_value += env_clone.rewards[player_id as usize];
         } else if config.rollout_horizon == 0 {
-            total_value += score_state(&env_clone, player_id);
+            total_value += score_state(&env_clone, board_spec, player_id);
         } else {
             // Use a distinct seed per rollout to get diverse outcomes
             use rand::SeedableRng;
@@ -540,7 +629,7 @@ fn build_opponent_buffers(
         }
     }
 
-    let rule_agent = rule_agents::get_rule_agent(opponent_agent);
+    let mut rule_agent = rule_agents::get_rule_agent(opponent_agent);
     let mut moves = Vec::with_capacity(MAX_ACTIONS);
     for p in 0..num_agents {
         if p as i32 == player_id {
@@ -567,12 +656,29 @@ pub fn candidate_observations(
     use rand::SeedableRng;
     let mut rng = ChaCha8Rng::seed_from_u64(config.seed);
     let dists = decode_planet_distributions(logits, target_mask);
-    let candidates = generate_candidates(&dists, config, &mut rng);
+    let mut candidates = generate_candidates(env, board_spec, player_id, &dists, config, &mut rng);
+    if config.dedup_candidates {
+        let mut unique: Vec<CandidateAction> = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
+            push_candidate_if_new(&mut unique, candidate.action_row);
+        }
+        candidates = unique;
+    }
     let k = candidates.len();
     let num_agents = env.num_agents;
     let opponent_bufs = build_opponent_buffers(env, board_spec, player_id, &config.opponent_agent);
 
-    let rows: Vec<(Vec<f32>, Vec<f32>, Vec<f32>, bool, bool, f32, f32)> = candidates
+    let rows: Vec<(
+        Vec<f32>,
+        Vec<f32>,
+        Vec<f32>,
+        eval::EvalBreakdown,
+        eval::EvalBreakdown,
+        bool,
+        bool,
+        f32,
+        f32,
+    )> = candidates
         .par_iter()
         .enumerate()
         .map(|(idx, candidate)| {
@@ -612,6 +718,13 @@ pub fn candidate_observations(
             let mut immediate_obs = vec![0.0f32; V3_OBS_DIM];
             let immediate_caches = env_clone.compute_v3_step_caches(board_spec);
             env_clone.write_v3_observation(player_id, &mut immediate_obs, &immediate_caches);
+            let immediate_eval = eval::advanced_eval(
+                &env_clone,
+                Some(board_spec),
+                Some(&immediate_caches),
+                player_id as usize,
+                eval::AdvancedEvalConfig::default(),
+            );
 
             if !env_clone.done && config.rollout_horizon > 0 {
                 env_clone.opp_rng =
@@ -623,6 +736,8 @@ pub fn candidate_observations(
                     rollout_type: config.rollout_type,
                     seed: config.seed.wrapping_add((idx as u64) * 1000),
                     opponent_agent: config.opponent_agent.clone(),
+                    candidate_rule_agent: config.candidate_rule_agent.clone(),
+                    dedup_candidates: config.dedup_candidates,
                 };
                 let _ = rollout(&mut env_clone, player_id, &rollout_config, board_spec);
             }
@@ -632,11 +747,20 @@ pub fn candidate_observations(
             let mut rollout_obs = vec![0.0f32; V3_OBS_DIM];
             let rollout_caches = env_clone.compute_v3_step_caches(board_spec);
             env_clone.write_v3_observation(player_id, &mut rollout_obs, &rollout_caches);
+            let rollout_eval = eval::advanced_eval(
+                &env_clone,
+                Some(board_spec),
+                Some(&rollout_caches),
+                player_id as usize,
+                eval::AdvancedEvalConfig::default(),
+            );
 
             (
                 candidate.action_row.clone(),
                 immediate_obs,
                 rollout_obs,
+                immediate_eval,
+                rollout_eval,
                 immediate_terminal,
                 rollout_terminal,
                 immediate_reward,
@@ -648,14 +772,29 @@ pub fn candidate_observations(
     let mut candidate_actions = Vec::with_capacity(k * V3_ACTION_DIM);
     let mut immediate_obs = Vec::with_capacity(k * V3_OBS_DIM);
     let mut rollout_obs = Vec::with_capacity(k * V3_OBS_DIM);
+    let mut immediate_eval = Vec::with_capacity(k);
+    let mut rollout_eval = Vec::with_capacity(k);
     let mut immediate_terminal = Vec::with_capacity(k);
     let mut rollout_terminal = Vec::with_capacity(k);
     let mut immediate_rewards = Vec::with_capacity(k);
     let mut rollout_rewards = Vec::with_capacity(k);
-    for (action, imm_obs, roll_obs, imm_done, roll_done, imm_reward, roll_reward) in rows {
+    for (
+        action,
+        imm_obs,
+        roll_obs,
+        imm_eval,
+        roll_eval,
+        imm_done,
+        roll_done,
+        imm_reward,
+        roll_reward,
+    ) in rows
+    {
         candidate_actions.extend(action);
         immediate_obs.extend(imm_obs);
         rollout_obs.extend(roll_obs);
+        immediate_eval.push(imm_eval);
+        rollout_eval.push(roll_eval);
         immediate_terminal.push(imm_done);
         rollout_terminal.push(roll_done);
         immediate_rewards.push(imm_reward);
@@ -666,6 +805,8 @@ pub fn candidate_observations(
         candidate_actions,
         immediate_obs,
         rollout_obs,
+        immediate_eval,
+        rollout_eval,
         immediate_terminal,
         rollout_terminal,
         immediate_rewards,
@@ -688,7 +829,7 @@ pub fn mcts_lookahead(
     let dists = decode_planet_distributions(logits, target_mask);
 
     // 2. Generate K candidate actions
-    let candidates = generate_candidates(&dists, config, &mut rng);
+    let candidates = generate_candidates(env, board_spec, player_id, &dists, config, &mut rng);
 
     // 3. Compute opponent actions (rule agent)
     let num_agents = env.num_agents;
@@ -712,6 +853,8 @@ pub fn mcts_lookahead(
                     rollout_type: config.rollout_type,
                     seed: config.seed.wrapping_add((idx as u64) * 1000),
                     opponent_agent: config.opponent_agent.clone(),
+                    candidate_rule_agent: config.candidate_rule_agent.clone(),
+                    dedup_candidates: config.dedup_candidates,
                 },
                 num_agents,
             )

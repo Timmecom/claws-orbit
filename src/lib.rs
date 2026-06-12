@@ -1,5 +1,6 @@
 mod env;
 mod env_v3;
+mod eval;
 mod gen;
 mod mcts;
 mod rule_agents;
@@ -20,12 +21,12 @@ use rayon::prelude::*;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use env_v3::{
-    zero_v3_non_core_observation, BoardSpec, V3CacheProfile, V3_ACTION_DIM,
-    V3_ACTION_CHANNELS, V3_ACTION_LOGITS_PER_PLANET, V3_BOARDSPEC_FEATS, V3_ENEMY_PLANET_BLOCK,
-    V3_EXPANSION_FEATS,
+    zero_v3_non_core_observation, BoardSpec, V3CacheProfile, V3_ACTION_CHANNELS, V3_ACTION_DIM,
+    V3_ACTION_LOGITS_PER_PLANET, V3_BOARDSPEC_FEATS, V3_ENEMY_PLANET_BLOCK, V3_EXPANSION_FEATS,
     V3_GLOBAL_FEATS, V3_INVALID_PENALTY, V3_LAUNCH_CHOICES, V3_MAX_EXPANSION_CANDIDATES,
     V3_MAX_NORMAL_PLANETS, V3_MY_PLANET_BLOCK, V3_OBS_DIM, V3_PLANET_FEATS, V3_PLAYER_FEATS,
     V3_QUADRANT_FEATS, V3_REWARD_CLIP, V3_SHAPING_GAMMA, V3_SHAPING_SCALE, V3_SHIP_BUCKETS,
@@ -37,12 +38,50 @@ use env_v3::{
 /// how many tiny fleets are airborne — it cannot saturate `V3_REWARD_CLIP` and
 /// swamp the terminal/shaping signal.
 const V3_ANTI_DRIZZLE_SOFTCAP_K: f32 = 8.0;
+const V3_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 
-/// Assemble one V3 learner reward: `terminal + β(γΦ′−Φ) − invalid − λ·tanh(Σw/K)`,
-/// clamped to `±V3_REWARD_CLIP`. `drizzle_weight` is the learner seat's
+fn mirror_rule_action_buffer_2p(
+    env: &OrbitEnv,
+    source: &[f64; ACTION_DIM],
+    destination: &mut [f64; ACTION_DIM],
+) {
+    for slot in 0..MAX_ACTIONS {
+        let base = slot * 3;
+        destination[base] = -1.0;
+        destination[base + 1] = 0.0;
+        destination[base + 2] = 0.0;
+        if source[base] < 0.0 || source[base + 2] < 1.0 {
+            continue;
+        }
+        let Some(source_id) =
+            crate::rule_agents::mirrored_source_id_2p(env, source[base] as usize)
+        else {
+            continue;
+        };
+        destination[base] = source_id as f64;
+        destination[base + 1] = crate::rule_agents::canonicalize_action_angle(
+            env,
+            1,
+            source[base + 1] + std::f64::consts::PI,
+        );
+        destination[base + 2] = source[base + 2];
+    }
+}
+
+/// Per-step "survival" reward paid to the learner on every alive (non-terminal)
+/// step (`c·(1−γ^T)/(1−γ)` accumulated; a length incentive that, unlike a
+/// terminal bonus, is not cancelled by discounting). Disabled (0.0) for the
+/// clean-baseline run — re-enable to incentivize longer games; ~0.001–0.003 is
+/// the useful band (above ~0.0015 a winning agent starts stalling to farm it).
+const V3_SURVIVAL_REWARD: f32 = 0.0;
+
+/// Assemble one V3 learner reward:
+/// `terminal + β(γΦ′−Φ) − invalid − λ·tanh(Σw/K) + survival`, clamped to
+/// `±V3_REWARD_CLIP`. `drizzle_weight` is the learner seat's
 /// `drizzle_weight_per` from the post-step caches. With `anti_drizzle_lambda == 0.0`
-/// (the default) the final term vanishes and the result is bit-identical to the
-/// previous inline formula.
+/// (the default) the drizzle term vanishes. `survival` is `V3_SURVIVAL_REWARD`
+/// on alive steps and 0 on the terminal step (detected via `terminal == 0.0`,
+/// which holds because the done step always carries a nonzero ±win/loss value).
 #[inline]
 fn assemble_v3_reward(
     terminal: f32,
@@ -60,7 +99,17 @@ fn assemble_v3_reward(
     } else {
         0.0
     };
-    (terminal + dense - invalid - drizzle).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP)
+    // Per-step survival reward, paid only on alive (non-terminal) steps. The
+    // call sites pass `terminal == 0.0` for every non-terminal step and a
+    // strictly nonzero win/loss value (±1 ± bonus) on the done step, so this
+    // branch selects living steps without threading a `done` flag through every
+    // stepping path.
+    let survival = if terminal == 0.0 {
+        V3_SURVIVAL_REWARD
+    } else {
+        0.0
+    };
+    (terminal + dense - invalid - drizzle + survival).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP)
 }
 
 /// Free-standing point-to-segment distance function mirroring
@@ -2230,6 +2279,67 @@ fn write_v3_observation_maybe_core_only(
     }
 }
 
+struct TrainingRuleAgent {
+    agent: Box<dyn crate::rule_agents::RuleAgent>,
+    act_calls: u64,
+    reset_calls: u64,
+}
+
+impl TrainingRuleAgent {
+    fn new(name: &str) -> Self {
+        Self {
+            agent: crate::rule_agents::get_rule_agent(name),
+            act_calls: 0,
+            reset_calls: 0,
+        }
+    }
+
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
+        self.act_calls = self.act_calls.saturating_add(1);
+        self.agent.act(env, player_id, caches)
+    }
+
+    fn act_into(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+        out: &mut Vec<(usize, f64, f64)>,
+    ) {
+        self.act_calls = self.act_calls.saturating_add(1);
+        self.agent.act_into(env, player_id, caches, out);
+    }
+
+    fn reset(&mut self) {
+        self.reset_calls = self.reset_calls.saturating_add(1);
+        self.agent.reset();
+    }
+}
+
+#[derive(Default)]
+struct TrainingRuleAgentStore {
+    agents: HashMap<(usize, String), TrainingRuleAgent>,
+}
+
+impl TrainingRuleAgentStore {
+    fn get_or_insert(&mut self, seat: usize, name: &str) -> &mut TrainingRuleAgent {
+        self.agents
+            .entry((seat, name.to_owned()))
+            .or_insert_with(|| TrainingRuleAgent::new(name))
+    }
+
+    fn reset_all(&mut self) {
+        for agent in self.agents.values_mut() {
+            agent.reset();
+        }
+    }
+}
+
 #[pyclass]
 pub struct VectorizedOrbitWarsV3 {
     envs: Vec<OrbitEnv>,
@@ -2253,6 +2363,9 @@ pub struct VectorizedOrbitWarsV3 {
     opponent_pool: RustOpponentPool,
     cached_rule_agents: Vec<Box<dyn crate::rule_agents::RuleAgent>>,
     cached_rule_agent_names: Vec<String>,
+    training_rule_agents: Vec<Mutex<TrainingRuleAgentStore>>,
+    arena_rule_agents:
+        Vec<Mutex<HashMap<(usize, String), Box<dyn crate::rule_agents::RuleAgent>>>>,
 }
 
 impl VectorizedOrbitWarsV3 {
@@ -2349,6 +2462,12 @@ impl VectorizedOrbitWarsV3 {
                 .zip(self.envs.par_iter())
                 .for_each(|(spec, env)| *spec = env.compute_board_spec_v3());
         });
+        for store in &self.training_rule_agents {
+            store
+                .lock()
+                .expect("training rule-agent mutex poisoned")
+                .reset_all();
+        }
     }
 
     fn fill_current_all_obs(&self, py: Python<'_>, obs: &mut [f32]) {
@@ -2499,7 +2618,7 @@ impl VectorizedOrbitWarsV3 {
                         );
                         opi += 1;
                     }
-            });
+                });
         });
     }
 
@@ -2560,6 +2679,330 @@ impl VectorizedOrbitWarsV3 {
                     }
                 });
         });
+    }
+
+    fn v3_board_spec_dict<'py>(
+        &self,
+        py: Python<'py>,
+        board_spec: &BoardSpec,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new(py);
+        dict.set_item("economy_cluster", board_spec.economy_cluster)?;
+        dict.set_item("orbit_cluster", board_spec.orbit_cluster)?;
+        dict.set_item("spatial_cluster", board_spec.spatial_cluster)?;
+        dict.set_item("economy_distances", board_spec.economy_distances.to_vec())?;
+        dict.set_item("orbit_distances", board_spec.orbit_distances.to_vec())?;
+        dict.set_item("spatial_distances", board_spec.spatial_distances.to_vec())?;
+        dict.set_item("raw", board_spec.raw.to_vec())?;
+        dict.set_item(
+            "player_raw",
+            board_spec
+                .player_raw
+                .iter()
+                .map(|row| row.to_vec())
+                .collect::<Vec<Vec<f64>>>(),
+        )?;
+        Ok(dict)
+    }
+
+    fn v3_snapshot_dict<'py>(
+        &self,
+        py: Python<'py>,
+        env_idx: usize,
+        env: &OrbitEnv,
+        board_spec: &BoardSpec,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new(py);
+        dict.set_item("schema_version", V3_SNAPSHOT_SCHEMA_VERSION)?;
+        dict.set_item("env_index", env_idx)?;
+        dict.set_item("num_agents", self.num_agents)?;
+        dict.set_item("auto_reset", self.auto_reset)?;
+        dict.set_item("v3_fast_math", self.v3_fast_math)?;
+        dict.set_item("v3_core_only_obs", self.v3_core_only_obs)?;
+        dict.set_item("step_count", env.step_count)?;
+        dict.set_item("angular_velocity", env.angular_velocity)?;
+        dict.set_item("next_fleet_id", env.next_fleet_id)?;
+        dict.set_item("next_planet_id", env.next_planet_id)?;
+        dict.set_item("episode_seed", env.episode_seed)?;
+        dict.set_item("next_reset_seed", env.next_reset_seed)?;
+        dict.set_item("done", env.done)?;
+        dict.set_item("rewards", env.rewards.clone())?;
+        dict.set_item("phi_prev", env.phi_prev.clone())?;
+        dict.set_item("prod_per_planet_initial", env.prod_per_planet_initial)?;
+        dict.set_item("drizzle_phi_coef", env.drizzle_phi_coef)?;
+        dict.set_item("board_spec", self.v3_board_spec_dict(py, board_spec)?)?;
+        dict.set_item(
+            "opp_rng_state_json",
+            serde_json::to_string(&env.opp_rng).map_err(|exc| {
+                PyValueError::new_err(format!("failed to serialize opponent RNG: {exc}"))
+            })?,
+        )?;
+        dict.set_item(
+            "planets",
+            env.planets
+                .iter()
+                .map(|p| {
+                    (
+                        p.id,
+                        p.owner,
+                        p.x,
+                        p.y,
+                        p.radius,
+                        p.ships,
+                        p.production,
+                        p.init_x,
+                        p.init_y,
+                        p.is_comet,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        dict.set_item("initial_planets", env.initial_planets.clone())?;
+        dict.set_item(
+            "fleets",
+            env.fleets
+                .iter()
+                .map(|f| (f.id, f.owner, f.x, f.y, f.angle, f.from_planet_id, f.ships))
+                .collect::<Vec<_>>(),
+        )?;
+        dict.set_item(
+            "comets",
+            env.comets
+                .iter()
+                .map(|g| (g.planet_ids.clone(), g.paths.clone(), g.path_index))
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(dict)
+    }
+
+    fn get_snapshot_item<'py, T>(&self, dict: &Bound<'py, PyDict>, name: &str) -> PyResult<T>
+    where
+        T: FromPyObject<'py>,
+    {
+        dict.get_item(name)?
+            .ok_or_else(|| PyValueError::new_err(format!("snapshot missing {name}")))?
+            .extract::<T>()
+    }
+
+    fn array4_from_vec(values: Vec<f64>, name: &str) -> PyResult<[f64; 4]> {
+        if values.len() != 4 {
+            return Err(PyValueError::new_err(format!(
+                "{name} must have length 4, got {}",
+                values.len()
+            )));
+        }
+        Ok([values[0], values[1], values[2], values[3]])
+    }
+
+    fn array10_from_vec(values: Vec<f64>, name: &str) -> PyResult<[f64; 10]> {
+        if values.len() != 10 {
+            return Err(PyValueError::new_err(format!(
+                "{name} must have length 10, got {}",
+                values.len()
+            )));
+        }
+        Ok([
+            values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7],
+            values[8], values[9],
+        ])
+    }
+
+    fn extract_v3_board_spec(&self, dict: &Bound<'_, PyDict>) -> PyResult<BoardSpec> {
+        let player_rows: Vec<Vec<f64>> = self.get_snapshot_item(dict, "player_raw")?;
+        if player_rows.len() != 4 {
+            return Err(PyValueError::new_err(format!(
+                "player_raw must have 4 rows, got {}",
+                player_rows.len()
+            )));
+        }
+        let mut player_raw = [[0.0f64; 10]; 4];
+        for (idx, row) in player_rows.into_iter().enumerate() {
+            player_raw[idx] = Self::array10_from_vec(row, "player_raw row")?;
+        }
+        Ok(BoardSpec {
+            economy_cluster: self.get_snapshot_item::<u8>(dict, "economy_cluster")?,
+            orbit_cluster: self.get_snapshot_item::<u8>(dict, "orbit_cluster")?,
+            spatial_cluster: self.get_snapshot_item::<u8>(dict, "spatial_cluster")?,
+            economy_distances: Self::array4_from_vec(
+                self.get_snapshot_item(dict, "economy_distances")?,
+                "economy_distances",
+            )?,
+            orbit_distances: Self::array4_from_vec(
+                self.get_snapshot_item(dict, "orbit_distances")?,
+                "orbit_distances",
+            )?,
+            spatial_distances: Self::array4_from_vec(
+                self.get_snapshot_item(dict, "spatial_distances")?,
+                "spatial_distances",
+            )?,
+            raw: Self::array10_from_vec(self.get_snapshot_item(dict, "raw")?, "raw")?,
+            player_raw,
+        })
+    }
+
+    fn load_one_v3_snapshot(&mut self, env_idx: usize, dict: &Bound<'_, PyDict>) -> PyResult<()> {
+        let schema_version: u32 = self.get_snapshot_item(dict, "schema_version")?;
+        if schema_version != V3_SNAPSHOT_SCHEMA_VERSION {
+            return Err(PyValueError::new_err(format!(
+                "unsupported snapshot schema_version {schema_version}"
+            )));
+        }
+        let snapshot_agents: usize = self.get_snapshot_item(dict, "num_agents")?;
+        if snapshot_agents != self.num_agents {
+            return Err(PyValueError::new_err(format!(
+                "snapshot num_agents {snapshot_agents} does not match env num_agents {}",
+                self.num_agents
+            )));
+        }
+        let done: bool = self.get_snapshot_item(dict, "done")?;
+        if done {
+            return Err(PyValueError::new_err("cannot load terminal snapshot"));
+        }
+
+        let planets_raw: Vec<(usize, i32, f64, f64, f64, f64, f64, f64, f64, bool)> =
+            self.get_snapshot_item(dict, "planets")?;
+        let initial_planets: Vec<(usize, i32, f64, f64, f64, f64, f64)> =
+            self.get_snapshot_item(dict, "initial_planets")?;
+        let fleets_raw: Vec<(usize, i32, f64, f64, f64, usize, f64)> =
+            self.get_snapshot_item(dict, "fleets")?;
+        let comets_raw: Vec<(Vec<usize>, Vec<Vec<(f64, f64)>>, i64)> =
+            self.get_snapshot_item(dict, "comets")?;
+        let board_spec_any = dict
+            .get_item("board_spec")?
+            .ok_or_else(|| PyValueError::new_err("snapshot missing board_spec"))?;
+        let board_spec = self.extract_v3_board_spec(board_spec_any.downcast::<PyDict>()?)?;
+
+        let step_count: usize = self.get_snapshot_item(dict, "step_count")?;
+        let angular_velocity: f64 = self.get_snapshot_item(dict, "angular_velocity")?;
+        let next_fleet_id: usize = self.get_snapshot_item(dict, "next_fleet_id")?;
+        let next_planet_id: usize = self.get_snapshot_item(dict, "next_planet_id")?;
+        let episode_seed: u64 = self.get_snapshot_item(dict, "episode_seed")?;
+        let next_reset_seed: u64 = self.get_snapshot_item(dict, "next_reset_seed")?;
+        let rewards: Vec<f32> = self.get_snapshot_item(dict, "rewards")?;
+        let phi_prev: Vec<f64> = self.get_snapshot_item(dict, "phi_prev")?;
+        let prod_per_planet_initial: f64 =
+            self.get_snapshot_item(dict, "prod_per_planet_initial")?;
+        let drizzle_phi_coef: f64 = self.get_snapshot_item(dict, "drizzle_phi_coef")?;
+        let opp_rng_state_json: String = self.get_snapshot_item(dict, "opp_rng_state_json")?;
+        let opp_rng = serde_json::from_str(&opp_rng_state_json).map_err(|exc| {
+            PyValueError::new_err(format!("failed to deserialize opponent RNG: {exc}"))
+        })?;
+
+        if rewards.len() != self.num_agents {
+            return Err(PyValueError::new_err(format!(
+                "rewards length {} does not match num_agents {}",
+                rewards.len(),
+                self.num_agents
+            )));
+        }
+        if phi_prev.len() != self.num_agents {
+            return Err(PyValueError::new_err(format!(
+                "phi_prev length {} does not match num_agents {}",
+                phi_prev.len(),
+                self.num_agents
+            )));
+        }
+
+        let env = self.get_env_mut(env_idx)?;
+        env.planets = planets_raw
+            .into_iter()
+            .map(|t| Planet {
+                id: t.0,
+                owner: t.1,
+                x: t.2,
+                y: t.3,
+                radius: t.4,
+                ships: t.5,
+                production: t.6,
+                init_x: t.7,
+                init_y: t.8,
+                is_comet: t.9,
+                vx: 0.0,
+                vy: 0.0,
+            })
+            .collect();
+        env.initial_planets = initial_planets;
+        env.fleets = fleets_raw
+            .into_iter()
+            .map(|t| Fleet {
+                id: t.0,
+                owner: t.1,
+                x: t.2,
+                y: t.3,
+                angle: t.4,
+                from_planet_id: t.5,
+                ships: t.6,
+            })
+            .collect();
+        env.comets = comets_raw
+            .into_iter()
+            .map(|(pids, paths, idx)| CometGroup {
+                planet_ids: pids,
+                paths,
+                path_index: idx,
+            })
+            .collect();
+        env.step_count = step_count;
+        env.angular_velocity = angular_velocity;
+        env.next_fleet_id = next_fleet_id;
+        env.next_planet_id = next_planet_id;
+        env.episode_seed = episode_seed;
+        env.next_reset_seed = next_reset_seed;
+        env.done = false;
+        env.rewards = rewards;
+        env.phi_prev = phi_prev;
+        env.prod_per_planet_initial = prod_per_planet_initial;
+        env.drizzle_phi_coef = drizzle_phi_coef;
+        env.opp_rng = opp_rng;
+        self.recompute_v3_state_derived_fields(env_idx)?;
+        self.board_specs[env_idx] = board_spec;
+        Ok(())
+    }
+
+    fn recompute_v3_state_derived_fields(&mut self, env_idx: usize) -> PyResult<()> {
+        let env = self.get_env_mut(env_idx)?;
+        for planet in env.planets.iter_mut() {
+            planet.vx = 0.0;
+            planet.vy = 0.0;
+            if env.step_count == 0 {
+                continue;
+            }
+            if planet.is_comet {
+                let mut velocity = None;
+                for group in &env.comets {
+                    for (slot, pid) in group.planet_ids.iter().enumerate() {
+                        if *pid != planet.id || slot >= group.paths.len() {
+                            continue;
+                        }
+                        let idx = group.path_index;
+                        if idx > 0 && (idx as usize) < group.paths[slot].len() {
+                            let (px, py) = group.paths[slot][idx as usize - 1];
+                            let (cx, cy) = group.paths[slot][idx as usize];
+                            velocity = Some((cx - px, cy - py));
+                        }
+                    }
+                }
+                if let Some((vx, vy)) = velocity {
+                    planet.vx = vx;
+                    planet.vy = vy;
+                }
+                continue;
+            }
+            let dx = planet.init_x - crate::env::CENTER;
+            let dy = planet.init_y - crate::env::CENTER;
+            let r = (dx * dx + dy * dy).sqrt();
+            if r + planet.radius >= crate::env::ROTATION_RADIUS_LIMIT {
+                continue;
+            }
+            let init_angle = dy.atan2(dx);
+            let prev_angle =
+                init_angle + env.angular_velocity * (env.step_count.saturating_sub(2) as f64);
+            let prev_x = crate::env::CENTER + r * prev_angle.cos();
+            let prev_y = crate::env::CENTER + r * prev_angle.sin();
+            planet.vx = planet.x - prev_x;
+            planet.vy = planet.y - prev_y;
+        }
+        Ok(())
     }
 }
 
@@ -2682,6 +3125,12 @@ impl VectorizedOrbitWarsV3 {
             opponent_pool: RustOpponentPool::new(),
             cached_rule_agents: Vec::new(),
             cached_rule_agent_names: Vec::new(),
+            training_rule_agents: (0..num_envs)
+                .map(|_| Mutex::new(TrainingRuleAgentStore::default()))
+                .collect(),
+            arena_rule_agents: (0..num_envs)
+                .map(|_| Mutex::new(HashMap::new()))
+                .collect(),
         })
     }
 
@@ -3071,15 +3520,14 @@ impl VectorizedOrbitWarsV3 {
             .as_slice()
             .map_err(|_| PyValueError::new_err("nn_actions must be C-contiguous float32"))?;
 
-        let rule_agents_by_seat: Vec<Option<Box<dyn crate::rule_agents::RuleAgent>>> =
-            (0..num_agents)
-                .map(|seat| {
-                    rust_rule_agents
-                        .as_ref()
-                        .and_then(|m| m.get(&seat))
-                        .map(|name| crate::rule_agents::get_rule_agent(name))
-                })
-                .collect();
+        let rule_agents_by_seat: Vec<Option<String>> = (0..num_agents)
+            .map(|seat| {
+                rust_rule_agents
+                    .as_ref()
+                    .and_then(|m| m.get(&seat))
+                    .cloned()
+            })
+            .collect();
 
         let per_env_nn = num_agents * V3_ACTION_DIM;
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
@@ -3088,11 +3536,13 @@ impl VectorizedOrbitWarsV3 {
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
         let mut is_success_out = vec![false; num_envs];
+        let arena_rule_agents = &self.arena_rule_agents;
 
         py.allow_threads(|| {
             self.envs
                 .par_iter_mut()
                 .zip(self.board_specs.par_iter_mut())
+                .enumerate()
                 .zip(nn_slice.par_chunks(per_env_nn))
                 .zip(obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(opp_obs_out.par_chunks_mut(num_opps * V3_OBS_DIM))
@@ -3108,21 +3558,28 @@ impl VectorizedOrbitWarsV3 {
                         ),
                         succ_slot,
                     )| {
-                        let (env, board_spec) = env_bs;
+                        let (env_idx, (env, board_spec)) = env_bs;
                         let pre_caches = env.compute_v3_step_caches(board_spec);
                         let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                         let mut learner_invalid: u32 = 0;
                         for p in 0..num_agents {
-                            if let Some(ref agent) = rule_agents_by_seat[p] {
+                            if let Some(ref agent_name) = rule_agents_by_seat[p] {
                                 for i in 0..MAX_ACTIONS {
                                     action_bufs[p][i * 3] = -1.0;
                                 }
+                                let mut agents = arena_rule_agents[env_idx]
+                                    .lock()
+                                    .expect("arena rule-agent mutex poisoned");
+                                let agent = agents
+                                    .entry((p, agent_name.clone()))
+                                    .or_insert_with(|| crate::rule_agents::get_rule_agent(agent_name));
                                 let moves = agent.act(env, p as i32, &pre_caches.base);
                                 for (slot, (src_id, angle, ships)) in
                                     moves.into_iter().take(MAX_ACTIONS).enumerate()
                                 {
                                     action_bufs[p][slot * 3] = src_id as f64;
-                                    action_bufs[p][slot * 3 + 1] = angle;
+                                    action_bufs[p][slot * 3 + 1] =
+                                        crate::rule_agents::canonicalize_action_angle(env, p, angle);
                                     action_bufs[p][slot * 3 + 2] = ships;
                                 }
                             } else {
@@ -3137,6 +3594,13 @@ impl VectorizedOrbitWarsV3 {
                                     learner_invalid = inv;
                                 }
                             }
+                        }
+                        if num_agents == 2
+                            && rule_agents_by_seat[0].is_some()
+                            && rule_agents_by_seat[0] == rule_agents_by_seat[1]
+                        {
+                            let source = action_bufs[0];
+                            mirror_rule_action_buffer_2p(env, &source, &mut action_bufs[1]);
                         }
                         for p in 0..num_agents {
                             env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
@@ -3310,20 +3774,21 @@ impl VectorizedOrbitWarsV3 {
             }
             let env_idx = idx as usize;
             if active_pos[env_idx] != usize::MAX {
-                return Err(PyValueError::new_err("active_indices must not contain duplicates"));
+                return Err(PyValueError::new_err(
+                    "active_indices must not contain duplicates",
+                ));
             }
             active_pos[env_idx] = pos;
         }
 
-        let rule_agents_by_seat: Vec<Option<Box<dyn crate::rule_agents::RuleAgent>>> =
-            (0..num_agents)
-                .map(|seat| {
-                    rust_rule_agents
-                        .as_ref()
-                        .and_then(|m| m.get(&seat))
-                        .map(|name| crate::rule_agents::get_rule_agent(name))
-                })
-                .collect();
+        let rule_agents_by_seat: Vec<Option<String>> = (0..num_agents)
+            .map(|seat| {
+                rust_rule_agents
+                    .as_ref()
+                    .and_then(|m| m.get(&seat))
+                    .cloned()
+            })
+            .collect();
 
         let per_env_nn = num_agents * V3_ACTION_DIM;
         let mut obs_out = vec![0.0f32; active_count * num_agents * V3_OBS_DIM];
@@ -3346,6 +3811,7 @@ impl VectorizedOrbitWarsV3 {
         let compile_ns = AtomicU64::new(0);
         let physics_ns = AtomicU64::new(0);
         let obs_ns = AtomicU64::new(0);
+        let arena_rule_agents = &self.arena_rule_agents;
 
         let rows: Vec<EvalActiveRow> = py.allow_threads(|| {
             self.envs
@@ -3386,16 +3852,23 @@ impl VectorizedOrbitWarsV3 {
                     let t0 = if profile { Some(Instant::now()) } else { None };
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
-                        if let Some(ref agent) = rule_agents_by_seat[p] {
+                        if let Some(ref agent_name) = rule_agents_by_seat[p] {
                             for i in 0..MAX_ACTIONS {
                                 action_bufs[p][i * 3] = -1.0;
                             }
+                            let mut agents = arena_rule_agents[env_idx]
+                                .lock()
+                                .expect("arena rule-agent mutex poisoned");
+                            let agent = agents
+                                .entry((p, agent_name.clone()))
+                                .or_insert_with(|| crate::rule_agents::get_rule_agent(agent_name));
                             let moves = agent.act(env, p as i32, &pre_caches.base);
                             for (slot, (src_id, angle, ships)) in
                                 moves.into_iter().take(MAX_ACTIONS).enumerate()
                             {
                                 action_bufs[p][slot * 3] = src_id as f64;
-                                action_bufs[p][slot * 3 + 1] = angle;
+                                action_bufs[p][slot * 3 + 1] =
+                                    crate::rule_agents::canonicalize_action_angle(env, p, angle);
                                 action_bufs[p][slot * 3 + 2] = ships;
                             }
                         } else {
@@ -3463,6 +3936,13 @@ impl VectorizedOrbitWarsV3 {
                             );
                         }
                     }
+                    if num_agents == 2
+                        && rule_agents_by_seat[0].is_some()
+                        && rule_agents_by_seat[0] == rule_agents_by_seat[1]
+                    {
+                        let source = action_bufs[0];
+                        mirror_rule_action_buffer_2p(env, &source, &mut action_bufs[1]);
+                    }
                     if let Some(t) = t0 {
                         obs_ns.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     }
@@ -3506,10 +3986,22 @@ impl VectorizedOrbitWarsV3 {
         dict.set_item("done", done_out.into_pyarray(py))?;
         if profile {
             let ns_to_s = 1.0 / 1_000_000_000.0;
-            dict.set_item("profile_cache", cache_ns.load(Ordering::Relaxed) as f64 * ns_to_s)?;
-            dict.set_item("profile_compile", compile_ns.load(Ordering::Relaxed) as f64 * ns_to_s)?;
-            dict.set_item("profile_physics", physics_ns.load(Ordering::Relaxed) as f64 * ns_to_s)?;
-            dict.set_item("profile_obs", obs_ns.load(Ordering::Relaxed) as f64 * ns_to_s)?;
+            dict.set_item(
+                "profile_cache",
+                cache_ns.load(Ordering::Relaxed) as f64 * ns_to_s,
+            )?;
+            dict.set_item(
+                "profile_compile",
+                compile_ns.load(Ordering::Relaxed) as f64 * ns_to_s,
+            )?;
+            dict.set_item(
+                "profile_physics",
+                physics_ns.load(Ordering::Relaxed) as f64 * ns_to_s,
+            )?;
+            dict.set_item(
+                "profile_obs",
+                obs_ns.load(Ordering::Relaxed) as f64 * ns_to_s,
+            )?;
         }
         Ok(dict.into())
     }
@@ -3740,6 +4232,184 @@ impl VectorizedOrbitWarsV3 {
         Ok(list.into())
     }
 
+    #[pyo3(signature = (idx, player_id))]
+    pub fn debug_advanced_eval(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        player_id: usize,
+    ) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let board_spec = self
+            .board_specs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let caches = env.compute_v3_step_caches_for_player(board_spec, player_id);
+        let result = py.allow_threads(|| {
+            eval::advanced_eval(
+                env,
+                Some(board_spec),
+                Some(&caches),
+                player_id,
+                eval::AdvancedEvalConfig::default(),
+            )
+        });
+        advanced_eval_to_pydict(py, &result)
+    }
+
+    #[pyo3(signature = (idx))]
+    pub fn debug_advanced_eval_all(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        let env = self.get_env(idx)?;
+        let board_spec = self
+            .board_specs
+            .get(idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        let results = py.allow_threads(|| {
+            let caches = env.compute_v3_step_caches(board_spec);
+            eval::advanced_eval_all(env, &caches, eval::AdvancedEvalConfig::default())
+        });
+        let list = PyList::empty(py);
+        for result in &results {
+            list.append(advanced_eval_to_pydict(py, result)?)?;
+        }
+        Ok(list.into())
+    }
+
+    pub fn snapshot_states(&self, py: Python<'_>, indices: Vec<usize>) -> PyResult<PyObject> {
+        let out = PyList::empty(py);
+        for idx in indices {
+            let env = self.get_env(idx)?;
+            let board_spec = self
+                .board_specs
+                .get(idx)
+                .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+            out.append(self.v3_snapshot_dict(py, idx, env, board_spec)?)?;
+        }
+        Ok(out.into())
+    }
+
+    #[pyo3(signature = (indices, snapshots, learner_indices=None, include_v2_opp_obs=false, reset_metrics=true))]
+    pub fn load_states<'py>(
+        &mut self,
+        py: Python<'py>,
+        indices: Vec<usize>,
+        snapshots: &Bound<'py, PyList>,
+        learner_indices: Option<PyReadonlyArray1<'py, i64>>,
+        include_v2_opp_obs: bool,
+        reset_metrics: bool,
+    ) -> PyResult<PyObject> {
+        if snapshots.len() != indices.len() {
+            return Err(PyValueError::new_err(format!(
+                "snapshots length {} must match indices length {}",
+                snapshots.len(),
+                indices.len()
+            )));
+        }
+        let learner_vec: Vec<i64> = if let Some(arr) = learner_indices {
+            let slice = arr.as_slice().map_err(|_| {
+                PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+            })?;
+            if slice.len() != self.num_envs {
+                return Err(PyValueError::new_err("learner_indices length mismatch"));
+            }
+            if slice
+                .iter()
+                .any(|&v| v < 0 || v as usize >= self.num_agents)
+            {
+                return Err(PyValueError::new_err("learner_idx out of range"));
+            }
+            slice.to_vec()
+        } else {
+            self.learner_indices.clone()
+        };
+
+        let mut loaded_indices = Vec::new();
+        let mut rejected_indices = Vec::new();
+        let mut rejected_reasons = Vec::new();
+
+        for (pos, env_idx) in indices.iter().copied().enumerate() {
+            if env_idx >= self.num_envs {
+                rejected_indices.push(env_idx as u32);
+                rejected_reasons.push("env index out of range".to_string());
+                continue;
+            }
+            let raw = snapshots.get_item(pos)?;
+            let dict = match raw.downcast::<PyDict>() {
+                Ok(v) => v,
+                Err(_) => {
+                    rejected_indices.push(env_idx as u32);
+                    rejected_reasons.push("snapshot is not a dict".to_string());
+                    continue;
+                }
+            };
+            match self.load_one_v3_snapshot(env_idx, dict) {
+                Ok(()) => {
+                    loaded_indices.push(env_idx as u32);
+                    self.training_rule_agents[env_idx]
+                        .lock()
+                        .expect("training rule-agent mutex poisoned")
+                        .reset_all();
+                    if reset_metrics {
+                        self.episode_metrics[env_idx].reset();
+                    }
+                }
+                Err(err) => {
+                    rejected_indices.push(env_idx as u32);
+                    rejected_reasons.push(err.to_string());
+                }
+            }
+        }
+
+        self.learner_indices = learner_vec.clone();
+        self.clear_initial_episode_pending();
+
+        let num_opps = self.num_agents - 1;
+        let mut obs = vec![0.0f32; self.num_envs * V3_OBS_DIM];
+        let mut opp_obs = vec![0.0f32; self.num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2 = if include_v2_opp_obs {
+            Some(vec![0.0f32; self.num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        self.fill_current_reset_view_seated(
+            py,
+            &learner_vec,
+            &mut obs,
+            &mut opp_obs,
+            opp_obs_v2.as_deref_mut(),
+        );
+
+        let dict = PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs.into_pyarray(py)
+                .reshape([self.num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs
+                .into_pyarray(py)
+                .reshape([self.num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2) = opp_obs_v2 {
+            dict.set_item(
+                "opp_obs_v2",
+                v2.into_pyarray(py)
+                    .reshape([self.num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        dict.set_item("loaded_indices", loaded_indices.into_pyarray(py))?;
+        dict.set_item("rejected_indices", rejected_indices.into_pyarray(py))?;
+        dict.set_item("rejected_reasons", rejected_reasons)?;
+        Ok(dict.into())
+    }
+
     #[pyo3(signature = (learner_indices, include_v2_opp_obs=true))]
     pub fn reset_learners<'py>(
         &mut self,
@@ -3893,8 +4563,7 @@ impl VectorizedOrbitWarsV3 {
         // Per-env post-step (or post-reset) V2 StepCaches, reused by the V2 obs
         // fill below to avoid recomputing compute_step_caches(). Only populated
         // when return_v2_opp_obs; empty() entries allocate no heap.
-        let mut caches_out: Vec<StepCaches> =
-            (0..num_envs).map(|_| StepCaches::empty()).collect();
+        let mut caches_out: Vec<StepCaches> = (0..num_envs).map(|_| StepCaches::empty()).collect();
         let mut reward_out = vec![0.0f32; num_envs];
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
@@ -3927,7 +4596,10 @@ impl VectorizedOrbitWarsV3 {
                                     (
                                         (
                                             (
-                                                ((((env_i, nn_chunk), obs_slot), opp_slot), rew_slot),
+                                                (
+                                                    (((env_i, nn_chunk), obs_slot), opp_slot),
+                                                    rew_slot,
+                                                ),
                                                 done_slot,
                                             ),
                                             term_slot,
@@ -4182,8 +4854,7 @@ impl VectorizedOrbitWarsV3 {
         // Per-env post-step (or post-reset) V2 StepCaches, reused by the V2 obs
         // fill below to avoid recomputing compute_step_caches(). Only populated
         // when return_v2_opp_obs; empty() entries allocate no heap.
-        let mut caches_out: Vec<StepCaches> =
-            (0..num_envs).map(|_| StepCaches::empty()).collect();
+        let mut caches_out: Vec<StepCaches> = (0..num_envs).map(|_| StepCaches::empty()).collect();
         let mut reward_out = vec![0.0f32; num_envs];
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
@@ -4497,7 +5168,6 @@ impl VectorizedOrbitWarsV3 {
         let auto_reset = self.auto_reset;
         let shaping_scale = self.shaping_scale;
         let _anti_drizzle_lambda = self.anti_drizzle_lambda;
-        let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
         let mut obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut opp_obs_out = vec![0.0f32; num_envs * num_opps * V3_OBS_DIM];
         let mut opp_obs_v2_out = if return_v2_opp_obs {
@@ -4508,8 +5178,7 @@ impl VectorizedOrbitWarsV3 {
         // Per-env post-step (or post-reset) V2 StepCaches, reused by the V2 obs
         // fill below to avoid recomputing compute_step_caches(). Only populated
         // when return_v2_opp_obs; empty() entries allocate no heap.
-        let mut caches_out: Vec<StepCaches> =
-            (0..num_envs).map(|_| StepCaches::empty()).collect();
+        let mut caches_out: Vec<StepCaches> = (0..num_envs).map(|_| StepCaches::empty()).collect();
         let mut reward_out = vec![0.0f32; num_envs];
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
@@ -4517,6 +5186,7 @@ impl VectorizedOrbitWarsV3 {
         let mut is_success_out = vec![false; num_envs];
         let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut metrics_out = vec![0u32; num_envs * 5];
+        let training_rule_agents = &self.training_rule_agents;
 
         py.allow_threads(|| {
             self.envs
@@ -4547,7 +5217,10 @@ impl VectorizedOrbitWarsV3 {
                                                 (
                                                     (
                                                         (
-                                                            (((env_i, learner_nn), opp_nn), rust_mask),
+                                                            (
+                                                                ((env_i, learner_nn), opp_nn),
+                                                                rust_mask,
+                                                            ),
                                                             obs_slot,
                                                         ),
                                                         opp_slot,
@@ -4569,6 +5242,9 @@ impl VectorizedOrbitWarsV3 {
                         caches_slot,
                     ) = item;
                     let (env_idx, (env, board_spec)) = env_i;
+                    let mut rule_agents = training_rule_agents[env_idx]
+                        .lock()
+                        .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_idx_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
                     let pre_caches = env.compute_v3_step_caches(board_spec);
@@ -4590,12 +5266,15 @@ impl VectorizedOrbitWarsV3 {
                             continue;
                         }
                         if rust_mask[opi] {
-                            let moves = rule_agent.act(env, p as i32, &pre_caches.base);
+                            let moves = rule_agents
+                                .get_or_insert(p, agent_name)
+                                .act(env, p as i32, &pre_caches.base);
                             for (slot, (src_id, angle, ships)) in
                                 moves.into_iter().take(MAX_ACTIONS).enumerate()
                             {
                                 action_bufs[p][slot * 3] = src_id as f64;
-                                action_bufs[p][slot * 3 + 1] = angle;
+                                action_bufs[p][slot * 3 + 1] =
+                                    crate::rule_agents::canonicalize_action_angle(env, p, angle);
                                 action_bufs[p][slot * 3 + 2] = ships;
                             }
                         } else {
@@ -4623,6 +5302,9 @@ impl VectorizedOrbitWarsV3 {
                     let pre_owners = snapshot_planet_owners(env);
                     let phi_prev = env.phi_prev[learner_idx];
                     env.step(&action_refs[..num_agents]);
+                    if env.done {
+                        rule_agents.reset_all();
+                    }
                     let post_caches = env.compute_v3_step_caches(board_spec);
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
@@ -4832,18 +5514,6 @@ impl VectorizedOrbitWarsV3 {
             learner_idx_slice.to_vec()
         };
         let reset_slice = reset_vec.as_slice();
-        let local_rule_agents: Vec<Box<dyn crate::rule_agents::RuleAgent>>;
-        let rule_agents: &[Box<dyn crate::rule_agents::RuleAgent>] =
-            if !self.cached_rule_agents.is_empty() && self.cached_rule_agent_names == rule_names {
-                &self.cached_rule_agents
-            } else {
-                local_rule_agents = rule_names
-                    .iter()
-                    .map(|n| crate::rule_agents::get_rule_agent(n))
-                    .collect();
-                &local_rule_agents
-            };
-
         let num_envs = self.num_envs;
         let num_agents = self.num_agents;
         let auto_reset = self.auto_reset;
@@ -4859,8 +5529,7 @@ impl VectorizedOrbitWarsV3 {
         // Per-env post-step (or post-reset) V2 StepCaches, reused by the V2 obs
         // fill below to avoid recomputing compute_step_caches(). Only populated
         // when return_v2_opp_obs; empty() entries allocate no heap.
-        let mut caches_out: Vec<StepCaches> =
-            (0..num_envs).map(|_| StepCaches::empty()).collect();
+        let mut caches_out: Vec<StepCaches> = (0..num_envs).map(|_| StepCaches::empty()).collect();
         let mut reward_out = vec![0.0f32; num_envs];
         let mut done_out = vec![false; num_envs];
         let mut terminated_out = vec![false; num_envs];
@@ -4868,6 +5537,7 @@ impl VectorizedOrbitWarsV3 {
         let mut is_success_out = vec![false; num_envs];
         let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut metrics_out = vec![0u32; num_envs * 5];
+        let training_rule_agents = &self.training_rule_agents;
 
         py.allow_threads(|| {
             self.envs
@@ -4898,7 +5568,10 @@ impl VectorizedOrbitWarsV3 {
                                                 (
                                                     (
                                                         (
-                                                            (((env_i, learner_nn), opp_nn), rule_idx),
+                                                            (
+                                                                ((env_i, learner_nn), opp_nn),
+                                                                rule_idx,
+                                                            ),
                                                             obs_slot,
                                                         ),
                                                         opp_slot,
@@ -4920,6 +5593,9 @@ impl VectorizedOrbitWarsV3 {
                         caches_slot,
                     ) = item;
                     let (env_idx, (env, board_spec)) = env_i;
+                    let mut rule_agents = training_rule_agents[env_idx]
+                        .lock()
+                        .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_idx_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
                     let pre_caches = env.compute_v3_step_caches(board_spec);
@@ -4941,14 +5617,17 @@ impl VectorizedOrbitWarsV3 {
                             continue;
                         }
                         let ri = rule_idx[opi];
-                        if ri >= 0 && (ri as usize) < rule_agents.len() {
-                            let moves =
-                                rule_agents[ri as usize].act(env, p as i32, &pre_caches.base);
+                        if ri >= 0 && (ri as usize) < rule_names.len() {
+                            let name = &rule_names[ri as usize];
+                            let moves = rule_agents
+                                .get_or_insert(p, name)
+                                .act(env, p as i32, &pre_caches.base);
                             for (slot, (src_id, angle, ships)) in
                                 moves.into_iter().take(MAX_ACTIONS).enumerate()
                             {
                                 action_bufs[p][slot * 3] = src_id as f64;
-                                action_bufs[p][slot * 3 + 1] = angle;
+                                action_bufs[p][slot * 3 + 1] =
+                                    crate::rule_agents::canonicalize_action_angle(env, p, angle);
                                 action_bufs[p][slot * 3 + 2] = ships;
                             }
                         } else if ri == -2 {
@@ -4985,6 +5664,9 @@ impl VectorizedOrbitWarsV3 {
                     let pre_owners = snapshot_planet_owners(env);
                     let phi_prev = env.phi_prev[learner_idx];
                     env.step(&action_refs[..num_agents]);
+                    if env.done {
+                        rule_agents.reset_all();
+                    }
                     let post_caches = env.compute_v3_step_caches(board_spec);
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
@@ -5162,10 +5844,7 @@ impl VectorizedOrbitWarsV3 {
                 &caches,
             );
         }
-        Ok(obs
-            .into_pyarray(py)
-            .reshape([na, V3_OBS_DIM])
-            .unwrap())
+        Ok(obs.into_pyarray(py).reshape([na, V3_OBS_DIM]).unwrap())
     }
 
     pub fn debug_observation_v2_backed(
@@ -5496,7 +6175,7 @@ impl VectorizedOrbitWarsV3 {
         if player_id >= env.num_agents {
             return Err(PyValueError::new_err("player_id out of range"));
         }
-        let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
+        let mut rule_agent = crate::rule_agents::get_rule_agent(agent_name);
         let caches = env.compute_step_caches();
         let start = std::time::Instant::now();
         let mut total_actions = 0usize;
@@ -5519,6 +6198,33 @@ impl VectorizedOrbitWarsV3 {
         )?;
         dict.set_item("step_count", env.step_count)?;
         Ok(dict.into())
+    }
+
+    pub fn debug_training_rule_agent_stats(
+        &self,
+        py: Python<'_>,
+        env_idx: usize,
+    ) -> PyResult<PyObject> {
+        if env_idx >= self.num_envs {
+            return Err(PyIndexError::new_err("env index out of range"));
+        }
+        let store = self.training_rule_agents[env_idx]
+            .lock()
+            .map_err(|_| PyValueError::new_err("training rule-agent mutex poisoned"))?;
+        let mut rows: Vec<_> = store.agents.iter().collect();
+        rows.sort_by(|((seat_a, name_a), _), ((seat_b, name_b), _)| {
+            seat_a.cmp(seat_b).then_with(|| name_a.cmp(name_b))
+        });
+        let out = PyList::empty(py);
+        for ((seat, name), agent) in rows {
+            let row = PyDict::new(py);
+            row.set_item("seat", *seat)?;
+            row.set_item("name", name)?;
+            row.set_item("act_calls", agent.act_calls)?;
+            row.set_item("reset_calls", agent.reset_calls)?;
+            out.append(row)?;
+        }
+        Ok(out.into())
     }
 
     #[pyo3(signature = (learner_actions, learner_indices, reset_learner_indices=None, return_opp_obs=true))]
@@ -6097,7 +6803,6 @@ impl VectorizedOrbitWarsV3 {
         let shaping_scale = self.shaping_scale;
         let _anti_drizzle_lambda = self.anti_drizzle_lambda;
         let agent_name_owned = agent_name.to_string();
-        let rule_agent = crate::rule_agents::get_rule_agent(&agent_name_owned);
         let opp_chunk_len = if return_opp_obs {
             num_opps * V3_OBS_DIM
         } else {
@@ -6114,6 +6819,7 @@ impl VectorizedOrbitWarsV3 {
         let mut terminal_obs_out = vec![0.0f32; num_envs * V3_OBS_DIM];
         let mut metrics_out = vec![0u32; num_envs * 5];
         let generated_actions = AtomicU64::new(0);
+        let training_rule_agents = &self.training_rule_agents;
 
         py.allow_threads(|| {
             self.envs
@@ -6151,6 +6857,9 @@ impl VectorizedOrbitWarsV3 {
                         metrics_slot,
                     ) = item;
                     let (env_idx, (env, board_spec)) = env_i;
+                    let mut rule_agents = training_rule_agents[env_idx]
+                        .lock()
+                        .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
                     let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
@@ -6171,13 +6880,19 @@ impl VectorizedOrbitWarsV3 {
                         if p == learner_idx {
                             continue;
                         }
-                        rule_agent.act_into(env, p as i32, &pre_caches.base, &mut moves);
+                        rule_agents.get_or_insert(p, &agent_name_owned).act_into(
+                            env,
+                            p as i32,
+                            &pre_caches.base,
+                            &mut moves,
+                        );
                         generated_actions.fetch_add(moves.len() as u64, Ordering::Relaxed);
                         for (slot, (src_id, angle, ships)) in
                             moves.iter().copied().take(MAX_ACTIONS).enumerate()
                         {
                             action_bufs[p][slot * 3] = src_id as f64;
-                            action_bufs[p][slot * 3 + 1] = angle;
+                            action_bufs[p][slot * 3 + 1] =
+                                crate::rule_agents::canonicalize_action_angle(env, p, angle);
                             action_bufs[p][slot * 3 + 2] = ships;
                         }
                     }
@@ -6195,6 +6910,9 @@ impl VectorizedOrbitWarsV3 {
                     let pre_owners = snapshot_planet_owners(env);
                     let phi_prev = env.phi_prev[learner_idx];
                     env.step(&action_refs[..num_agents]);
+                    if env.done {
+                        rule_agents.reset_all();
+                    }
                     let post_caches = if return_opp_obs {
                         env.compute_v3_step_caches(board_spec)
                     } else {
@@ -6334,7 +7052,8 @@ impl VectorizedOrbitWarsV3 {
     ///   "candidate_values": list of float32
     #[pyo3(signature = (env_idx, player_id, logits, target_mask,
                         num_candidates=5, num_rollouts=100, rollout_horizon=0,
-                        rollout_type=0, opponent_agent="bleed_advanced", seed=42))]
+                        rollout_type=0, opponent_agent="bleed_advanced", seed=42,
+                        candidate_rule_agent=""))]
     pub fn mcts_step<'py>(
         &self,
         py: Python<'py>,
@@ -6348,6 +7067,7 @@ impl VectorizedOrbitWarsV3 {
         rollout_type: u8,
         opponent_agent: &str,
         seed: u64,
+        candidate_rule_agent: &str,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -6386,6 +7106,8 @@ impl VectorizedOrbitWarsV3 {
             rollout_type,
             seed,
             opponent_agent: opponent_agent_owned,
+            candidate_rule_agent: candidate_rule_agent.to_string(),
+            dedup_candidates: false,
         };
 
         let result = py.allow_threads(|| {
@@ -6420,7 +7142,8 @@ impl VectorizedOrbitWarsV3 {
     /// learned win-value scoring in Python.
     #[pyo3(signature = (env_idx, player_id, logits, target_mask,
                         num_candidates=5, rollout_horizon=0,
-                        rollout_type=0, opponent_agent="bleed_03h", seed=42))]
+                        rollout_type=0, opponent_agent="bleed_03h", seed=42,
+                        candidate_rule_agent="", dedup_candidates=false))]
     pub fn v32_candidate_observations<'py>(
         &self,
         py: Python<'py>,
@@ -6433,6 +7156,8 @@ impl VectorizedOrbitWarsV3 {
         rollout_type: u8,
         opponent_agent: &str,
         seed: u64,
+        candidate_rule_agent: &str,
+        dedup_candidates: bool,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -6469,6 +7194,8 @@ impl VectorizedOrbitWarsV3 {
             rollout_type,
             seed,
             opponent_agent: opponent_agent.to_string(),
+            candidate_rule_agent: candidate_rule_agent.to_string(),
+            dedup_candidates,
         };
 
         let result = py.allow_threads(|| {
@@ -6482,63 +7209,122 @@ impl VectorizedOrbitWarsV3 {
             )
         });
 
-        let k = result.immediate_terminal.len();
-        let dict = pyo3::types::PyDict::new(py);
-        dict.set_item(
-            "candidate_actions",
-            numpy::PyArray1::from_vec(py, result.candidate_actions)
-                .reshape([k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
-                .unwrap(),
-        )?;
-        dict.set_item(
-            "immediate_obs",
-            numpy::PyArray1::from_vec(py, result.immediate_obs)
-                .reshape([k, V3_OBS_DIM])
-                .unwrap(),
-        )?;
-        dict.set_item(
-            "rollout_obs",
-            numpy::PyArray1::from_vec(py, result.rollout_obs)
-                .reshape([k, V3_OBS_DIM])
-                .unwrap(),
-        )?;
-        dict.set_item(
-            "immediate_terminal",
-            numpy::PyArray1::from_vec(py, result.immediate_terminal),
-        )?;
-        dict.set_item(
-            "rollout_terminal",
-            numpy::PyArray1::from_vec(py, result.rollout_terminal),
-        )?;
-        dict.set_item(
-            "immediate_rewards",
-            numpy::PyArray1::from_vec(py, result.immediate_rewards),
-        )?;
-        dict.set_item(
-            "rollout_rewards",
-            numpy::PyArray1::from_vec(py, result.rollout_rewards),
-        )?;
-        Ok(dict.into())
+        Ok(candidate_observation_result_to_pydict(py, result)?.into())
+    }
+
+    /// Batched form of `v32_candidate_observations`: runs the candidate
+    /// search for several envs in one call, parallelised across envs with
+    /// rayon. Per-env seeds are `seed + env_idx`, matching the per-env loop.
+    /// Returns a list with one result dict per entry in `env_indices`.
+    #[pyo3(signature = (env_indices, player_id, logits, target_masks,
+                        num_candidates=5, rollout_horizon=0,
+                        rollout_type=0, opponent_agent="bleed_03h", seed=42,
+                        candidate_rule_agent="", dedup_candidates=false))]
+    pub fn v32_candidate_observations_batch<'py>(
+        &self,
+        py: Python<'py>,
+        env_indices: Vec<usize>,
+        player_id: usize,
+        logits: PyReadonlyArray3<f32>,
+        target_masks: PyReadonlyArray3<f32>,
+        num_candidates: usize,
+        rollout_horizon: usize,
+        rollout_type: u8,
+        opponent_agent: &str,
+        seed: u64,
+        candidate_rule_agent: &str,
+        dedup_candidates: bool,
+    ) -> PyResult<PyObject> {
+        let n = env_indices.len();
+        for &env_idx in &env_indices {
+            let env = self
+                .envs
+                .get(env_idx)
+                .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+            if player_id >= env.num_agents {
+                return Err(PyValueError::new_err("player_id out of range"));
+            }
+        }
+        let logits_shape = logits.shape();
+        if logits_shape != [n, V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET] {
+            return Err(PyValueError::new_err(format!(
+                "logits must be ({}, {}, {}) float32, got {:?}",
+                n, V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET, logits_shape
+            )));
+        }
+        let masks_shape = target_masks.shape();
+        if masks_shape != [n, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM] {
+            return Err(PyValueError::new_err(format!(
+                "target_masks must be ({}, {}, {}) float32, got {:?}",
+                n, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM, masks_shape
+            )));
+        }
+        let logits_slice = logits
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("logits must be C-contiguous float32"))?;
+        let masks_slice = target_masks
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("target_masks must be C-contiguous float32"))?;
+        let logits_stride = V3_MAX_NORMAL_PLANETS * V3_ACTION_LOGITS_PER_PLANET;
+        let mask_stride = V3_MAX_NORMAL_PLANETS * V3_TARGET_INDEX_DIM;
+
+        let results: Vec<mcts::CandidateObservationResult> = py.allow_threads(|| {
+            (0..n)
+                .into_par_iter()
+                .map(|i| {
+                    let env_idx = env_indices[i];
+                    let config = mcts::MctsConfig {
+                        num_candidates,
+                        num_rollouts: 1,
+                        rollout_horizon,
+                        rollout_type,
+                        seed: seed.wrapping_add(env_idx as u64),
+                        opponent_agent: opponent_agent.to_string(),
+                        candidate_rule_agent: candidate_rule_agent.to_string(),
+                        dedup_candidates,
+                    };
+                    mcts::candidate_observations(
+                        &self.envs[env_idx],
+                        &self.board_specs[env_idx],
+                        player_id as i32,
+                        &logits_slice[i * logits_stride..(i + 1) * logits_stride],
+                        &masks_slice[i * mask_stride..(i + 1) * mask_stride],
+                        &config,
+                    )
+                })
+                .collect()
+        });
+
+        let out = pyo3::types::PyList::empty(py);
+        for result in results {
+            out.append(candidate_observation_result_to_pydict(py, result)?)?;
+        }
+        Ok(out.into())
     }
 
     /// Get actions from a Rust rule agent for specific (env_idx, seat) pairs.
     ///
-    /// Returns an (N, V3_MAX_NORMAL_PLANETS, 3) float32 array of NN-format actions.
+    /// Returns an (N, V3_MAX_NORMAL_PLANETS, 3) float64 array of direct actions.
     pub fn rule_agent_actions<'py>(
         &self,
         py: Python<'py>,
         agent_name: &str,
         env_indices: Vec<usize>,
         seat: usize,
-    ) -> PyResult<pyo3::Bound<'py, PyArray3<f32>>> {
+    ) -> PyResult<pyo3::Bound<'py, PyArray3<f64>>> {
         let n = env_indices.len();
-        let rule_agent = crate::rule_agents::get_rule_agent(agent_name);
-        let mut out = vec![0.0f32; n * V3_MAX_NORMAL_PLANETS * V3_ACTION_CHANNELS];
+        let mut out = vec![0.0f64; n * V3_MAX_NORMAL_PLANETS * V3_ACTION_CHANNELS];
 
         for (i, &env_idx) in env_indices.iter().enumerate() {
             let env = self.get_env(env_idx)?;
             let board_spec = &self.board_specs[env_idx];
             let caches = env.compute_v3_step_caches(board_spec);
+            let mut agents = self.arena_rule_agents[env_idx]
+                .lock()
+                .map_err(|_| PyValueError::new_err("arena rule-agent mutex poisoned"))?;
+            let rule_agent = agents
+                .entry((seat, agent_name.to_owned()))
+                .or_insert_with(|| crate::rule_agents::get_rule_agent(agent_name));
             let moves = rule_agent.act(env, seat as i32, &caches.base);
             let base = i * V3_MAX_NORMAL_PLANETS * V3_ACTION_CHANNELS;
             // Initialise all slots to "no launch" (-1 in slot 0)
@@ -6548,9 +7334,10 @@ impl VectorizedOrbitWarsV3 {
             for (slot, (src_id, angle, ships)) in
                 moves.into_iter().take(V3_MAX_NORMAL_PLANETS).enumerate()
             {
-                out[base + slot * V3_ACTION_CHANNELS] = src_id as f32;
-                out[base + slot * V3_ACTION_CHANNELS + 1] = angle as f32;
-                out[base + slot * V3_ACTION_CHANNELS + 2] = ships as f32;
+                out[base + slot * V3_ACTION_CHANNELS] = src_id as f64;
+                out[base + slot * V3_ACTION_CHANNELS + 1] =
+                    crate::rule_agents::canonicalize_action_angle(env, seat, angle);
+                out[base + slot * V3_ACTION_CHANNELS + 2] = ships;
             }
         }
 
@@ -6593,7 +7380,10 @@ pub struct OfflineFleetIndex {
     max_rows: usize,
 }
 
-fn py_dict_get<'py>(obj: &pyo3::Bound<'py, PyAny>, key: &str) -> PyResult<Option<pyo3::Bound<'py, PyAny>>> {
+fn py_dict_get<'py>(
+    obj: &pyo3::Bound<'py, PyAny>,
+    key: &str,
+) -> PyResult<Option<pyo3::Bound<'py, PyAny>>> {
     let v = obj.call_method1("get", (key,))?;
     if v.is_none() {
         Ok(None)
@@ -6717,13 +7507,7 @@ impl OfflineFleetIndex {
         })
     }
 
-    pub fn dest(
-        &mut self,
-        launch_row: usize,
-        from_id: i64,
-        angle: f64,
-        ships: f64,
-    ) -> Option<i64> {
+    pub fn dest(&mut self, launch_row: usize, from_id: i64, angle: f64, ships: f64) -> Option<i64> {
         if launch_row == 0 || launch_row >= self.n {
             return None;
         }
@@ -6825,7 +7609,10 @@ fn offline_ordered_planets(
     let (xx, xy, yx, yy, ox, oy) = offline_seat_transform(num_agents, seat, 100.0);
     let key = |idx: &usize| -> (u64, u64, i64) {
         let p = &planet_rows[*idx];
-        let (ix, iy) = init_lookup.get(&(p[0] as i64)).copied().unwrap_or((p[2], p[3]));
+        let (ix, iy) = init_lookup
+            .get(&(p[0] as i64))
+            .copied()
+            .unwrap_or((p[2], p[3]));
         (
             (ox + xx * ix + xy * iy).to_bits(),
             (oy + yx * ix + yy * iy).to_bits(),
@@ -6877,9 +7664,15 @@ fn json_action_moves(cell: Option<&Value>) -> Vec<(i64, f64, f64)> {
     };
     out.reserve(action.len());
     for mv in action {
-        let Some(from_id) = json_row_i64(mv, 0) else { continue };
-        let Some(angle) = json_row_f64(mv, 1) else { continue };
-        let Some(ships) = json_row_f64(mv, 2) else { continue };
+        let Some(from_id) = json_row_i64(mv, 0) else {
+            continue;
+        };
+        let Some(angle) = json_row_f64(mv, 1) else {
+            continue;
+        };
+        let Some(ships) = json_row_f64(mv, 2) else {
+            continue;
+        };
         out.push((from_id, angle, ships));
     }
     out
@@ -7013,7 +7806,11 @@ fn parse_offline_state(obs: &Value, _prior_num_agents: usize) -> PyResult<Offlin
             let planet_ids = g
                 .get("planet_ids")
                 .and_then(Value::as_array)
-                .map(|xs| xs.iter().filter_map(|x| x.as_i64().map(|v| v as usize)).collect())
+                .map(|xs| {
+                    xs.iter()
+                        .filter_map(|x| x.as_i64().map(|v| v as usize))
+                        .collect()
+                })
                 .unwrap_or_default();
             let mut paths = Vec::new();
             if let Some(raw_paths) = g.get("paths").and_then(Value::as_array) {
@@ -7021,8 +7818,12 @@ fn parse_offline_state(obs: &Value, _prior_num_agents: usize) -> PyResult<Offlin
                     let mut pts = Vec::new();
                     if let Some(raw_pts) = path.as_array() {
                         for pt in raw_pts {
-                            let Some(x) = json_row_f64(pt, 0) else { continue };
-                            let Some(y) = json_row_f64(pt, 1) else { continue };
+                            let Some(x) = json_row_f64(pt, 0) else {
+                                continue;
+                            };
+                            let Some(y) = json_row_f64(pt, 1) else {
+                                continue;
+                            };
                             pts.push((x, y));
                         }
                     }
@@ -7046,10 +7847,7 @@ fn parse_offline_state(obs: &Value, _prior_num_agents: usize) -> PyResult<Offlin
             .get("angular_velocity")
             .and_then(Value::as_f64)
             .unwrap_or(0.0),
-        step_count: obs
-            .get("step")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize,
+        step_count: obs.get("step").and_then(Value::as_u64).unwrap_or(0) as usize,
         next_fleet_id: obs
             .get("next_fleet_id")
             .and_then(Value::as_u64)
@@ -7087,17 +7885,7 @@ fn debug_planet_tuples(planets: &[Planet]) -> Vec<DebugPlanetTuple> {
 fn debug_fleet_tuples(fleets: &[Fleet]) -> Vec<DebugFleetTuple> {
     fleets
         .iter()
-        .map(|f| {
-            (
-                f.id,
-                f.owner,
-                f.x,
-                f.y,
-                f.angle,
-                f.from_planet_id,
-                f.ships,
-            )
-        })
+        .map(|f| (f.id, f.owner, f.x, f.y, f.angle, f.from_planet_id, f.ships))
         .collect()
 }
 
@@ -7126,9 +7914,15 @@ impl JsonFleetIndex {
             if let Some(raw_planets) = obs.get("planets").and_then(Value::as_array) {
                 planets.reserve(raw_planets.len());
                 for p in raw_planets {
-                    let Some(pid) = json_row_i64(p, 0) else { continue };
-                    let Some(x) = json_row_f64(p, 2) else { continue };
-                    let Some(y) = json_row_f64(p, 3) else { continue };
+                    let Some(pid) = json_row_i64(p, 0) else {
+                        continue;
+                    };
+                    let Some(x) = json_row_f64(p, 2) else {
+                        continue;
+                    };
+                    let Some(y) = json_row_f64(p, 3) else {
+                        continue;
+                    };
                     planets.push((pid, x, y));
                 }
             }
@@ -7137,8 +7931,13 @@ impl JsonFleetIndex {
                 continue;
             };
             for f in raw_fleets {
-                let Some(fid) = json_row_i64(f, 0) else { continue };
-                let pos = (json_row_f64(f, 2).unwrap_or(0.0), json_row_f64(f, 3).unwrap_or(0.0));
+                let Some(fid) = json_row_i64(f, 0) else {
+                    continue;
+                };
+                let pos = (
+                    json_row_f64(f, 2).unwrap_or(0.0),
+                    json_row_f64(f, 3).unwrap_or(0.0),
+                );
                 if let Some(rec) = fleets.get_mut(&fid) {
                     rec.prev_xy = Some(rec.last_xy);
                     rec.last_xy = pos;
@@ -7156,7 +7955,12 @@ impl JsonFleetIndex {
                             from_id,
                         },
                     );
-                    new_at.entry(j).or_default().entry(from_id).or_default().push(fid);
+                    new_at
+                        .entry(j)
+                        .or_default()
+                        .entry(from_id)
+                        .or_default()
+                        .push(fid);
                 }
             }
         }
@@ -7230,7 +8034,8 @@ fn offline_invert_labels_internal(
         + V3_BOARDSPEC_FEATS
         + V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
         + V3_GLOBAL_FEATS;
-    let (mine_idx, enemy_idx) = offline_ordered_planets(planet_rows, initial_rows, seat, num_agents);
+    let (mine_idx, enemy_idx) =
+        offline_ordered_planets(planet_rows, initial_rows, seat, num_agents);
     let mut pid_to_slot: HashMap<i64, usize> = HashMap::new();
     let mut pid_to_target: HashMap<i64, usize> = HashMap::new();
     for (slot, &idx) in mine_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
@@ -7417,7 +8222,8 @@ fn offline_invert_seat_action<'py>(
         + V3_MAX_EXPANSION_CANDIDATES * V3_EXPANSION_FEATS
         + V3_GLOBAL_FEATS;
 
-    let (mine_idx, enemy_idx) = offline_ordered_planets(&planet_rows, &initial_rows, seat, num_agents);
+    let (mine_idx, enemy_idx) =
+        offline_ordered_planets(&planet_rows, &initial_rows, seat, num_agents);
     let mut pid_to_slot: HashMap<i64, usize> = HashMap::new();
     let mut pid_to_target: HashMap<i64, usize> = HashMap::new();
     for (slot, &idx) in mine_idx.iter().take(V3_MAX_NORMAL_PLANETS).enumerate() {
@@ -7786,6 +8592,93 @@ fn offline_extract_episode_v31<'py>(
     dict.set_item("_rt_checked", 0i64)?;
     dict.set_item("_rt_mismatch", 0i64)?;
     Ok(dict)
+}
+
+fn candidate_observation_result_to_pydict(
+    py: Python<'_>,
+    result: mcts::CandidateObservationResult,
+) -> PyResult<pyo3::Bound<'_, PyDict>> {
+    let k = result.immediate_terminal.len();
+    let dict = PyDict::new(py);
+    dict.set_item(
+        "candidate_actions",
+        numpy::PyArray1::from_vec(py, result.candidate_actions)
+            .reshape([k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "immediate_obs",
+        numpy::PyArray1::from_vec(py, result.immediate_obs)
+            .reshape([k, V3_OBS_DIM])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "rollout_obs",
+        numpy::PyArray1::from_vec(py, result.rollout_obs)
+            .reshape([k, V3_OBS_DIM])
+            .unwrap(),
+    )?;
+    dict.set_item(
+        "immediate_terminal",
+        numpy::PyArray1::from_vec(py, result.immediate_terminal),
+    )?;
+    dict.set_item(
+        "rollout_terminal",
+        numpy::PyArray1::from_vec(py, result.rollout_terminal),
+    )?;
+    dict.set_item(
+        "immediate_rewards",
+        numpy::PyArray1::from_vec(py, result.immediate_rewards),
+    )?;
+    dict.set_item(
+        "rollout_rewards",
+        numpy::PyArray1::from_vec(py, result.rollout_rewards),
+    )?;
+    let immediate_eval = PyList::empty(py);
+    for row in &result.immediate_eval {
+        immediate_eval.append(advanced_eval_to_pydict(py, row)?)?;
+    }
+    dict.set_item("immediate_eval", immediate_eval)?;
+    let rollout_eval = PyList::empty(py);
+    for row in &result.rollout_eval {
+        rollout_eval.append(advanced_eval_to_pydict(py, row)?)?;
+    }
+    dict.set_item("rollout_eval", rollout_eval)?;
+    Ok(dict)
+}
+
+fn advanced_eval_to_pydict(py: Python<'_>, result: &eval::EvalBreakdown) -> PyResult<PyObject> {
+    let dict = PyDict::new(py);
+    dict.set_item("player", result.player)?;
+    dict.set_item("value_01", result.value_01)?;
+    dict.set_item("raw_score", result.raw_score)?;
+    dict.set_item("confidence", result.confidence)?;
+
+    let terms = PyList::empty(py);
+    for term in &result.terms {
+        let item = PyDict::new(py);
+        item.set_item("name", term.name)?;
+        item.set_item("value", term.value)?;
+        item.set_item("weight", term.weight)?;
+        item.set_item("contribution", term.contribution)?;
+        terms.append(item)?;
+    }
+    dict.set_item("terms", terms)?;
+
+    let quiet = PyList::empty(py);
+    for h in &result.quiet {
+        let item = PyDict::new(py);
+        item.set_item("horizon", h.horizon)?;
+        item.set_item("value_01", h.value_01)?;
+        item.set_item("ship_margin", h.ship_margin)?;
+        item.set_item("prod_margin", h.prod_margin)?;
+        item.set_item("planet_margin", h.planet_margin)?;
+        item.set_item("terminal", h.terminal)?;
+        quiet.append(item)?;
+    }
+    dict.set_item("quiet", quiet)?;
+    dict.set_item("omitted", result.omitted.clone())?;
+    Ok(dict.into())
 }
 
 #[pymodule]

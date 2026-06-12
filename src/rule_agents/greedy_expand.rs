@@ -1,10 +1,17 @@
 use crate::env::{OrbitEnv, StepCaches};
-use crate::rule_agents::{dist, nearest_target_angle, RuleAgent};
+use crate::rule_agents::{
+    cmp_f64_eps, cmp_planet_canonical, dist, nearest_target_angle, RuleAgent,
+};
 
 pub struct GreedyExpand;
 
 impl RuleAgent for GreedyExpand {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -22,7 +29,14 @@ impl RuleAgent for GreedyExpand {
                     continue;
                 }
                 let score = dist(src.x, src.y, tgt.x, tgt.y) + tgt.ships / tgt.production.max(0.5);
-                if best.map(|(_, bs)| score < bs).unwrap_or(true) {
+                if best
+                    .map(|(best_idx, bs)| {
+                        cmp_f64_eps(score, bs, 1.0e-9)
+                            .then_with(|| cmp_planet_canonical(env, player, tgt_idx, best_idx))
+                            == std::cmp::Ordering::Less
+                    })
+                    .unwrap_or(true)
+                {
                     best = Some((tgt_idx, score));
                 }
             }

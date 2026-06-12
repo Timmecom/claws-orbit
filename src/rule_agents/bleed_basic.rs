@@ -1,7 +1,9 @@
 use std::cmp::Ordering;
 
 use crate::env::{OrbitEnv, StepCaches, SHIP_SPEED};
-use crate::rule_agents::{dist, lead_target_angle, RuleAgent};
+use crate::rule_agents::{
+    cmp_desc_eps, cmp_planet_canonical, dist, safe_intercept_angle, RuleAgent,
+};
 
 const SAFETY_HORIZON: f64 = 25.0;
 const MIN_ATTACK_LAUNCH: f64 = 4.0;
@@ -28,7 +30,12 @@ struct Candidate {
 pub struct BleedBasic;
 
 impl RuleAgent for BleedBasic {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -56,8 +63,8 @@ impl RuleAgent for BleedBasic {
         candidates.extend(expansion_candidates(env, player, caches, &budgets));
         candidates.extend(enemy_candidates(env, player, caches, &budgets));
 
-        emergency.sort_by(sort_candidate);
-        candidates.sort_by(sort_candidate);
+        emergency.sort_by(|a, b| sort_candidate(env, player, a, b));
+        candidates.sort_by(|a, b| sort_candidate(env, player, a, b));
         emergency.extend(candidates);
 
         let mut out = Vec::new();
@@ -80,6 +87,11 @@ impl RuleAgent for BleedBasic {
             if spendable + 1e-6 < c.ships {
                 continue;
             }
+            let ships = c.ships.floor().max(1.0);
+            let Some((angle, _)) = safe_intercept_angle(env, c.source_idx, c.target_idx, ships)
+            else {
+                continue;
+            };
             if c.emergency {
                 let from_free = b.free.min(c.ships);
                 b.free -= from_free;
@@ -88,20 +100,19 @@ impl RuleAgent for BleedBasic {
                 b.free -= c.ships;
             }
             used_targets.push(c.target_idx);
-            out.push((
-                env.planets[c.source_idx].id,
-                c.angle,
-                c.ships.floor().max(1.0),
-            ));
+            out.push((env.planets[c.source_idx].id, angle, ships));
         }
         out
     }
 }
 
-fn sort_candidate(a: &Candidate, b: &Candidate) -> Ordering {
+fn sort_candidate(env: &OrbitEnv, player: usize, a: &Candidate, b: &Candidate) -> Ordering {
     b.emergency
         .cmp(&a.emergency)
-        .then_with(|| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal))
+        .then_with(|| cmp_desc_eps(a.score, b.score, 1.0e-9))
+        .then_with(|| cmp_planet_canonical(env, player, a.target_idx, b.target_idx))
+        .then_with(|| cmp_planet_canonical(env, player, a.source_idx, b.source_idx))
+        .then_with(|| cmp_desc_eps(a.ships, b.ships, 1.0e-9))
 }
 
 fn latent_reserve(env: &OrbitEnv, player: usize, source_idx: usize) -> f64 {
@@ -183,7 +194,9 @@ fn defense_candidates(
             if ships < MIN_DEFENSE_LAUNCH {
                 continue;
             }
-            let (angle, _) = lead_target_angle(env, b.idx, target_idx, ships);
+            let Some((angle, _)) = safe_intercept_angle(env, b.idx, target_idx, ships) else {
+                continue;
+            };
             out.push(Candidate {
                 source_idx: b.idx,
                 target_idx,
@@ -220,7 +233,9 @@ fn expansion_candidates(
             if ships < MIN_ATTACK_LAUNCH || ships + 0.5 < cost {
                 continue;
             }
-            let (angle, _) = lead_target_angle(env, b.idx, target_idx, ships);
+            let Some((angle, _)) = safe_intercept_angle(env, b.idx, target_idx, ships) else {
+                continue;
+            };
             let score =
                 tgt.production * 90.0 + position_value(tgt.x, tgt.y) - ships * 1.2 - eta * 0.8;
             out.push(Candidate {
@@ -259,7 +274,9 @@ fn enemy_candidates(
             if ships < MIN_ATTACK_LAUNCH || ships + 0.5 < cost {
                 continue;
             }
-            let (angle, _) = lead_target_angle(env, b.idx, target_idx, ships);
+            let Some((angle, _)) = safe_intercept_angle(env, b.idx, target_idx, ships) else {
+                continue;
+            };
             let score = tgt.production * 130.0 + tgt.ships * 0.35 + position_value(tgt.x, tgt.y)
                 - ships * 1.25
                 - eta;

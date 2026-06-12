@@ -1,0 +1,6 @@
+t=11 src=12 tgt=20 ships=21 eta=2
+t=11 src=15 tgt=23 ships=21 eta=2
+t=26 src=12 tgt=5 ships=15 eta=9
+t=26 src=20 tgt=5 ships=31 eta=10
+t=26 src=15 tgt=6 ships=15 eta=9
+t=26 src=23 tgt=6 ships=31 eta=10

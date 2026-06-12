@@ -1,10 +1,10 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use crate::env::{
-    OrbitEnv, Planet, StepCaches, CENTER, EPISODE_STEPS, MAX_PLANETS, SHIP_SPEED, SUN_RADIUS,
+use crate::env::{OrbitEnv, Planet, StepCaches, CENTER, EPISODE_STEPS, MAX_PLANETS, SHIP_SPEED};
+use crate::rule_agents::{
+    cmp_desc_eps, cmp_planet_canonical, dist, fleet_speed, safe_intercept_angle, RuleAgent,
 };
-use crate::rule_agents::{dist, fleet_speed, lead_target_angle, point_segment_dist_sq, RuleAgent};
 
 const IMMEDIATE_DEFENSE_HORIZON: i32 = 8;
 const SAFETY_HORIZON: i32 = 60;
@@ -68,7 +68,12 @@ enum CandidateKind {
 pub struct BleedAdvanced;
 
 impl RuleAgent for BleedAdvanced {
-    fn act(&self, env: &OrbitEnv, player_id: i32, caches: &StepCaches) -> Vec<(usize, f64, f64)> {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
         if player_id < 0 || player_id as usize >= env.num_agents {
             return Vec::new();
         }
@@ -408,7 +413,7 @@ fn defense_candidates(
 
 fn best_defense_candidate(
     env: &OrbitEnv,
-    _player_id: i32,
+    player_id: i32,
     mine: &[usize],
     target_idx: usize,
     _incoming: &[Vec<(i32, i32, f64)>],
@@ -432,14 +437,13 @@ fn best_defense_candidate(
             continue;
         }
         let ships = need.min(budget).floor();
-        let (angle, eta) = lead_target_angle(env, src_idx, target_idx, ships);
+        let Some((angle, eta)) = safe_intercept_angle(env, src_idx, target_idx, ships) else {
+            continue;
+        };
         if let Some(loss) = safe.loss_turn {
             if eta.ceil() as i32 > loss + 1 {
                 continue;
             }
-        }
-        if route_crosses_sun(env, src, target, angle, eta, ships) {
-            continue;
         }
         let score = safe.importance * 0.25 + safe.deficit * 3.5 + target.production * 18.0
             - ships * 0.8
@@ -461,7 +465,9 @@ fn best_defense_candidate(
         };
         if best
             .as_ref()
-            .map(|b: &Candidate| candidate.score > b.score)
+            .map(|b: &Candidate| {
+                candidate_sort_cmp(env, player_id as usize, &candidate, b) == Ordering::Less
+            })
             .unwrap_or(true)
         {
             best = Some(candidate);
@@ -497,10 +503,12 @@ fn neutral_candidates(
         targets.sort_by(|a, b| {
             let pa = &env.planets[*a];
             let pb = &env.planets[*b];
-            neutral_target_prior(env, src, pa, is_opening)
-                .partial_cmp(&neutral_target_prior(env, src, pb, is_opening))
-                .unwrap_or(Ordering::Equal)
-                .reverse()
+            cmp_desc_eps(
+                neutral_target_prior(env, src, pa, is_opening),
+                neutral_target_prior(env, src, pb, is_opening),
+                1.0e-9,
+            )
+            .then_with(|| cmp_planet_canonical(env, player_id as usize, *a, *b))
         });
         for target_idx in targets.into_iter().take(per_source_cap) {
             let target = &env.planets[target_idx];
@@ -514,7 +522,7 @@ fn neutral_candidates(
             ) else {
                 continue;
             };
-            if ships > elastic_budget || route_crosses_sun(env, src, target, angle, eta, ships) {
+            if ships > elastic_budget {
                 continue;
             }
             if source_would_flip(env, src, ships, safety, SOURCE_SAFETY_HORIZON) {
@@ -593,10 +601,12 @@ fn enemy_candidates(
             })
             .collect();
         targets.sort_by(|a, b| {
-            enemy_target_prior(env, &env.planets[*a])
-                .partial_cmp(&enemy_target_prior(env, &env.planets[*b]))
-                .unwrap_or(Ordering::Equal)
-                .reverse()
+            cmp_desc_eps(
+                enemy_target_prior(env, &env.planets[*a]),
+                enemy_target_prior(env, &env.planets[*b]),
+                1.0e-9,
+            )
+            .then_with(|| cmp_planet_canonical(env, player_id as usize, *a, *b))
         });
         for target_idx in targets.into_iter().take(6) {
             let target = &env.planets[target_idx];
@@ -613,9 +623,6 @@ fn enemy_candidates(
             ) else {
                 continue;
             };
-            if route_crosses_sun(env, src, target, angle, eta, ships) {
-                continue;
-            }
             if source_would_flip(env, src, ships, safety, SOURCE_SAFETY_HORIZON) {
                 continue;
             }
@@ -771,17 +778,14 @@ fn select_candidates(
     let mut spent: HashMap<usize, f64> = HashMap::new();
     let mut selected_targets: HashSet<usize> = HashSet::new();
 
-    emergency.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal));
+    let player = _player_id as usize;
+    emergency.sort_by(|a, b| candidate_sort_cmp(env, player, a, b));
     for c in emergency.iter() {
         push_candidate(env, c, &mut actions, &mut spent);
         selected_targets.insert(env.planets[c.target_idx].id);
     }
 
-    candidates.sort_by(|a, b| {
-        candidate_priority(b)
-            .partial_cmp(&candidate_priority(a))
-            .unwrap_or(Ordering::Equal)
-    });
+    candidates.sort_by(|a, b| candidate_sort_cmp(env, player, a, b));
     for c in candidates {
         if c.score <= 0.0 && c.kind != CandidateKind::CounterHammer {
             continue;
@@ -836,8 +840,11 @@ fn push_candidate(
     let already = *spent.get(&src.id).unwrap_or(&0.0);
     let ships = c.ships.floor().max(1.0).min((src.ships - already).max(0.0));
     if ships >= 1.0 {
+        let Some((angle, _)) = safe_intercept_angle(env, c.source_idx, c.target_idx, ships) else {
+            return;
+        };
         *spent.entry(src.id).or_insert(0.0) += ships;
-        actions.push((src.id, c.angle, ships));
+        actions.push((src.id, angle, ships));
     }
 }
 
@@ -855,6 +862,14 @@ fn candidate_priority(c: &Candidate) -> f64 {
         CandidateKind::Neutral => 0.0,
     };
     lane + c.score / (1.0 + c.ships + c.eta * 0.5)
+}
+
+fn candidate_sort_cmp(env: &OrbitEnv, player: usize, a: &Candidate, b: &Candidate) -> Ordering {
+    cmp_desc_eps(candidate_priority(a), candidate_priority(b), 1.0e-9)
+        .then_with(|| cmp_desc_eps(a.score, b.score, 1.0e-9))
+        .then_with(|| cmp_planet_canonical(env, player, a.target_idx, b.target_idx))
+        .then_with(|| cmp_planet_canonical(env, player, a.source_idx, b.source_idx))
+        .then_with(|| cmp_desc_eps(a.ships, b.ships, 1.0e-9))
 }
 
 fn capture_plan(
@@ -876,7 +891,7 @@ fn capture_plan(
         if ships > available {
             return None;
         }
-        let (angle, eta) = lead_target_angle(env, src_idx, target_idx, ships);
+        let (angle, eta) = safe_intercept_angle(env, src_idx, target_idx, ships)?;
         let need = capture_need(target, player_id, eta).max(min_launch);
         best = Some((need, eta, angle));
         if (need - ships).abs() < 1.0 {
@@ -1011,25 +1026,6 @@ fn source_would_flip(
             let eta = dist(e.x, e.y, source.x, source.y) / SHIP_SPEED;
             eta <= 12.0 && e.ships * 0.35 > after + source.production * eta
         })
-}
-
-fn route_crosses_sun(
-    env: &OrbitEnv,
-    src: &Planet,
-    target: &Planet,
-    angle: f64,
-    eta: f64,
-    ships: f64,
-) -> bool {
-    let speed = fleet_speed(ships);
-    let spawn_x = src.x + angle.cos() * (src.radius + 0.1);
-    let spawn_y = src.y + angle.sin() * (src.radius + 0.1);
-    let (tx, ty) = env.predict_target_pos(target, eta);
-    let end_x = spawn_x + angle.cos() * speed * eta.max(1.0);
-    let end_y = spawn_y + angle.sin() * speed * eta.max(1.0);
-    point_segment_dist_sq(CENTER, CENTER, spawn_x, spawn_y, tx, ty) < SUN_RADIUS * SUN_RADIUS
-        || point_segment_dist_sq(CENTER, CENTER, spawn_x, spawn_y, end_x, end_y)
-            < SUN_RADIUS * SUN_RADIUS
 }
 
 fn enemy_outgoing_ships(env: &OrbitEnv, planet_id: usize) -> f64 {
