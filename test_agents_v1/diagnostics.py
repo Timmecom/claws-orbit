@@ -9,6 +9,7 @@ from arena_core import (
     POLICY_MODE_CHOICES,
     diagnostic_rollout,
     policy_mode_to_deterministic,
+    resolve_device,
     resolve_fill,
     resolve_policy_mode,
     resolve_players,
@@ -66,6 +67,7 @@ def main() -> None:
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
     parser.add_argument("--probe-all", action="store_true", help="Probe 2p/4p x deterministic/stochastic for the same checkpoint")
     args = parser.parse_args()
+    device = resolve_device(args.device)
 
     if args.probe_all:
         for players in (2, 4):
@@ -76,7 +78,7 @@ def main() -> None:
                     episodes=args.episodes,
                     players=players,
                     policy_mode=policy_mode,
-                    device=args.device,
+                    device=device,
                 )
                 fill = resolve_fill(players, None, [args.agent, args.opponent], auto_from_players=True)
                 print_report(
@@ -98,7 +100,7 @@ def main() -> None:
         episodes=args.episodes,
         players=players,
         policy_mode=policy_mode,
-        device=args.device,
+        device=device,
     )
     print_report(
         f"Resolved evaluation config: players={players} fill={fill or 'none'} policy_mode={policy_mode}",

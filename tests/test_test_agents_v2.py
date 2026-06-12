@@ -337,3 +337,33 @@ def test_tournament_cache_hits_and_invalidates(monkeypatch: pytest.MonkeyPatch, 
 
     payload = json.loads(tournament._DEFAULT_CACHE_PATH.read_text(encoding="utf-8"))
     assert payload["entries"]
+def test_python_competitor_instances_do_not_share_module_globals():
+    from test_agents_v2 import arena_core
+
+    left = arena_core.resolve_competitor(
+        str(arena_core.REPO_ROOT / "archive" / "penguin_heur.py"),
+        "deterministic",
+        instance_key=("isolation", 0),
+    )
+    right = arena_core.resolve_competitor(
+        str(arena_core.REPO_ROOT / "archive" / "penguin_heur.py"),
+        "deterministic",
+        instance_key=("isolation", 1),
+    )
+
+    assert left is not right
+    assert left.agent.__closure__[0].cell_contents.__globals__ is not (
+        right.agent.__closure__[0].cell_contents.__globals__
+    )
+
+
+def test_rust_rule_action_bridge_preserves_float64_angles():
+    from test_agents_v2 import arena_core
+
+    state, _ = arena_core._initialize_game(2, 3)
+    obs = arena_core.serialize_observation(state[0].observation)
+    obs["player"] = 0
+    moves = arena_core.RustRuleAgentCallable("producer")(obs)
+
+    assert moves
+    assert moves[0][1] == pytest.approx(1.2610845551, abs=1e-15)

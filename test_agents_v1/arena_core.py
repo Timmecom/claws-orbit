@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Sequence
 from urllib.parse import parse_qs
 
 import math
@@ -65,6 +65,8 @@ FOUR_PLAYER_SEAT_CYCLES = (
 LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
 V32_SEARCH_PREFIX = "v32search:"
+DEFAULT_WIN_VALUE_PATH = REPO_ROOT / "checkpoints_for_training" / "win_value_v32_bowwow_fresh_lr3e5_es.pt"
+DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH = REPO_ROOT / "archive" / "bowwow_fresh" / "advanced_eval_weights_es.json"
 
 
 def _resolve_file_spec(spec: str) -> Path:
@@ -96,11 +98,21 @@ def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
         "opp": str(raw.get("opp", raw.get("opponent", "bleed_03h"))),
         "rollout_type": int(raw.get("rollout_type", 0)),
         "seed": int(raw.get("seed", 42)),
+        "rule": str(raw.get("rule", raw.get("candidate_rule", raw.get("rule_candidate", "")))),
+        "margin": float(raw.get("margin", raw.get("selection_margin", 0.0))),
+        "eval": str(raw.get("eval", raw.get("evaluator", "policy"))).lower(),
+        "value_path": str(raw.get("value_path", raw.get("win_value", DEFAULT_WIN_VALUE_PATH))),
+        "heu_path": str(raw.get("heu_path", raw.get("heuristic", DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH))),
+        "dedup": str(raw.get("dedup", raw.get("dedup_candidates", "0"))).strip().lower() in {"1", "true", "yes", "on"},
     }
     if params["k"] <= 0:
         raise ValueError("v32search k must be > 0")
     if params["h"] < 0:
         raise ValueError("v32search h must be >= 0")
+    if params["eval"] not in {"policy", "nn", "heu"}:
+        raise ValueError("v32search eval must be one of: policy, nn, heu")
+    if params["margin"] < 0.0:
+        raise ValueError("v32search margin must be >= 0")
     params["w"] = min(max(float(params["w"]), 0.0), 1.0)
     return path_part, params
 
@@ -123,6 +135,14 @@ def _detect_space_version_cached(spec: str) -> str:
         version = str(metadata["space_version"]).lower()
         if version in {"v2", "v3", "v3.1", "v3.2"}:
             return version
+    # Bare BC state_dicts (train_bc_v31.py) carry no space_version but flag the
+    # action space via v3_1/v3_2 booleans; honor those before falling back to
+    # key-shape probing, which cannot tell v3 from v3.1.
+    if metadata is not None:
+        if metadata.get("v3_2"):
+            return "v3.2"
+        if metadata.get("v3_1"):
+            return "v3.1"
 
     suffix = Path(spec).suffix.lower()
     if suffix == ".zip":
@@ -362,7 +382,15 @@ class V31PolicyEnsembleRunner:
 def label_for_spec(spec: str) -> str:
     if is_v32_search_spec(spec):
         path, params = parse_v32_search_spec(spec)
-        return f"{Path(path).stem}_v32search_k{params['k']}_h{params['h']}"
+        rule_suffix = f"_rule-{params['rule']}" if params.get("rule") else ""
+        margin_suffix = f"_margin-{params['margin']:g}" if params["margin"] > 0.0 else ""
+        dedup_suffix = "_dedup" if params.get("dedup") else ""
+        return (
+            f"{Path(path).stem}_v32search_{params['eval']}_k{params['k']}_h{params['h']}"
+            f"{rule_suffix}{margin_suffix}{dedup_suffix}"
+        )
+    if spec.startswith("rust_rule:"):
+        return spec.split(":", 1)[1]
     if spec in RULE_BASED_OPPONENTS:
         return spec
     path = Path(spec)
@@ -453,12 +481,22 @@ def resolve_players(agent_specs: list[str], players: int | str) -> int:
 
     missing: list[str] = []
     player_counts: set[int] = set()
+    flexible_count = 0
     for spec in learned_specs:
         metadata = load_competitor_metadata(spec)
         if metadata is None or "num_players" not in metadata:
             missing.append(spec)
             continue
-        count = int(metadata["num_players"])
+        raw_count = metadata["num_players"]
+        if isinstance(raw_count, str) and raw_count.strip().lower() == "both":
+            flexible_count += 1
+            continue
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Checkpoint metadata for {spec!r} has invalid num_players={raw_count!r}"
+            ) from exc
         if count not in {2, 4}:
             raise ValueError(f"Checkpoint metadata for {spec!r} has invalid num_players={count!r}")
         player_counts.add(count)
@@ -470,6 +508,13 @@ def resolve_players(agent_specs: list[str], players: int | str) -> int:
             f"Missing metadata for: {missing_text}. Pass --players 2 or --players 4."
         )
     if len(player_counts) != 1:
+        if not player_counts and flexible_count:
+            if len(agent_specs) in (2, 4):
+                return len(agent_specs)
+            raise ValueError(
+                "Checkpoints support both 2-player and 4-player modes, but the "
+                f"{len(agent_specs)} supplied specs are ambiguous. Pass --players 2 or --players 4."
+            )
         counts = ", ".join(str(count) for count in sorted(player_counts))
         raise ValueError(
             f"Auto player resolution found conflicting checkpoint metadata num_players values: {counts}. "
@@ -484,6 +529,18 @@ def resolve_fill(players: int, fill: str | None, agent_specs: list[str], *, auto
     if players == 4 and len(agent_specs) == 2 and auto_from_players:
         return "random"
     return fill
+
+
+def resolve_device(device: str) -> str:
+    name = str(device).strip().lower()
+    if name not in {"auto", "detect"}:
+        return str(device)
+    try:
+        import torch
+
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
 
 
 def _load_python_agent(spec: str) -> tuple[Any, str, bool]:
@@ -569,6 +626,12 @@ class V32SearchActor:
         opponent_agent: str = "bleed_03h",
         rollout_type: int = 0,
         seed: int = 42,
+        candidate_rule_agent: str = "",
+        selection_margin: float = 0.0,
+        evaluator: str = "policy",
+        value_path: str | None = None,
+        heuristic_path: str | None = None,
+        dedup_candidates: bool = False,
         deterministic: bool = True,
         device: str = "cpu",
         metadata: dict[str, Any] | None = None,
@@ -580,6 +643,12 @@ class V32SearchActor:
         self.opponent_agent = str(opponent_agent)
         self.rollout_type = int(rollout_type)
         self.seed = int(seed)
+        self.candidate_rule_agent = str(candidate_rule_agent)
+        self.selection_margin = float(selection_margin)
+        self.dedup_candidates = bool(dedup_candidates)
+        self.evaluator = str(evaluator).lower()
+        self.value_path = str(value_path or DEFAULT_WIN_VALUE_PATH)
+        self.heuristic_path = str(heuristic_path or DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH)
         self.deterministic = bool(deterministic)
         self.device = device
         self.metadata = metadata or {}
@@ -590,9 +659,11 @@ class V32SearchActor:
     def _lazy_load(self) -> None:
         if self._policy is not None:
             return
-        from orbit_env_v3 import SB3OpponentV3_2
+        from orbit_env_v3 import SB3OpponentV3_1, SB3OpponentV3_2
 
-        self._opponent = SB3OpponentV3_2(
+        version = str(self.metadata.get("space_version", "")).lower()
+        opponent_cls = SB3OpponentV3_1 if version == "v3.1" else SB3OpponentV3_2
+        self._opponent = opponent_cls(
             self.model_path,
             device=self.device,
             deterministic=self.deterministic,
@@ -611,6 +682,21 @@ class V32SearchActor:
         if float(reward) < 0.0:
             return 0.0
         return 0.5
+
+    @staticmethod
+    def _select_sequentially(scores: np.ndarray, margin: float) -> int:
+        values = np.asarray(scores, dtype=np.float32).reshape(-1)
+        if values.size == 0:
+            raise ValueError("Cannot select from an empty candidate score list")
+        best_idx = 0
+        best_score = float(values[0])
+        for idx in range(1, values.size):
+            score = float(values[idx])
+            improvement = score - best_score
+            if improvement > 0.0 and improvement >= margin:
+                best_idx = idx
+                best_score = score
+        return best_idx
 
     def _policy_logits_as_v3(self, obs_batch: np.ndarray) -> np.ndarray:
         from orbit_env_v3 import (
@@ -648,6 +734,34 @@ class V32SearchActor:
             out[:, :, 3 + V3_TARGET_INDEX_DIM + V3_SHIP_BUCKETS - 1] = 0.0
         return out.detach().cpu().numpy().astype(np.float32, copy=False)
 
+    def _score_value_batch(self, value_batch: np.ndarray) -> np.ndarray:
+        if self.evaluator == "policy":
+            if not hasattr(self._policy, "predict_win_proba"):
+                raise RuntimeError(
+                    "v32search eval=policy requires a checkpoint policy with predict_win_proba; "
+                    "use eval=nn with a trained win-value checkpoint for V3.1 policies."
+                )
+            torch = self._torch
+            with torch.inference_mode():
+                obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=self._policy.device)
+                return self._policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
+
+        if self.evaluator == "nn":
+            policy = _load_watch_win_value_policy(self.value_path)
+            torch = self._torch
+            with torch.inference_mode():
+                obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=policy.device)
+                return policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
+
+        raise RuntimeError(f"_score_value_batch called for unsupported evaluator {self.evaluator!r}")
+
+    def _score_heuristic_rows(self, rows: Sequence[dict[str, Any]]) -> np.ndarray:
+        intercept, weights = _load_watch_advanced_eval_weights(self.heuristic_path)
+        return np.asarray(
+            [_advanced_eval_prob_from_row(row, intercept, weights) for row in rows],
+            dtype=np.float32,
+        )
+
     def __call__(self, env: Any, env_indices: list[int], seat: int) -> np.ndarray:
         self._lazy_load()
         if not hasattr(env, "v32_candidate_observations"):
@@ -673,22 +787,50 @@ class V32SearchActor:
             _TARGET_MASK_OFFSET:_TARGET_MASK_OFFSET + V3_TARGET_MASK_BLOCK,
         ].reshape(len(env_indices), V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM)
 
-        candidate_payloads = []
-        value_rows = []
-        spans = []
-        cursor = 0
-        for local_i, env_idx in enumerate(env_indices):
-            payload = env.v32_candidate_observations(
-                int(env_idx),
+        if hasattr(env, "v32_candidate_observations_batch"):
+            # One Rust call for all envs: the search (candidate rollouts and
+            # evals) is parallelised across envs with rayon instead of looping
+            # env-by-env under the GIL.
+            payloads = env.v32_candidate_observations_batch(
+                [int(env_idx) for env_idx in env_indices],
                 int(seat),
-                np.ascontiguousarray(logits_batch[local_i], dtype=np.float32),
-                np.ascontiguousarray(target_masks[local_i], dtype=np.float32),
+                np.ascontiguousarray(logits_batch, dtype=np.float32),
+                np.ascontiguousarray(target_masks, dtype=np.float32),
                 num_candidates=self.num_candidates,
                 rollout_horizon=self.rollout_horizon,
                 rollout_type=self.rollout_type,
                 opponent_agent=self.opponent_agent,
-                seed=self.seed + int(env_idx),
+                seed=self.seed,
+                candidate_rule_agent=self.candidate_rule_agent,
+                dedup_candidates=self.dedup_candidates,
             )
+        else:
+            if self.dedup_candidates:
+                raise RuntimeError(
+                    "v32search dedup=1 requires a Rust extension with "
+                    "v32_candidate_observations_batch; rebuild with maturin develop --release"
+                )
+            payloads = [
+                env.v32_candidate_observations(
+                    int(env_idx),
+                    int(seat),
+                    np.ascontiguousarray(logits_batch[local_i], dtype=np.float32),
+                    np.ascontiguousarray(target_masks[local_i], dtype=np.float32),
+                    num_candidates=self.num_candidates,
+                    rollout_horizon=self.rollout_horizon,
+                    rollout_type=self.rollout_type,
+                    opponent_agent=self.opponent_agent,
+                    seed=self.seed + int(env_idx),
+                    candidate_rule_agent=self.candidate_rule_agent,
+                )
+                for local_i, env_idx in enumerate(env_indices)
+            ]
+
+        candidate_payloads = []
+        value_rows = []
+        spans = []
+        cursor = 0
+        for payload in payloads:
             immediate_obs = np.asarray(payload["immediate_obs"], dtype=np.float32)
             rollout_obs = np.asarray(payload["rollout_obs"], dtype=np.float32)
             k = int(immediate_obs.shape[0])
@@ -699,15 +841,31 @@ class V32SearchActor:
             cursor += 2 * k
 
         value_batch = np.concatenate(value_rows, axis=0) if value_rows else np.zeros((0, V3_OBS_DIM), dtype=np.float32)
-        torch = self._torch
-        with torch.inference_mode():
-            obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=self._policy.device)
-            probs = self._policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
+        if self.evaluator in {"policy", "nn"}:
+            probs = self._score_value_batch(value_batch)
+        else:
+            immediate_eval_rows = []
+            rollout_eval_rows = []
+            for payload in candidate_payloads:
+                immediate_eval_rows.extend(list(payload["immediate_eval"]))
+                rollout_eval_rows.extend(list(payload["rollout_eval"]))
+            probs = np.concatenate(
+                [
+                    self._score_heuristic_rows(immediate_eval_rows),
+                    self._score_heuristic_rows(rollout_eval_rows),
+                ],
+                axis=0,
+            )
 
         out = np.zeros((len(env_indices), V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
         for local_i, (payload, (start, k)) in enumerate(zip(candidate_payloads, spans, strict=False)):
-            immediate_values = probs[start:start + k].copy()
-            rollout_values = probs[start + k:start + 2 * k].copy()
+            if self.evaluator in {"policy", "nn"}:
+                immediate_values = probs[start:start + k].copy()
+                rollout_values = probs[start + k:start + 2 * k].copy()
+            else:
+                immediate_values = probs[start // 2:start // 2 + k].copy()
+                rollout_offset = cursor // 2
+                rollout_values = probs[rollout_offset + start // 2:rollout_offset + start // 2 + k].copy()
             immediate_terminal = np.asarray(payload["immediate_terminal"], dtype=bool)
             rollout_terminal = np.asarray(payload["rollout_terminal"], dtype=bool)
             immediate_rewards = np.asarray(payload["immediate_rewards"], dtype=np.float32)
@@ -722,7 +880,7 @@ class V32SearchActor:
             else:
                 w = self.immediate_weight
                 scores = w * immediate_values + (1.0 - w) * rollout_values
-            best_idx = int(np.argmax(scores))
+            best_idx = self._select_sequentially(scores, self.selection_margin)
             actions = np.asarray(payload["candidate_actions"], dtype=np.float32).reshape(k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
             out[local_i] = actions[best_idx]
         return out
@@ -732,8 +890,9 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
     if is_v32_search_spec(spec):
         model_path, params = parse_v32_search_spec(spec)
         metadata = load_competitor_metadata(model_path)
-        if str((metadata or {}).get("space_version", "")).lower() != "v3.2":
-            raise ValueError(f"v32search requires a V3.2 checkpoint with metadata: {spec!r}")
+        space_version = str((metadata or {}).get("space_version", "")).lower()
+        if space_version not in {"v3.1", "v3.2"}:
+            raise ValueError(f"v32search requires a V3.1/V3.2 checkpoint with metadata: {spec!r}")
         actor = V32SearchActor(
             model_path,
             num_candidates=params["k"],
@@ -742,6 +901,12 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
             opponent_agent=params["opp"],
             rollout_type=params["rollout_type"],
             seed=params["seed"],
+            candidate_rule_agent=params["rule"],
+            selection_margin=params["margin"],
+            evaluator=params["eval"],
+            value_path=params["value_path"],
+            heuristic_path=params["heu_path"],
+            dedup_candidates=params["dedup"],
             deterministic=deterministic,
             device=device,
             metadata=metadata,
@@ -753,7 +918,7 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
             actor=actor,
             metadata=metadata,
             needs_structured_state=True,
-            space_version="v3.2",
+            space_version=space_version,
         )
 
     if spec in RULE_BASED_OPPONENTS:
@@ -829,6 +994,7 @@ def get_competitor(
     deterministic: bool = True,
     device: str = "cpu",
 ) -> Competitor:
+    device = resolve_device(device)
     key = (spec, deterministic, device)
     competitor = cache.get(key)
     if competitor is None:
@@ -840,9 +1006,12 @@ def get_competitor(
 def _build_action_groups(
     game_specs: list[list[str]],
     competitors_by_spec: dict[str, Competitor],
+    env_indices: Sequence[int] | None = None,
 ) -> list[ActionGroup]:
     grouped: dict[tuple[str, int | None], list[tuple[int, int]]] = {}
-    for env_idx, specs in enumerate(game_specs):
+    if env_indices is None:
+        env_indices = range(len(game_specs))
+    for env_idx, specs in zip(env_indices, game_specs, strict=False):
         for seat, spec in enumerate(specs):
             competitor = competitors_by_spec[spec]
             # Structured adapters receive a single seat argument, so keep those
@@ -1240,7 +1409,99 @@ def compute_winner_seats(scores: list[dict[str, Any]]) -> list[int]:
     return [score["player"] for score in scores if score_tuple(score) == best]
 
 
-def snapshot_env(env: Any, idx: int, num_players: int, role_map: list[str], competitor_labels: list[str]) -> dict[str, Any]:
+def _sigmoid_scalar(value: float) -> float:
+    clipped = max(-40.0, min(40.0, float(value)))
+    return 1.0 / (1.0 + math.exp(-clipped))
+
+
+@lru_cache(maxsize=4)
+def _load_watch_advanced_eval_weights(path_text: str) -> tuple[float, dict[str, float]]:
+    path = _resolve_file_spec(path_text)
+    with open(path, "r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+    return (
+        float(payload.get("intercept", 0.0)),
+        {str(key): float(value) for key, value in payload.get("weights", {}).items()},
+    )
+
+
+def _advanced_eval_prob_from_row(row: dict[str, Any], intercept: float, weights: dict[str, float]) -> float:
+    score = float(intercept)
+    for term in row.get("terms", []):
+        score += weights.get(str(term.get("name")), 0.0) * float(term.get("value", 0.0))
+    return float(_sigmoid_scalar(score))
+
+
+@lru_cache(maxsize=2)
+def _load_watch_win_value_policy(path_text: str):
+    import torch
+    from train_win_value_v32 import build_policy, load_initial_weights
+
+    path = _resolve_file_spec(path_text)
+    device = torch.device("cpu")
+    policy = build_policy(
+        {
+            "d_model": 128,
+            "nhead": 4,
+            "num_layers": 2,
+            "dropout": 0.0,
+            "use_reachability_summary": False,
+            "use_relation_target_keys": False,
+            "use_source_conditioned_targets": False,
+        },
+        0.0,
+        device,
+    )
+    load_initial_weights(policy, str(path), device=device, strict=True)
+    policy.eval()
+    return policy
+
+
+def _watch_probability_rows(env: Any, idx: int, num_players: int) -> list[dict[str, float]] | None:
+    if not hasattr(env, "debug_observation") or not hasattr(env, "debug_advanced_eval_all"):
+        return None
+
+    import torch
+
+    win_value_path = os.environ.get("OW_WATCH_WIN_VALUE_PATH", str(DEFAULT_WIN_VALUE_PATH))
+    advanced_weights_path = os.environ.get("OW_WATCH_ADVANCED_EVAL_WEIGHTS", str(DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH))
+    policy = _load_watch_win_value_policy(win_value_path)
+    intercept, weights = _load_watch_advanced_eval_weights(advanced_weights_path)
+
+    obs = np.stack(
+        [
+            np.asarray(env.debug_observation(int(idx), int(seat)), dtype=np.float32).reshape(V3_OBS_DIM)
+            for seat in range(num_players)
+        ],
+        axis=0,
+    )
+    with torch.no_grad():
+        obs_t = torch.as_tensor(obs, dtype=torch.float32, device=policy.device)
+        nn_probs = policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
+
+    heuristic_probs = [float("nan")] * num_players
+    for row in env.debug_advanced_eval_all(int(idx)):
+        seat = int(row.get("player", -1))
+        if 0 <= seat < num_players:
+            heuristic_probs[seat] = _advanced_eval_prob_from_row(row, intercept, weights)
+
+    return [
+        {
+            "nn": round(float(nn_probs[seat]), 3),
+            "heu": round(float(heuristic_probs[seat]), 3),
+        }
+        for seat in range(num_players)
+    ]
+
+
+def snapshot_env(
+    env: Any,
+    idx: int,
+    num_players: int,
+    role_map: list[str],
+    competitor_labels: list[str],
+    show_probs: bool = False,
+) -> dict[str, Any]:
     planets_raw = env.debug_get_planets(idx)
     fleets_raw = env.debug_get_fleets(idx)
     rewards = env.debug_rewards(idx)
@@ -1273,9 +1534,12 @@ def snapshot_env(env: Any, idx: int, num_players: int, role_map: list[str], comp
         for f in fleets_raw
     ]
     scores = compute_player_scores(planets_raw, fleets_raw, num_players)
+    prob_rows = _watch_probability_rows(env, idx, num_players) if show_probs else None
     for seat, score in enumerate(scores):
         score["role"] = role_map[seat]
         score["label"] = competitor_labels[seat]
+        if prob_rows is not None:
+            score["probs"] = prob_rows[seat]
 
     return {
         "step": int(env.debug_step_count(idx)),
@@ -1317,6 +1581,31 @@ def build_roster(agent_specs: list[str], players: int, fill: str | None, game_in
         return rotate_list(roster, game_index), rotate_list(roles, game_index)
 
     raise ValueError(f"Unsupported fill mode: {fill!r}")
+
+
+def _rust_rule_seat_signature(roster_specs: list[str]) -> tuple[tuple[int, str], ...]:
+    return tuple(
+        (seat, spec.split(":", 1)[1])
+        for seat, spec in enumerate(roster_specs)
+        if spec.startswith("rust_rule:")
+    )
+
+
+def _split_rust_rule_compatible_runs(
+    items: list[Any],
+    specs_getter: Callable[[Any], list[str]],
+) -> list[list[Any]]:
+    if len(items) <= 1:
+        return [items]
+
+    signatures = [_rust_rule_seat_signature(specs_getter(item)) for item in items]
+    if len(set(signatures)) <= 1:
+        return [items]
+
+    grouped: dict[tuple[tuple[int, str], ...], list[Any]] = {}
+    for item, signature in zip(items, signatures, strict=False):
+        grouped.setdefault(signature, []).append(item)
+    return list(grouped.values())
 
 
 def make_replay_payload(
@@ -1407,14 +1696,55 @@ def _run_game_chunk(
     replay_names: list[str | None] | None = None,
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
     active_only_actions: bool = False,
+    env_indices: Sequence[int] | None = None,
+    show_probs: bool = False,
 ) -> list[dict[str, Any]]:
     if not game_specs:
         return []
 
-    num_envs = len(game_specs)
+    logical_envs = len(game_specs)
     num_players = len(game_specs[0])
     if competitor_cache is None:
         competitor_cache = {}
+    if env_indices is None:
+        env_indices_arr = np.arange(logical_envs, dtype=np.int64)
+    else:
+        if len(env_indices) != logical_envs:
+            raise ValueError("env_indices length must match game_specs length")
+        env_indices_arr = np.asarray(env_indices, dtype=np.int64)
+        if bool((env_indices_arr < 0).any()):
+            raise ValueError("env_indices must be non-negative")
+        if len(set(int(i) for i in env_indices_arr)) != logical_envs:
+            raise ValueError("env_indices must not contain duplicates")
+    num_envs = int(env_indices_arr.max()) + 1 if logical_envs else 0
+
+    indexed_specs = list(enumerate(game_specs))
+    compatible_runs = _split_rust_rule_compatible_runs(indexed_specs, lambda item: item[1])
+    if len(compatible_runs) > 1:
+        results: list[dict[str, Any] | None] = [None] * logical_envs
+        for run in compatible_runs:
+            run_indices = [int(idx) for idx, _ in run]
+            run_replay_names = (
+                [replay_names[idx] for idx in run_indices]
+                if replay_names is not None
+                else None
+            )
+            run_results = _run_game_chunk(
+                game_specs=[game_specs[idx] for idx in run_indices],
+                role_maps=[role_maps[idx] for idx in run_indices],
+                deterministic=deterministic,
+                device=device,
+                seed=seed,
+                replay_dir=replay_dir,
+                replay_names=run_replay_names,
+                competitor_cache=competitor_cache,
+                active_only_actions=active_only_actions,
+                env_indices=[int(env_indices_arr[idx]) for idx in run_indices],
+                show_probs=show_probs,
+            )
+            for idx, result in zip(run_indices, run_results, strict=False):
+                results[idx] = result
+        return [result for result in results if result is not None]
 
     all_specs = {spec for specs in game_specs for spec in specs}
     has_rust_rules = any(s.startswith("rust_rule:") for s in all_specs)
@@ -1459,7 +1789,7 @@ def _run_game_chunk(
         if rr:
             rust_rule_seats = rr
 
-    action_groups = _build_action_groups(game_specs, competitors_by_spec)
+    action_groups = _build_action_groups(game_specs, competitors_by_spec, env_indices_arr)
     ensemble_enabled = os.environ.get("OW_V31_ENSEMBLE", "0") in {"1", "true", "True"}
     v31_ensemble_groups = [
         group for group in action_groups if ensemble_enabled and V31PolicyEnsembleRunner.is_candidate(group)
@@ -1496,9 +1826,12 @@ def _run_game_chunk(
 
     tracked_envs = [idx for idx, name in enumerate(replay_names or []) if name is not None]
     replay_frames: dict[int, list[dict[str, Any]]] = {}
-    for env_idx in tracked_envs:
-        labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[env_idx]]
-        replay_frames[env_idx] = [snapshot_env(env, env_idx, num_players, role_maps[env_idx], labels)]
+    for logical_idx in tracked_envs:
+        env_idx = int(env_indices_arr[logical_idx])
+        labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[logical_idx]]
+        replay_frames[logical_idx] = [
+            snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
+        ]
 
     done = np.zeros(num_envs, dtype=bool)
     _prof_act = 0.0
@@ -1523,8 +1856,8 @@ def _run_game_chunk(
         }
     )
     _prof_iters = 0
-    while not done.all():
-        active_indices = np.flatnonzero(~done)
+    while not bool(done[env_indices_arr].all()):
+        active_indices = env_indices_arr[~done[env_indices_arr]]
         if active_only_actions and use_v3 and hasattr(env, "step_compile_eval_active"):
             active_positions = {int(env_idx): pos for pos, env_idx in enumerate(active_indices)}
             actions = np.zeros((len(active_indices), num_players, cur_max_planets, cur_action_channels), dtype=np.float32)
@@ -1600,6 +1933,18 @@ def _run_game_chunk(
             _prof_act_group += time.perf_counter() - _tg0
 
             if group.needs_structured_state:
+                if active_mask is None:
+                    # Structured actors (e.g. V3.2 search) are expensive per
+                    # env, so never run them for finished games. Done envs
+                    # keep zero actions, which is safe: env.step() is a no-op
+                    # once an env is done.
+                    live_mask = ~done[idx_arr]
+                    if not bool(live_mask.all()):
+                        _prof_act_skipped_rows += int((~live_mask).sum())
+                        idx_arr = idx_arr[live_mask]
+                        seat_arr = seat_arr[live_mask]
+                    if idx_arr.size == 0:
+                        continue
                 if not np.all(seat_arr == seat_arr[0]):
                     raise RuntimeError("Structured action groups must be seat-specific")
                 env_indices = [int(i) for i in idx_arr]
@@ -1672,9 +2017,12 @@ def _run_game_chunk(
         _prof_obs += time.perf_counter() - _t2
         _prof_iters += 1
 
-        for env_idx in tracked_envs:
-            labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[env_idx]]
-            replay_frames[env_idx].append(snapshot_env(env, env_idx, num_players, role_maps[env_idx], labels))
+        for logical_idx in tracked_envs:
+            env_idx = int(env_indices_arr[logical_idx])
+            labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[logical_idx]]
+            replay_frames[logical_idx].append(
+                snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
+            )
 
     if os.environ.get("PROFILE_GAME_CHUNK"):
         _prof_total = _prof_act + _prof_step + _prof_obs
@@ -1728,19 +2076,20 @@ def _run_game_chunk(
                 )
 
     results: list[dict[str, Any]] = []
-    for env_idx, roster_specs in enumerate(game_specs):
+    for logical_idx, roster_specs in enumerate(game_specs):
+        env_idx = int(env_indices_arr[logical_idx])
         roster = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device) for spec in roster_specs]
         labels = [competitor.label for competitor in roster]
-        final_frame = snapshot_env(env, env_idx, num_players, role_maps[env_idx], labels)
+        final_frame = snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
         scores = final_frame["scores"]
         winner_seats = compute_winner_seats(scores)
-        winner_roles = [role_maps[env_idx][seat] for seat in winner_seats]
+        winner_roles = [role_maps[logical_idx][seat] for seat in winner_seats]
         winner_labels = [roster[seat].label for seat in winner_seats]
 
         replay_path = None
-        replay_name = replay_names[env_idx] if replay_names is not None else None
+        replay_name = replay_names[logical_idx] if replay_names is not None else None
         if replay_name is not None and replay_dir is not None:
-            replay = make_replay_payload(replay_frames[env_idx], roster, role_maps[env_idx], seed + env_idx, winner_seats)
+            replay = make_replay_payload(replay_frames[logical_idx], roster, role_maps[logical_idx], seed + env_idx, winner_seats)
             replay_path = save_replay(replay, replay_dir, replay_name=replay_name)
 
         results.append(
@@ -1748,7 +2097,7 @@ def _run_game_chunk(
                 "seed": seed + env_idx,
                 "steps": final_frame["step"],
                 "done": final_frame["done"],
-                "role_map": role_maps[env_idx],
+                "role_map": role_maps[logical_idx],
                 "competitor_labels": labels,
                 "competitor_specs": [competitor.spec for competitor in roster],
                 "scores": scores,
@@ -1771,6 +2120,7 @@ def run_single_game(
     record_replay: bool = False,
     replay_dir: Path | None = None,
     replay_name: str | None = None,
+    show_probs: bool = False,
 ) -> dict[str, Any]:
     replay_names = [replay_name if record_replay else None]
     return _run_game_chunk(
@@ -1781,6 +2131,7 @@ def run_single_game(
         seed=seed,
         replay_dir=replay_dir,
         replay_names=replay_names,
+        show_probs=show_probs,
     )[0]
 
 
@@ -1797,6 +2148,7 @@ def run_series(
     replay_every: int = 0,
     parallel_envs: int = 64,
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
+    show_probs: bool = False,
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
@@ -1824,6 +2176,7 @@ def run_series(
             replay_dir=replay_dir,
             replay_names=[item[3] for item in chunk],
             competitor_cache=competitor_cache,
+            show_probs=show_probs,
         )
         for (game_index, _, _, _), result in zip(chunk, chunk_results, strict=False):
             results[game_index] = result
@@ -1875,6 +2228,9 @@ def run_matchup_schedule(
     batch_size = max(1, parallel_envs)
     for start in range(0, len(expanded), batch_size):
         chunk = expanded[start : start + batch_size]
+        chunk_kwargs: dict[str, Any] = {}
+        if active_only_actions:
+            chunk_kwargs["active_only_actions"] = True
         chunk_results = _run_game_chunk(
             game_specs=[item[3] for item in chunk],
             role_maps=[item[4] for item in chunk],
@@ -1884,7 +2240,7 @@ def run_matchup_schedule(
             replay_dir=replay_dir,
             replay_names=[item[5] for item in chunk],
             competitor_cache=competitor_cache,
-            active_only_actions=active_only_actions,
+            **chunk_kwargs,
         )
         for (matchup_index, game_index, _, _, _, _), result in zip(chunk, chunk_results, strict=False):
             enriched = dict(result)

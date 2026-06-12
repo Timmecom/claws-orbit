@@ -11,6 +11,7 @@ from arena_core import (
     POLICY_MODE_CHOICES,
     ROLE_LABELS,
     policy_mode_to_deterministic,
+    resolve_device,
     resolve_fill,
     resolve_policy_mode,
     resolve_players,
@@ -40,6 +41,7 @@ def main() -> None:
     fill = resolve_fill(players, args.fill, args.agents, auto_from_players=args.players == "auto")
     policy_mode = resolve_policy_mode(args.agents, args.policy_mode)
     deterministic = policy_mode_to_deterministic(policy_mode)
+    device = resolve_device(args.device)
 
     if players == 2 and len(args.agents) != 2:
         parser.error("2-player mode requires exactly 2 competitor specs.")
@@ -51,7 +53,7 @@ def main() -> None:
     fill_label = fill if fill is not None else "none"
     print(
         f"Resolved evaluation config: players={players} fill={fill_label} "
-        f"policy_mode={policy_mode} parallel_envs={args.parallel_envs}"
+        f"policy_mode={policy_mode} device={device} parallel_envs={args.parallel_envs}"
     )
 
     results = run_series(
@@ -60,7 +62,7 @@ def main() -> None:
         players=players,
         fill=fill,
         deterministic=deterministic,
-        device=args.device,
+        device=device,
         seed_base=args.seed,
         replay_dir=DEFAULT_REPLAY_DIR if args.replay_every > 0 else None,
         replay_every=args.replay_every,

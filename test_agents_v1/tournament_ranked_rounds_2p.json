@@ -1,45 +1,12 @@
 {
-  "agents": [
-    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_ckpt_gen25_3999744_steps.zip",
-    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_25.zip",
-    "rl/checkpoints/v3/stoke_testing_2_26.zip",
-    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_27.zip",
-    "rl/checkpoints/v3/stoke_testing_2_28.zip",
-    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_29.zip",
-    "experiments/run_v3_2026-05-27/checkpoints/stoke_testing_2_30.zip",
+  "agents": [ 
+    "rl/checkpoints/v3/state_curri_2_ckpt_gen0_24499968_steps.zip", 
 
-    "rl/checkpoints/v3/stoke_testing_37.zip",
-    "rl/checkpoints/v3/stoke_testing_3_8.zip",
-    "rl/checkpoints/v3/stoke_testing_3_9.zip",
-    "rl/checkpoints/v3/stoke_testing_3_10.zip",
-    "rl/checkpoints/v3/stoke_testing_3_11.zip",
-    "rl/checkpoints/v3/stoke_testing_3_12.zip",
-    "rl/checkpoints/v3/stoke_testing_3_ckpt_gen12_999936_steps.zip",
-    "rl/checkpoints/v3/stoke_testing_3_13.zip",
-
-    "rl/checkpoints/training_stage_1/smoke9__8.zip",
-    "rl/checkpoints/training_stage_1/smoke9__10.zip",
-    "rl/checkpoints/training_stage_1/smoke9__13.zip",
-    "rl/checkpoints/training_stage_1/smoke9__16.zip",
-    "rl/checkpoints/training_stage_1/smoke9__18.zip",
-    "rl/checkpoints/training_stage_1/smoke9__19.zip",
-
-    "rl/checkpoints/training_stage_1/smoke9__24.zip",
-    "rl/checkpoints/training_stage_1/smoke9__25.zip",
-    "rl/checkpoints/training_stage_1/smoke9__23.zip",
-    "rl/checkpoints/training_stage_1/smoke9__29.zip",
-    "rl/checkpoints/training_stage_1/smoke9__28.zip",
-    "rl/checkpoints/training_stage_1/smoke9__26.zip",
-    "rl/checkpoints/training_stage_1/smoke9__27.zip",
-
+    
+    "rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
     "rl/checkpoints/training_stage_1/smoke10a__23.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__24.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__19.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__15.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__22.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__21.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__17.zip",
-    "rl/checkpoints/training_stage_1/smoke10a__18.zip"
+
+    "rust_rule:producer"
   ],
   "mode": "ranked_rounds",
   "players": "4",
@@ -48,10 +15,10 @@
   "device": "cuda",
   "policy_mode": "deterministic",
   "stale_time": null,
-  "rounds": 10,
-  "games_per_matchup": 30,
-  "duel_draw_margin": 10,
-  "batch_matchups": 11,
+  "rounds": 1,
+  "games_per_matchup": 600,
+  "duel_draw_margin": 15,
+  "batch_matchups": 1,
   "tournament_cache_path": "test_agents_v1/adaptive_tournament_cache.json",
   "results_dir": "test_agents_v1/tournament_results"
 }

@@ -26,6 +26,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="cpu")
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
+    parser.add_argument(
+        "--show-probs",
+        action="store_true",
+        help="Overlay NN and heuristic P(win) per seat in the saved viewer replay.",
+    )
     parser.add_argument("--open", action="store_true", help="Open viewer.html after saving replay_data.js")
     args = parser.parse_args()
 
@@ -54,6 +59,7 @@ def main() -> None:
         seed_base=args.seed,
         replay_dir=DEFAULT_REPLAY_DIR,
         replay_every=1,
+        show_probs=args.show_probs,
     )
     replay_path = results[0]["replay_path"]
     print(f"Replay saved to: {replay_path}")

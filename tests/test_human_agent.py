@@ -168,7 +168,10 @@ def _canonical_decode_intercept(
     r_offset = src_r + 0.1
 
     def f_at(turns: float) -> float:
-        px, py = _predict_target_pos_for_decode(target, max(float(turns) - 1.0, 0.0), angular_velocity, comet_lookup)
+        # Mirror the packager templates (_main_template*.py), which predict the
+        # target at lookahead `t` (predict_offset = 0), matching the Rust engine
+        # for every launch step after step 0.
+        px, py = _predict_target_pos_for_decode(target, max(float(turns), 0.0), angular_velocity, comet_lookup)
         return math.hypot(px - sx, py - sy) - (r_offset + float(turns) * fleet_speed)
 
     dist_now = math.hypot(float(target["x"]) - sx, float(target["y"]) - sy)
@@ -216,7 +219,7 @@ def _canonical_decode_intercept(
             else:
                 hi = mid
         intercept_t = 0.5 * (lo + hi)
-        px, py = _predict_target_pos_for_decode(target, max(intercept_t - 1.0, 0.0), angular_velocity, comet_lookup)
+        px, py = _predict_target_pos_for_decode(target, max(intercept_t, 0.0), angular_velocity, comet_lookup)
         flight_steps = max(1.0, intercept_t)
 
     angle = math.atan2(py - sy, px - sx)
@@ -376,7 +379,7 @@ def test_round_trip_prediction_matches_rotation_sweep_capture_after_preroll() ->
     state = _pre_roll(state, env, 5)
     source_now = _planet_from_row(obs.planets[0])
     target_now = _planet_from_row(obs.planets[1])
-    result = compute_intercept(source_now, target_now, 40, obs.angular_velocity, [source_now, target_now], list(obs.comets))
+    result = compute_intercept(source_now, target_now, 40, obs.angular_velocity, [source_now, target_now], list(obs.comets), step=5)
     state[0].action = [[0, result["angle"], 40]]
 
     assert result["will_hit"] is True
@@ -401,7 +404,7 @@ def test_predict_matches_packager_decode_for_rotating_target() -> None:
     target_now = _planet_from_row(obs.planets[1])
 
     canonical = _canonical_decode_intercept(source_now, target_now, 40, obs.angular_velocity, list(obs.comets))
-    result = compute_intercept(source_now, target_now, 40, obs.angular_velocity, [source_now, target_now], list(obs.comets))
+    result = compute_intercept(source_now, target_now, 40, obs.angular_velocity, [source_now, target_now], list(obs.comets), step=6)
     state[0].action = [[0, result["angle"], 40]]
 
     assert canonical["sun_blocked"] is False
@@ -421,7 +424,7 @@ def test_predict_handles_comet_target() -> None:
     comets = [{"planet_ids": [1], "paths": [comet_path], "path_index": 0}]
 
     canonical = _canonical_decode_intercept(source, target, 40, 0.0, comets)
-    result = compute_intercept(source, target, 40, 0.0, [source, target], comets)
+    result = compute_intercept(source, target, 40, 0.0, [source, target], comets, step=1)
     naive = math.atan2(target["y"] - source["y"], target["x"] - source["x"])
 
     assert math.isclose(result["angle"], canonical["angle"], abs_tol=1e-6)

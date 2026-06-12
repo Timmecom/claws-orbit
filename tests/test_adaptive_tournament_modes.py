@@ -106,6 +106,42 @@ def test_four_player_shared_top_awards_one_point_each() -> None:
     assert result["scores"] == {"A": 1.0, "B": 1.0, "C": 0.0, "D": 0.0}
 
 
+def test_four_player_rust_rule_labels_are_counted_by_tournament_stats() -> None:
+    arena_core = _load_arena_core_module()
+    tournament = _load_tournament_module(arena_core)
+
+    labels = [
+        arena_core.label_for_spec("smoke10a__23.zip"),
+        arena_core.label_for_spec("rust_rule:producer"),
+        arena_core.label_for_spec("smoke9__28.zip"),
+        arena_core.label_for_spec("starter"),
+    ]
+    stats = tournament._collect_matchup_stats(
+        {
+            "labels": labels,
+            "results": [
+                {"winner_labels": ["producer"]},
+                {"winner_labels": ["producer"]},
+                {"winner_labels": ["smoke9__28"]},
+            ],
+        },
+        players=4,
+    )
+
+    assert labels[1] == "producer"
+    assert stats["winner_counts"]["producer"] == 2
+    assert stats["winner_counts"]["smoke9__28"] == 1
+
+    resumed_stats = tournament._collect_matchup_stats(
+        {
+            "labels": ["smoke10a__23", "rust_rule:producer", "smoke9__28", "starter"],
+            "results": [{"winner_labels": ["producer"]}],
+        },
+        players=4,
+    )
+    assert resumed_stats["winner_counts"]["rust_rule:producer"] == 1
+
+
 def test_glicko_rd_shrinks_after_stable_results() -> None:
     tournament = _load_tournament_module(_load_arena_core_module())
 

@@ -111,6 +111,7 @@ def _solve_intercept(
     ships: int,
     angular_velocity: float,
     comet_lookup: dict[int, tuple[list[list[float]], int]],
+    predict_offset: float = 0.0,
 ) -> tuple[float, float, float, tuple[float, float], bool]:
     speed = _fleet_speed(ships)
     sx = float(source_planet["x"])
@@ -119,7 +120,7 @@ def _solve_intercept(
     r_offset = src_r + 0.1
 
     def f_at(turns: float) -> float:
-        px, py = _predict_target_pos(target_planet, max(float(turns) - 1.0, 0.0), angular_velocity, comet_lookup)
+        px, py = _predict_target_pos(target_planet, max(float(turns) + predict_offset, 0.0), angular_velocity, comet_lookup)
         return math.hypot(px - sx, py - sy) - (r_offset + float(turns) * speed)
 
     dist_now = math.hypot(float(target_planet["x"]) - sx, float(target_planet["y"]) - sy)
@@ -168,7 +169,7 @@ def _solve_intercept(
         else:
             hi = mid
     intercept_t = 0.5 * (lo + hi)
-    px, py = _predict_target_pos(target_planet, max(intercept_t - 1.0, 0.0), angular_velocity, comet_lookup)
+    px, py = _predict_target_pos(target_planet, max(intercept_t + predict_offset, 0.0), angular_velocity, comet_lookup)
     flight_steps = max(1.0, intercept_t)
     angle = math.atan2(py - sy, px - sx)
     return angle, intercept_t, flight_steps, (px, py), True
@@ -185,6 +186,7 @@ def _simulate_fleet_path(
     source_id: int | None = None,
     target_id: int | None = None,
     max_steps: int = 250,
+    predict_offset: float = 0.0,
 ) -> dict[str, Any]:
     speed = _fleet_speed(ships)
     pos = (float(start_pos[0]), float(start_pos[1]))
@@ -200,8 +202,14 @@ def _simulate_fleet_path(
 
         hit_any_planet = False
         impact_pos: tuple[float, float] | None = None
-        turns_before_rotation = max(0, k - 1)
-        turns_after_rotation = float(k)
+        # Match the engine's per-tick planet sweep. A fleet launched at engine
+        # step S takes its k-th move during step S+k-1, when the planet sweeps
+        # from angle offset (k-1) to k relative to its currently-observed
+        # position. At step 0 the planet is frozen for the launch tick, so the
+        # observed position is already one angular step ahead and predict_offset
+        # shifts the whole lookahead back by one (-1).
+        turns_before_rotation = max(0.0, (k - 1) + predict_offset)
+        turns_after_rotation = max(0.0, k + predict_offset)
         for planet in all_planets:
             pid = int(planet["id"])
             if source_id is not None and pid == source_id and target_id != source_id:
@@ -284,6 +292,7 @@ def compute_intercept(
     angular_velocity: float,
     all_planets: list[dict[str, Any]] | None = None,
     comets_data: list[dict[str, Any]] | None = None,
+    step: int = 0,
 ) -> dict[str, Any]:
     if ships <= 0:
         raise ValueError("ships must be positive")
@@ -300,12 +309,20 @@ def compute_intercept(
         }
     source = _planet_obj(source_planet)
     comet_lookup = _build_comet_lookup(comets_data)
+    # Mirror the Rust engine's launch-tick rotation handling: at engine step 0
+    # the planet does not rotate during the launch tick (its stored position is
+    # already the end-of-tick position), so the lookahead is shifted back by one
+    # (predict_offset = -1). At every later step the planet rotates during the
+    # tick and the stored position is one angular step behind (predict_offset =
+    # 0). See env.rs `compile_nn_action_row`.
+    predict_offset = -1.0 if int(step) == 0 else 0.0
     angle, intercept_t, flight_steps, impact_xy, has_bracket = _solve_intercept(
         source_planet,
         target_planet,
         ships,
         angular_velocity,
         comet_lookup,
+        predict_offset,
     )
     speed = _fleet_speed(ships)
     spawn = (source.x + math.cos(angle) * (source.radius + 0.1), source.y + math.sin(angle) * (source.radius + 0.1))
@@ -341,6 +358,7 @@ def compute_intercept(
         source_id=int(source_planet["id"]),
         target_id=int(target_planet["id"]),
         max_steps=max_steps,
+        predict_offset=predict_offset,
     )
     return {
         "angle": float(angle),
@@ -495,7 +513,8 @@ def make_handler(static_dir: Path):
                     source = by_id[int(data["source_id"])]
                     target = by_id[int(data["target_id"])]
                     comets_data = (current_obs or {}).get("comets", [])
-                    result = compute_intercept(source, target, int(data["ships"]), angular_velocity, planets, comets_data)
+                    step = int(frame.get("step", 0) or 0)
+                    result = compute_intercept(source, target, int(data["ships"]), angular_velocity, planets, comets_data, step)
                     self._json(result)
                     return
                 if path == "/predict_inbound":
@@ -508,6 +527,8 @@ def make_handler(static_dir: Path):
                     planets = frame.get("planets", [])
                     comets_data = (current_obs or {}).get("comets", [])
                     comet_lookup = _build_comet_lookup(comets_data)
+                    step = int(frame.get("step", 0) or 0)
+                    predict_offset = -1.0 if step == 0 else 0.0
                     fleets = frame.get("fleets", [])
                     predictions = []
                     for fleet in fleets:
@@ -522,6 +543,7 @@ def make_handler(static_dir: Path):
                             source_id=None,
                             target_id=None,
                             max_steps=250,
+                            predict_offset=predict_offset,
                         )
                         predictions.append(
                             {

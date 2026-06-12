@@ -28,6 +28,7 @@ try:
         label_for_spec,
         parse_v32_search_spec,
         policy_mode_to_deterministic,
+        resolve_device,
         resolve_fill,
         resolve_policy_mode,
         resolve_players,
@@ -44,6 +45,7 @@ except ModuleNotFoundError:
         label_for_spec,
         parse_v32_search_spec,
         policy_mode_to_deterministic,
+        resolve_device,
         resolve_fill,
         resolve_policy_mode,
         resolve_players,
@@ -1050,10 +1052,17 @@ def _collect_matchup_stats(matchup_result: dict[str, Any], *, players: int) -> d
         stats.pop("results", None)
         return stats
     winner_counts = {label: 0 for label in matchup_result["labels"]}
+    winner_label_to_count_key = dict.fromkeys(winner_counts, None)
+    for label in winner_counts:
+        winner_label_to_count_key[label] = label
+        normalized = label_for_spec(label)
+        winner_label_to_count_key.setdefault(normalized, label)
     for game in results:
         winner_labels = list(dict.fromkeys(game["winner_labels"]))
-        if len(winner_labels) == 1 and winner_labels[0] in winner_counts:
-            winner_counts[winner_labels[0]] += 1
+        if len(winner_labels) == 1:
+            count_key = winner_label_to_count_key.get(winner_labels[0])
+            if count_key in winner_counts:
+                winner_counts[count_key] += 1
     return {"games": len(results), "winner_counts": winner_counts}
 
 
@@ -2368,7 +2377,7 @@ def main() -> None:
     fill_arg = _pick(config, args, "fill")
     seed = int(_pick(config, args, "seed"))
     env_seed = int(_pick(config, args, "env_seed"))
-    device = str(_pick(config, args, "device"))
+    device = resolve_device(str(_pick(config, args, "device")))
     parallel_envs = int(_pick(config, args, "parallel_envs"))
     policy_mode = _pick(config, args, "policy_mode")
     stale_time = _pick(config, args, "stale_time")

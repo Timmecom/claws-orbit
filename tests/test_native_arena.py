@@ -42,6 +42,34 @@ def test_resolve_players_auto_uses_checkpoint_metadata(tmp_path: Path) -> None:
     assert resolve_players([str(zip_path), "random"], "auto") == 4
 
 
+def test_resolve_players_auto_accepts_both_metadata(tmp_path: Path) -> None:
+    zip_path = tmp_path / "both.zip"
+    zip_path.write_bytes(b"zip")
+    checkpoint_metadata_path(str(zip_path)).write_text(
+        json.dumps({"num_players": "both", "recommended_policy_mode": "deterministic"}),
+        encoding="utf-8",
+    )
+
+    assert resolve_players([str(zip_path), "random"], "auto") == 2
+
+
+def test_resolve_players_fixed_metadata_takes_priority_over_both(tmp_path: Path) -> None:
+    both_path = tmp_path / "both.zip"
+    four_path = tmp_path / "four.zip"
+    both_path.write_bytes(b"zip")
+    four_path.write_bytes(b"zip")
+    checkpoint_metadata_path(str(both_path)).write_text(
+        json.dumps({"num_players": "both"}),
+        encoding="utf-8",
+    )
+    checkpoint_metadata_path(str(four_path)).write_text(
+        json.dumps({"num_players": 4}),
+        encoding="utf-8",
+    )
+
+    assert resolve_players([str(both_path), str(four_path)], "auto") == 4
+
+
 def test_resolve_players_auto_requires_metadata_for_learned_checkpoints(tmp_path: Path) -> None:
     zip_path = tmp_path / "missing_meta.zip"
     zip_path.write_bytes(b"zip")
@@ -110,3 +138,78 @@ def test_head_to_head_and_diagnostics_work_on_native_arena() -> None:
     stats = diagnostic_rollout("starter", opponent_spec="random", episodes=1, players=2)
     assert stats["self_target_rate"] == 0.0
     assert stats["invalid_target_rate"] == 0.0
+
+
+def test_batched_rust_rule_rotated_seats_match_unbatched() -> None:
+    agents = ["rust_rule:producer", "rust_rule:bleed_03h"]
+    batched = run_series(
+        agent_specs=agents,
+        games=4,
+        players=2,
+        deterministic=True,
+        seed_base=0,
+        parallel_envs=4,
+    )
+    unbatched = run_series(
+        agent_specs=agents,
+        games=4,
+        players=2,
+        deterministic=True,
+        seed_base=0,
+        parallel_envs=1,
+    )
+
+    def essentials(results: list[dict]) -> list[tuple]:
+        return [
+            (
+                game["role_map"],
+                game["competitor_labels"],
+                game["winner_roles"],
+                game["winner_labels"],
+                game["winner_seats"],
+                game["steps"],
+            )
+            for game in results
+        ]
+
+    assert essentials(batched) == essentials(unbatched)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "producer",
+        "producer_blitz",
+        "producer_longview",
+        "producer_swarm",
+        "producer_fortress",
+        "producer_conservative",
+        "producer_wide",
+        "penguin",
+        "greedy_expand",
+        "pressure",
+        "bleed_basic",
+        "bleed_mid",
+        "bleed_03h",
+        "bleed_advanced",
+    ],
+)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_identical_deterministic_rust_rules_tie_on_symmetric_2p_seeds(
+    rule: str,
+    seed: int,
+) -> None:
+    result = run_series(
+        agent_specs=[f"rust_rule:{rule}", f"rust_rule:{rule}"],
+        games=1,
+        players=2,
+        deterministic=True,
+        seed_base=seed,
+        parallel_envs=1,
+    )[0]
+
+    assert result["winner_roles"] == ["A", "B"]
+    a_score, b_score = result["scores"]
+    assert a_score["ships"] == b_score["ships"]
+    assert a_score["planets"] == b_score["planets"]
+    assert a_score["alive"] == b_score["alive"]

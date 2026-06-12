@@ -199,6 +199,35 @@ canvas {
     letter-spacing: 1px;
 }
 
+.prob-row {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+}
+
+.prob-pill {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+}
+
+.prob-pill .prob-label {
+    color: #889;
+    font-size: 9px;
+    letter-spacing: 1px;
+}
+
+.prob-pill .prob-value {
+    color: #e8ecff;
+    font-weight: 500;
+}
+
 .score-bar {
     height: 3px;
     border-radius: 2px;
@@ -630,6 +659,16 @@ function setupScoreCards() {
                 <div class="score-bar">
                     <div class="score-bar-fill" id="bar${i}" style="background:${pc.main}; width:50%"></div>
                 </div>
+                <div class="prob-row" id="probRow${i}">
+                    <div class="prob-pill">
+                        <span class="prob-label">NN</span>
+                        <span class="prob-value" id="probNn${i}">---</span>
+                    </div>
+                    <div class="prob-pill">
+                        <span class="prob-label">HEU</span>
+                        <span class="prob-value" id="probHeu${i}">---</span>
+                    </div>
+                </div>
             </div>
         `;
     }
@@ -903,6 +942,20 @@ function updateScoreboard(frame) {
         const bar = document.getElementById(`bar${i}`);
         if (bar && totalShips > 0) {
             bar.style.width = (score.ships / totalShips * 100) + '%';
+        }
+
+        const probs = score.probs || null;
+        const probRow = document.getElementById(`probRow${i}`);
+        if (probRow) {
+            probRow.style.display = probs ? 'grid' : 'none';
+        }
+        const nnEl = document.getElementById(`probNn${i}`);
+        if (nnEl && probs && Number.isFinite(Number(probs.nn))) {
+            nnEl.textContent = Number(probs.nn).toFixed(3);
+        }
+        const heuEl = document.getElementById(`probHeu${i}`);
+        if (heuEl && probs && Number.isFinite(Number(probs.heu))) {
+            heuEl.textContent = Number(probs.heu).toFixed(3);
         }
     }
 }

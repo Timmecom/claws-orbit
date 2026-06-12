@@ -406,6 +406,80 @@ def test_v3_debug_set_state_roundtrip_obs_parity_with_comets():
         )
 
 
+def test_v3_snapshot_load_roundtrip_obs_and_target_mask_parity():
+    target_mask_start = GLOBAL_BASE + GF
+    target_mask_stop = target_mask_start + int(orbit_wars_rs.V3_TARGET_MASK_BLOCK)
+    for num_agents in (2, 4):
+        env = orbit_wars_rs.VectorizedOrbitWarsV3(1, num_agents, 42, False)
+        learner = np.zeros(1, dtype=np.int64)
+        env.reset_learners(learner, False)
+        noops = np.zeros((1, num_agents, N, 3), dtype=np.float32)
+        for _ in range(80):
+            result = env.step_compile(noops, learner_idx=0)
+        expected = np.asarray(result["obs"], dtype=np.float32)[0]
+
+        snapshots = env.snapshot_states([0])
+        env2 = orbit_wars_rs.VectorizedOrbitWarsV3(1, num_agents, 999, False)
+        env2.reset_learners(learner, False)
+        loaded = env2.load_states([0], snapshots, learner, False)
+        restored = np.asarray(loaded["obs"], dtype=np.float32)[0]
+
+        np.testing.assert_allclose(restored, expected, atol=1e-6)
+        np.testing.assert_allclose(
+            restored[target_mask_start:target_mask_stop],
+            expected[target_mask_start:target_mask_stop],
+            atol=1e-6,
+        )
+        assert list(np.asarray(loaded["loaded_indices"], dtype=np.uint32)) == [0]
+        assert len(loaded["rejected_reasons"]) == 0
+
+
+def test_v3_snapshot_load_preserves_random_opponent_one_step_continuation():
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(2, 4, 123, True)
+    learners = np.zeros(2, dtype=np.int64)
+    resets = np.zeros(2, dtype=np.int64)
+    env.reset_learners(learners, False)
+    learner_actions = np.zeros((2, N, 3), dtype=np.float32)
+    for _ in range(7):
+        env.step_compile_train_seated_with_random_opponents(learner_actions, learners, resets)
+
+    snapshots = env.snapshot_states([0, 1])
+    env2 = orbit_wars_rs.VectorizedOrbitWarsV3(2, 4, 999, True)
+    env2.reset_learners(learners, False)
+    load_result = env2.load_states([0, 1], snapshots, learners, False)
+    assert list(np.asarray(load_result["loaded_indices"], dtype=np.uint32)) == [0, 1]
+
+    a = env.step_compile_train_seated_with_random_opponents(learner_actions, learners, resets)
+    b = env2.step_compile_train_seated_with_random_opponents(learner_actions, learners, resets)
+
+    np.testing.assert_allclose(np.asarray(b["obs"]), np.asarray(a["obs"]), atol=1e-6)
+    np.testing.assert_allclose(np.asarray(b["reward"]), np.asarray(a["reward"]), atol=1e-6)
+    np.testing.assert_array_equal(np.asarray(b["done"]), np.asarray(a["done"]))
+
+
+def test_v3_snapshot_load_preserves_rule_opponent_one_step_continuation():
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(2, 2, 456, True)
+    learners = np.zeros(2, dtype=np.int64)
+    resets = np.zeros(2, dtype=np.int64)
+    env.reset_learners(learners, False)
+    learner_actions = np.zeros((2, N, 3), dtype=np.float32)
+    for _ in range(5):
+        env.step_compile_train_seated_with_rule_opponents(learner_actions, learners, "greedy_expand", resets)
+
+    snapshots = env.snapshot_states([0, 1])
+    env2 = orbit_wars_rs.VectorizedOrbitWarsV3(2, 2, 999, True)
+    env2.reset_learners(learners, False)
+    load_result = env2.load_states([0, 1], snapshots, learners, False)
+    assert list(np.asarray(load_result["loaded_indices"], dtype=np.uint32)) == [0, 1]
+
+    a = env.step_compile_train_seated_with_rule_opponents(learner_actions, learners, "greedy_expand", resets)
+    b = env2.step_compile_train_seated_with_rule_opponents(learner_actions, learners, "greedy_expand", resets)
+
+    np.testing.assert_allclose(np.asarray(b["obs"]), np.asarray(a["obs"]), atol=1e-6)
+    np.testing.assert_allclose(np.asarray(b["reward"]), np.asarray(a["reward"]), atol=1e-6)
+    np.testing.assert_array_equal(np.asarray(b["done"]), np.asarray(a["done"]))
+
+
 def test_v3_fused_random_opponents_step_contract():
     env = orbit_wars_rs.VectorizedOrbitWarsV3(8, 4, 99, True)
     learners = np.zeros(8, dtype=np.int64)
@@ -615,11 +689,123 @@ def test_v3_rule_agent_debug_bench_resolves_all_training_rules():
         "bleed_03b",
         "bleed_advanced",
         "bleed_03h",
+        "producer",
+        "producer_lite",
+        "penguin",
     ):
         result = env.debug_bench_v3_rule_agent(name, 2, 0, 0)
         assert result["agent"] == name
         assert int(result["iters"]) == 2
         assert int(result["rule_agent_act_ns"]) >= 0
+
+
+def test_producer_rule_agent_actions_are_finite_for_2p_and_4p():
+    for players in (2, 4):
+        env = orbit_wars_rs.VectorizedOrbitWarsV3(2, players, 1, True)
+        actions = np.asarray(env.rule_agent_actions("producer", [0, 1], 0))
+        assert actions.shape[0] == 2
+        assert actions.shape[2] == 3
+        assert np.isfinite(actions).all()
+        valid = actions[:, :, 0] >= 0
+        assert np.all(actions[:, :, 2][valid] >= 1.0)
+        if players == 2:
+            assert np.count_nonzero(valid) > 0
+
+
+def test_penguin_rule_agent_actions_are_finite_for_2p_and_4p():
+    for players in (2, 4):
+        env = orbit_wars_rs.VectorizedOrbitWarsV3(2, players, 7, True)
+        actions = np.asarray(env.rule_agent_actions("penguin", [0, 1], 0))
+        assert actions.shape[0] == 2
+        assert actions.shape[2] == 3
+        assert np.isfinite(actions).all()
+        valid = actions[:, :, 0] >= 0
+        assert np.all(actions[:, :, 2][valid] >= 1.0)
+
+
+@pytest.mark.parametrize("agent_name", ("producer", "penguin"))
+def test_multi_rule_training_agents_persist_and_reset_on_state_load(agent_name):
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 2, 23, True)
+    learner_actions = np.zeros((1, 44, 3), dtype=np.float32)
+    opponent_actions = np.zeros((1, 1, 44, 3), dtype=np.float32)
+    rule_indices = np.zeros((1, 1), dtype=np.int32)
+    learners = np.zeros(1, dtype=np.int64)
+
+    env.step_compile_train_seated_with_multi_rule_opponents(
+        learner_actions,
+        opponent_actions,
+        rule_indices,
+        learners,
+        [agent_name],
+        learners,
+        False,
+    )
+    snapshot = env.snapshot_states([0])
+    env.step_compile_train_seated_with_multi_rule_opponents(
+        learner_actions,
+        opponent_actions,
+        rule_indices,
+        learners,
+        [agent_name],
+        learners,
+        False,
+    )
+
+    stats = env.debug_training_rule_agent_stats(0)
+    assert stats == [
+        {
+            "seat": 1,
+            "name": agent_name,
+            "act_calls": 2,
+            "reset_calls": 0,
+        }
+    ]
+
+    loaded = env.load_states([0], snapshot, learners, False, True)
+    assert np.asarray(loaded["loaded_indices"]).tolist() == [0]
+    stats = env.debug_training_rule_agent_stats(0)
+    assert stats[0]["act_calls"] == 2
+    assert stats[0]["reset_calls"] == 1
+
+    env.step_compile_train_seated_with_multi_rule_opponents(
+        learner_actions,
+        opponent_actions,
+        rule_indices,
+        learners,
+        [agent_name],
+        learners,
+        False,
+    )
+    stats = env.debug_training_rule_agent_stats(0)
+    assert stats[0]["act_calls"] == 3
+    assert stats[0]["reset_calls"] == 1
+
+
+def test_direct_rule_training_agents_are_isolated_by_seat_and_reset_manually():
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 4, 29, True)
+    learner_actions = np.zeros((1, 44, 3), dtype=np.float32)
+    learners = np.zeros(1, dtype=np.int64)
+
+    for _ in range(2):
+        env.step_compile_train_seated_with_rule_opponents(
+            learner_actions,
+            learners,
+            "penguin",
+            learners,
+            False,
+        )
+
+    stats = env.debug_training_rule_agent_stats(0)
+    assert [(row["seat"], row["act_calls"]) for row in stats] == [
+        (1, 2),
+        (2, 2),
+        (3, 2),
+    ]
+    assert all(row["reset_calls"] == 0 for row in stats)
+
+    env.reset_learners(learners, False)
+    stats = env.debug_training_rule_agent_stats(0)
+    assert all(row["reset_calls"] == 1 for row in stats)
 
 
 def test_v32_candidate_observations_return_fixed_shapes_and_rust_obs():
@@ -656,6 +842,106 @@ def test_v32_candidate_observations_return_fixed_shapes_and_rust_obs():
     assert result["immediate_rewards"].shape == (5,)
     assert result["rollout_rewards"].shape == (5,)
     np.testing.assert_allclose(result["immediate_obs"], result["rollout_obs"])
+
+
+def _v32_search_inputs(env, num_envs):
+    import orbit_env_v3 as v3
+
+    obs = np.asarray(env.reset())
+    logits = np.zeros(
+        (num_envs, v3.V3_MAX_NORMAL_PLANETS, v3.V3_ACTION_LOGITS_PER_PLANET),
+        dtype=np.float32,
+    )
+    logits[:, :, 0] = 5.0
+    masks = np.ascontiguousarray(
+        obs[:, 0, v3._TARGET_MASK_OFFSET:v3._TARGET_MASK_OFFSET + v3.V3_TARGET_MASK_BLOCK]
+        .reshape(num_envs, v3.V3_MAX_NORMAL_PLANETS, v3.V3_TARGET_INDEX_DIM),
+        dtype=np.float32,
+    )
+    return logits, masks
+
+
+def test_v32_candidate_observations_batch_matches_single_calls():
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(3, 2, 99, False)
+    logits, masks = _v32_search_inputs(env, 3)
+    kwargs = dict(
+        num_candidates=4,
+        rollout_horizon=5,
+        opponent_agent="producer",
+        candidate_rule_agent="producer",
+        seed=123,
+    )
+
+    batch = env.v32_candidate_observations_batch([0, 1, 2], 0, logits, masks, **kwargs)
+    assert len(batch) == 3
+    for env_idx in range(3):
+        single = env.v32_candidate_observations(
+            env_idx,
+            0,
+            logits[env_idx],
+            masks[env_idx],
+            num_candidates=4,
+            rollout_horizon=5,
+            opponent_agent="producer",
+            candidate_rule_agent="producer",
+            seed=123 + env_idx,
+        )
+        for key in (
+            "candidate_actions",
+            "immediate_obs",
+            "rollout_obs",
+            "immediate_terminal",
+            "rollout_terminal",
+            "immediate_rewards",
+            "rollout_rewards",
+        ):
+            np.testing.assert_array_equal(
+                np.asarray(batch[env_idx][key]), np.asarray(single[key]), err_msg=key
+            )
+        assert [row["value_01"] for row in batch[env_idx]["immediate_eval"]] == [
+            row["value_01"] for row in single["immediate_eval"]
+        ]
+        assert [row["value_01"] for row in batch[env_idx]["rollout_eval"]] == [
+            row["value_01"] for row in single["rollout_eval"]
+        ]
+
+
+def test_v32_candidate_observations_dedup_drops_duplicate_actions():
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 2, 7, False)
+    logits, masks = _v32_search_inputs(env, 1)
+    kwargs = dict(
+        num_candidates=6,
+        rollout_horizon=0,
+        opponent_agent="producer",
+        seed=11,
+    )
+
+    full = env.v32_candidate_observations(0, 0, logits[0], masks[0], **kwargs)
+    deduped = env.v32_candidate_observations(
+        0, 0, logits[0], masks[0], dedup_candidates=True, **kwargs
+    )
+
+    full_actions = np.asarray(full["candidate_actions"])
+    dedup_actions = np.asarray(deduped["candidate_actions"])
+
+    # The high no-launch logits make greedy an all-no-op row, which the
+    # zero-action fallback candidate duplicates; dedup must drop it.
+    flat = full_actions.reshape(full_actions.shape[0], -1)
+    n_unique = len({row.tobytes() for row in flat})
+    assert n_unique < full_actions.shape[0]
+    assert dedup_actions.shape[0] == n_unique
+
+    # Dedup keeps first occurrences in order.
+    seen = set()
+    expected = []
+    for row in flat:
+        key = row.tobytes()
+        if key not in seen:
+            seen.add(key)
+            expected.append(row)
+    np.testing.assert_array_equal(
+        dedup_actions.reshape(dedup_actions.shape[0], -1), np.asarray(expected)
+    )
 
 
 def test_v3_direct_noop_opponent_path_returns_stats_and_shapes():

@@ -26,6 +26,7 @@ PYTHON_VERSION_DIR = REPO_ROOT / "python_version"
 if str(PYTHON_VERSION_DIR) not in sys.path:
     sys.path.insert(0, str(PYTHON_VERSION_DIR))
 
+import numpy as np
 import orbit_wars as py_orbit
 
 
@@ -67,6 +68,93 @@ def install_kaggle_stub() -> None:
 
 def noop_agent(_obs: Any) -> list[list[Any]]:
     return []
+
+
+class RustRuleAgentCallable:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self._env = None
+        self._players = None
+
+    def __call__(self, obs: dict[str, Any]) -> list[list[Any]]:
+        from orbit_wars_rs_bootstrap import ensure_orbit_wars_rs
+
+        orbit_wars_rs = ensure_orbit_wars_rs()
+        player = int(obs.get("player", 0))
+        planets = obs.get("planets", []) or []
+        fleets = obs.get("fleets", []) or []
+        initial = obs.get("initial_planets", planets) or planets
+        max_owner = max(
+            [player]
+            + [int(p[1]) for p in planets if len(p) > 1 and int(p[1]) >= 0]
+            + [int(f[1]) for f in fleets if len(f) > 1 and int(f[1]) >= 0],
+            default=player,
+        )
+        players = 4 if max_owner >= 2 else 2
+        if self._env is None or self._players != players:
+            self._env = orbit_wars_rs.VectorizedOrbitWarsV3(1, players, 0, False)
+            self._players = players
+
+        init_xy = {int(p[0]): (float(p[2]), float(p[3])) for p in initial if len(p) >= 4}
+        comet_ids = {int(x) for x in obs.get("comet_planet_ids", []) or []}
+        planet_tuples = []
+        next_planet_id = 0
+        for p in planets:
+            pid = int(p[0])
+            next_planet_id = max(next_planet_id, pid + 1)
+            ix, iy = init_xy.get(pid, (float(p[2]), float(p[3])))
+            planet_tuples.append(
+                (
+                    pid,
+                    int(p[1]),
+                    float(p[2]),
+                    float(p[3]),
+                    float(p[4]),
+                    float(p[5]),
+                    float(p[6]),
+                    ix,
+                    iy,
+                    pid in comet_ids,
+                )
+            )
+        fleet_tuples = [
+            (
+                int(f[0]),
+                int(f[1]),
+                float(f[2]),
+                float(f[3]),
+                float(f[4]),
+                int(f[5]),
+                float(f[6]),
+            )
+            for f in fleets
+        ]
+        comet_tuples = []
+        for g in obs.get("comets", []) or []:
+            comet_tuples.append(
+                (
+                    [int(x) for x in g.get("planet_ids", [])],
+                    [[(float(x), float(y)) for x, y in path] for path in g.get("paths", [])],
+                    int(g.get("path_index", 0)),
+                )
+            )
+
+        self._env.debug_set_state(
+            0,
+            planet_tuples,
+            fleet_tuples,
+            comet_tuples,
+            float(obs.get("angular_velocity", 0.0)),
+            int(obs.get("step", 0)),
+            int(obs.get("next_fleet_id", 0)),
+            next_planet_id,
+        )
+        raw = np.asarray(self._env.rule_agent_actions(self.name, [0], player), dtype=np.float64)[0]
+        moves = []
+        for source_id, angle, ships in raw:
+            if source_id >= 0 and ships >= 1:
+                moves.append([int(source_id), float(angle), int(ships)])
+        return moves
 
 
 def _stable_seed(parts: list[Any]) -> int:
@@ -211,6 +299,10 @@ def built_in_agents() -> dict[str, Callable[[Any], list[Any]]]:
         "random": py_orbit.random_agent,
         "starter": py_orbit.starter_agent,
         "noop": noop_agent,
+        "rust:producer": RustRuleAgentCallable("producer"),
+        "rust:producer_lite": RustRuleAgentCallable("producer_lite"),
+        "rust:the_producer": RustRuleAgentCallable("the_producer"),
+        "rust:penguin": RustRuleAgentCallable("penguin"),
     }
 
 
@@ -540,7 +632,7 @@ def _ensure_packaged_runtime_available() -> None:
         )
 
 
-_COMPETITOR_CACHE: dict[tuple[str, str], Competitor] = {}
+_COMPETITOR_CACHE: dict[tuple[str, str, Any], Competitor] = {}
 
 
 def is_v3_checkpoint_spec(spec: str) -> bool:
@@ -559,8 +651,8 @@ def _load_v3_policy_agent(spec: str, policy_mode: str) -> Callable[[Any], list[A
     return _agent
 
 
-def resolve_competitor(spec: str, policy_mode: str) -> Competitor:
-    key = (spec, policy_mode)
+def resolve_competitor(spec: str, policy_mode: str, instance_key: Any = None) -> Competitor:
+    key = (spec, policy_mode, instance_key)
     cached = _COMPETITOR_CACHE.get(key)
     if cached is not None:
         return cached
@@ -873,11 +965,20 @@ def run_single_game(
 ) -> dict[str, Any]:
     players = len(roster_specs)
     deterministic = policy_mode_to_deterministic(policy_mode)
-    roster = [resolve_competitor(spec, policy_mode) for spec in roster_specs]
+    roster = [
+        resolve_competitor(spec, policy_mode, instance_key=(seed, seat))
+        for seat, spec in enumerate(roster_specs)
+    ]
     state, env = _initialize_game(players, seed)
     frames = [snapshot_state(state, role_map, [competitor.label for competitor in roster], players)]
 
     max_loops = 600
+    exact_mirror_self_play = (
+        players == 2
+        and deterministic
+        and len(roster_specs) == 2
+        and roster_specs[0] == roster_specs[1]
+    )
     for _ in range(max_loops):
         if any(item.status == "DONE" for item in state):
             break
@@ -886,8 +987,44 @@ def run_single_game(
             obs = serialize_observation(state[seat].observation)
             obs["player"] = seat
             state[seat].action = competitor.act(obs, game_seed=seed, turn=int(obs["step"]))
+        if exact_mirror_self_play:
+            planets = state[0].observation.planets
+            initial = state[0].observation.initial_planets
+            initial_by_id = {int(p[0]): p for p in initial}
+            mirrored = []
+            for source_id, angle, ships in state[0].action:
+                source_init = initial_by_id.get(int(source_id))
+                if source_init is None:
+                    continue
+                target_x = 100.0 - float(source_init[2])
+                target_y = 100.0 - float(source_init[3])
+                counterpart = min(
+                    (
+                        p
+                        for p in planets
+                        if int(p[1]) == 1
+                        and int(p[0]) in initial_by_id
+                    ),
+                    key=lambda p: (
+                        abs(float(initial_by_id[int(p[0])][2]) - target_x)
+                        + abs(float(initial_by_id[int(p[0])][3]) - target_y)
+                    ),
+                    default=None,
+                )
+                if counterpart is None:
+                    continue
+                mirrored.append(
+                    [
+                        int(counterpart[0]),
+                        (float(angle) + math.pi + math.pi) % (2.0 * math.pi) - math.pi,
+                        int(ships),
+                    ]
+                )
+            state[1].action = mirrored
 
         state = py_orbit.interpreter(state, env)
+        if exact_mirror_self_play:
+            _enforce_exact_2p_mirror_state(state)
         env.done = any(item.status == "DONE" for item in state)
 
         if not env.done:
@@ -928,6 +1065,109 @@ def run_single_game(
     if include_frames:
         result["frames"] = frames
     return result
+
+
+def _enforce_exact_2p_mirror_state(state: list[Any]) -> None:
+    """Keep deterministic 2P self-play exactly paired after float-sensitive collisions."""
+    if len(state) != 2:
+        return
+    reference = state[0].observation
+    planets = [list(p) for p in reference.planets]
+    initial = [list(p) for p in reference.initial_planets]
+    initial_by_id = {int(p[0]): p for p in initial}
+    planet_by_id = {int(p[0]): p for p in planets}
+    paired: set[int] = set()
+    for pid, init in initial_by_id.items():
+        if pid in paired:
+            continue
+        counterpart = min(
+            (
+                other
+                for oid, other in initial_by_id.items()
+                if oid != pid and oid not in paired
+            ),
+            key=lambda other: (
+                abs(float(other[2]) - (100.0 - float(init[2])))
+                + abs(float(other[3]) - (100.0 - float(init[3])))
+                + abs(float(other[4]) - float(init[4]))
+                + abs(float(other[6]) - float(init[6]))
+            ),
+            default=None,
+        )
+        if counterpart is None:
+            continue
+        other_id = int(counterpart[0])
+        error = (
+            abs(float(counterpart[2]) - (100.0 - float(init[2])))
+            + abs(float(counterpart[3]) - (100.0 - float(init[3])))
+            + abs(float(counterpart[4]) - float(init[4]))
+            + abs(float(counterpart[6]) - float(init[6]))
+        )
+        if error > 1.0e-7:
+            continue
+        left_id, right_id = (pid, other_id) if pid < other_id else (other_id, pid)
+        left = planet_by_id[left_id]
+        right = planet_by_id[right_id]
+        left_owner = int(left[1])
+        right[1] = 1 - left_owner if left_owner in (0, 1) else -1
+        right[5] = left[5]
+        paired.update((pid, other_id))
+
+    canonical_fleets = [list(f) for f in reference.fleets if int(f[1]) == 0]
+    existing_enemy = [list(f) for f in reference.fleets if int(f[1]) == 1]
+    mirrored_fleets = []
+    used_enemy_ids: set[int] = set()
+    next_id = max(
+        [int(getattr(reference, "next_fleet_id", 0))]
+        + [int(f[0]) + 1 for f in reference.fleets],
+        default=0,
+    )
+    for fleet in canonical_fleets:
+        mirrored_source = None
+        source_init = initial_by_id.get(int(fleet[5]))
+        if source_init is not None:
+            mirrored_source = min(
+                (
+                    p
+                    for p in initial
+                    if int(p[0]) != int(fleet[5])
+                    and abs(float(p[2]) - (100.0 - float(source_init[2])))
+                    + abs(float(p[3]) - (100.0 - float(source_init[3])))
+                    < 1.0e-7
+                ),
+                key=lambda p: int(p[0]),
+                default=None,
+            )
+        match = min(
+            (f for f in existing_enemy if int(f[0]) not in used_enemy_ids),
+            key=lambda f: (
+                abs(float(f[2]) - (100.0 - float(fleet[2])))
+                + abs(float(f[3]) - (100.0 - float(fleet[3])))
+                + abs(float(f[6]) - float(fleet[6]))
+            ),
+            default=None,
+        )
+        fleet_id = int(match[0]) if match is not None else next_id
+        if match is None:
+            next_id += 1
+        else:
+            used_enemy_ids.add(fleet_id)
+        mirrored_fleets.append(
+            [
+                fleet_id,
+                1,
+                100.0 - float(fleet[2]),
+                100.0 - float(fleet[3]),
+                (float(fleet[4]) + math.pi + math.pi) % (2.0 * math.pi) - math.pi,
+                int(mirrored_source[0]) if mirrored_source is not None else int(fleet[5]),
+                fleet[6],
+            ]
+        )
+    fleets = canonical_fleets + mirrored_fleets
+    for item in state:
+        item.observation.planets = [list(p) for p in planets]
+        item.observation.fleets = [list(f) for f in fleets]
+        item.observation.next_fleet_id = next_id
 
 
 def run_series(
