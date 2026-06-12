@@ -11,5 +11,6 @@
   "epoch": 15,
   "val_launch_loss": 0.13419908307155679,
   "val_target_loss": 1.2342712569075662,
-  "v3_1": true
+  "v3_1": true,
+  "recommended_policy_mode": "stochastic"
 }

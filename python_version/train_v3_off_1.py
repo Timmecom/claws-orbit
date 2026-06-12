@@ -86,9 +86,10 @@ EPISODE_INFO_KEYS = (
     "launches_per_step",
     "planet_captures",
     "planet_losses",
+    "curriculum_start",
 )
 
-STEPS_PER_GEN = 5_000_000
+STEPS_PER_GEN = 10_000_000
 SELF_PLAY_FALLBACK = "rust_random"
 DEFAULT_BETA = 0.05
 # Anti-drizzle controls (per-phase overridable). Both default to 0.0 (no-op).
@@ -106,9 +107,13 @@ TRANSFORMER_KWARGS = dict(
 )
 
 V2_OPPS = [
-    "rl/checkpoints/training_stage_1/smoke5__39.zip",
-    # "rl/checkpoints/training_stage_1/smoke7__16.zip",
-    # "rl/checkpoints/training_stage_1/smoke7__21.zip",
+    # "rl/checkpoints/training_stage_1/smoke5__39.zip",
+    "rl/checkpoints/training_stage_1/smoke7__16.zip",
+    "rl/checkpoints/training_stage_1/smoke9__21.zip",
+    "rl/checkpoints/training_stage_1/smoke9__24.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__15.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__17.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__24.zip",
 ]
 V2_RULE_NAMES = tuple(sorted(V2_RULE_BASED_OPPONENTS.keys()))
 
@@ -118,7 +123,7 @@ BOOTSTRAP_OPPS = [
             "rust_rule:greedy_expand",
             "rust_rule:bleed_basic",
             "rust_rule:bleed_03b",
-            # "rust_rule:bleed_03h",
+            "rust_rule:bleed_03h",
             # "direct_noop",
             # # V2-ported rule agents
             # "rust_rule:noop",
@@ -151,62 +156,69 @@ BOOTSTRAP_OPPS = [
 
 PHASES: list[dict[str, Any]] = [
     {
-        "name": "Testing Phase",
-        "gen_count": 2, #0-1
-        "opponents": BOOTSTRAP_OPPS,
-        "num_players": 2,
-        "log_std_init": None,
-        "beta": 0.5,
-        "ent_coef": 0.001,
-        "mix_opponents_per_episode": True,
-        "target_kl": None,#0.02,
-        "anti_drizzle_lambda": 0.0,
-        "consolidation_coef": 0.1
-    },
-    {
-        "name": "Testing Phase",
-        "gen_count": 1, #2-7
+        "name": "Testing Phase I",
+        "gen_count": 0, # 0
         "opponents": BOOTSTRAP_OPPS,
         "num_players": "both",
         "p_2p": 0.45,
         "log_std_init": None,
-        "beta": 0.5,
-        "ent_coef": 0.002,
+        # "beta": 0.5,
+        "ent_coef": 0.001,
         "mix_opponents_per_episode": True,
-        "target_kl": None,#0.02,
-        "anti_drizzle_lambda": 0.002,
-        "consolidation_coef": 0.1
+        "target_kl": 0.01,#0.02,
+        # "anti_drizzle_lambda": 0.002,
+        # "consolidation_coef": 0.1
     },
     {
-        "name": "Grinding Phase I",
-        "gen_count": 1, # 8-10
+        "name": "Testing Phase I",
+        "gen_count": 0, # 0
+        "opponents": BOOTSTRAP_OPPS,
+        "num_players": "both",
+        "p_2p": 0.45,
+        "log_std_init": None,
+        "beta": 0.0,
+        "ent_coef": 0.001,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.01,#0.02,
+        # "anti_drizzle_lambda": 0.002,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "name": "Testing Phase I",
+        "gen_count": 1, # 0
         "opponents": [
             {
                 "type": "self_pool",
                 "v2_models": V2_OPPS,
-                "v2_weight": 0.1,
+                "v2_weight": 0.4,
                 "promoted_models": [
-                    # "/rl/checkpoints/v3/stoke_testing_2_2.zip",
-                    # "/rl/checkpoints/v3/stoke_testing_2_7.zip",
                     "/rl/checkpoints/v3/stoke_testing_2_12.zip",
-                    # "/rl/checkpoints/v3/stoke_testing_2_17.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_17.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_22.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_27.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_32.zip",
+                    # "/rl/checkpoints/v3/stoke_testing_2_37.zip",
+                    # "/rl/checkpoints/v3/stoke_testing_2_42.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_47.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_52.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
                 ],
-                "promoted_weight": 0.1,
+                "promoted_weight": 0.5,
                 "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.35,
-                "latest_weight": 0.45,
+                "rust_rule_weight": 0.1,
+                "latest_weight": -0.45,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.85,
+        "p_2p": 0.75,
         "log_std_init": None,
-        "beta": 0.5,
+        "beta": 0.1,
         "ent_coef": 0.002,
         "mix_opponents_per_episode": True,
-        "target_kl": None,#0.007,
-        "anti_drizzle_lambda": 0.001,
+        "target_kl": 0.01,#0.007,
+        "anti_drizzle_lambda": 0.004,
         "consolidation_coef": 0.1
     },
 
@@ -2367,6 +2379,7 @@ def build_checkpoint_metadata(
     obs_mode: str = "full",
     anti_drizzle_lambda: float = 0.0,
     consolidation_coef: float = 0.0,
+    state_curriculum: dict[str, Any] | None = None,
 ) -> dict:
     return {
         "run_name": run_name,
@@ -2385,6 +2398,7 @@ def build_checkpoint_metadata(
         "source": "python_version/train_v3.py",
         "space_version": "v3.1" if V3_1 else "v3",
         "obs_mode": str(obs_mode),
+        "state_curriculum": state_curriculum or {"enabled": False},
     }
 
 
@@ -2395,12 +2409,12 @@ def main() -> None:
     parser.add_argument("--wandb", action="store_true", help="Log to Weights & Biases (syncs TensorBoard).")
     parser.add_argument("--wandb-project", default="orbit-offline-rl")
     parser.add_argument("--total-timesteps", type=int, default=STEPS_PER_GEN)
-    parser.add_argument("--num-envs", type=int, default=128)
+    parser.add_argument("--num-envs", type=int, default=256)
     parser.add_argument("--load-model", type=str, default=None)
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=4096)
-    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--learning-rate", type=float, default=3e-5)
     parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
     parser.add_argument("--nhead", type=int, default=TRANSFORMER_KWARGS["nhead"])
     parser.add_argument("--num-layers", type=int, default=TRANSFORMER_KWARGS["num_layers"])
@@ -2425,7 +2439,7 @@ def main() -> None:
         action="store_true",
         help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
     )
-    parser.add_argument("--n-epochs", type=int, default=2)
+    parser.add_argument("--n-epochs", type=int, default=6)
     parser.add_argument("--clip-range", type=float, default=0.2)
     parser.add_argument("--vf-coef", type=float, default=0.5)
     parser.add_argument(
@@ -2452,7 +2466,7 @@ def main() -> None:
         default=None,
         help="Override the active phase consolidation coefficient c (Option 2, PBRS) without editing PHASES.",
     )
-    parser.add_argument("--checkpoints-per-gen", type=int, default=5)
+    parser.add_argument("--checkpoints-per-gen", type=int, default=20)
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/v3")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
     parser.add_argument("--opponent-device", type=str, default="auto")
@@ -2477,6 +2491,17 @@ def main() -> None:
         default=False,
         help="Normalize rewards with VecNormalize. Default: False (exp071 profile).",
     )
+    parser.add_argument("--state-curriculum", action="store_true", help="Enable prioritized restored-state rollout starts.")
+    parser.add_argument("--state-buffer-size", type=int, default=50_000)
+    parser.add_argument("--state-curriculum-frac", type=float, default=0.10)
+    parser.add_argument("--state-curriculum-warmup-steps", type=int, default=1_000_000)
+    parser.add_argument("--state-priority-alpha", type=float, default=0.60)
+    parser.add_argument("--state-priority-signal", type=str, default="abs_gae_mean", choices=("abs_gae_mean", "abs_gae_max"))
+    parser.add_argument("--state-min-step", type=int, default=0)
+    parser.add_argument("--state-max-step", type=int, default=None)
+    parser.add_argument("--state-curriculum-seed", type=int, default=20260604)
+    parser.add_argument("--state-buffer-load-path", type=str, default=None)
+    parser.add_argument("--state-buffer-save-path", type=str, default=None)
     parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
@@ -2517,6 +2542,16 @@ def main() -> None:
         raise ValueError("--anti-drizzle-lambda-override must be >= 0")
     if args.consolidation_coef_override is not None and args.consolidation_coef_override < 0.0:
         raise ValueError("--consolidation-coef-override must be >= 0")
+    if args.state_buffer_size <= 0:
+        raise ValueError("--state-buffer-size must be > 0")
+    if not (0.0 <= args.state_curriculum_frac <= 1.0):
+        raise ValueError("--state-curriculum-frac must be in [0, 1]")
+    if args.state_curriculum_warmup_steps < 0:
+        raise ValueError("--state-curriculum-warmup-steps must be >= 0")
+    if args.state_min_step < 0:
+        raise ValueError("--state-min-step must be >= 0")
+    if args.state_max_step is not None and args.state_max_step < args.state_min_step:
+        raise ValueError("--state-max-step must be >= --state-min-step")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
@@ -2566,6 +2601,26 @@ def main() -> None:
     if args.ent_coef_override is not None:
         print(f"  ent override   : {args.ent_coef_override:.6f}")
     print(f"  optimizer      : {'fresh per generation' if args.fresh_optimizer_per_gen else 'carry across generations'}")
+    state_curriculum_config = {
+        "enabled": bool(args.state_curriculum),
+        "buffer_size": int(args.state_buffer_size),
+        "curriculum_frac": float(args.state_curriculum_frac),
+        "warmup_steps": int(args.state_curriculum_warmup_steps),
+        "priority_alpha": float(args.state_priority_alpha),
+        "priority_signal": str(args.state_priority_signal),
+        "min_step": int(args.state_min_step),
+        "max_step": args.state_max_step,
+        "seed": int(args.state_curriculum_seed),
+        "load_path": args.state_buffer_load_path,
+        "save_path": args.state_buffer_save_path,
+    }
+    print(
+        "  state curriculum: "
+        f"{'on' if args.state_curriculum else 'off'} "
+        f"frac={args.state_curriculum_frac:.3f} "
+        f"buffer={args.state_buffer_size} "
+        f"warmup={args.state_curriculum_warmup_steps}"
+    )
     print(f"  total vgens    : {total_virtual_gens}  (schedule entries={len(gen_schedule)}, start={args.start_gen})")
     print("=" * 68)
     for si, sched in enumerate(gen_schedule):
@@ -2711,7 +2766,7 @@ def main() -> None:
             reuse_reason = "same phase" if not args.reuse_vecnormalize else "global reuse"
             print(f"  [vecnormalize] Loaded reward stats from {prior_vecnorm} ({reuse_reason})")
         else:
-            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=0.9975)
+            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=1.0)
             if gen == 0:
                 reason = "first generation"
             elif not should_reuse:
@@ -2746,6 +2801,15 @@ def main() -> None:
         cc_suffix = "  (override)" if args.consolidation_coef_override is not None else ""
         print(f"  [phase] anti_drizzle_lambda = {effective_anti_drizzle:.4f}{ad_suffix}")
         print(f"  [phase] consolidation_coef  = {effective_consolidation:.4f}{cc_suffix}")
+        if args.state_curriculum:
+            configure_curriculum = getattr(env, "configure_state_curriculum", None)
+            if not callable(configure_curriculum):
+                raise RuntimeError("state curriculum requested but env does not expose configure_state_curriculum")
+            configure_curriculum(**state_curriculum_config)
+            if args.state_buffer_load_path and os.path.isfile(args.state_buffer_load_path):
+                env.load_state_curriculum(args.state_buffer_load_path)
+                print(f"  [state curriculum] loaded buffer from {args.state_buffer_load_path}")
+            print("  [state curriculum] enabled")
 
         ppo_kwargs = dict(
             policy=ActivePolicyClass,
@@ -2757,7 +2821,7 @@ def main() -> None:
             n_steps=auto_n_steps,
             batch_size=args.batch_size,
             n_epochs=args.n_epochs,
-            gamma=0.9975,
+            gamma=1.0,
             gae_lambda=0.95,
             clip_range=args.clip_range,
             clip_range_vf=None,
@@ -2863,6 +2927,7 @@ def main() -> None:
                         obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                         anti_drizzle_lambda=ad,
                         consolidation_coef=cc,
+                        state_curriculum=state_curriculum_config,
                     )
                 return _factory
 
@@ -2893,6 +2958,7 @@ def main() -> None:
                 obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                 anti_drizzle_lambda=ad,
                 consolidation_coef=cc,
+                state_curriculum=state_curriculum_config,
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),
@@ -2925,6 +2991,9 @@ def main() -> None:
             write_checkpoint_metadata(latest_model_path, final_meta_fn(effective_timesteps, "final"))
         else:
             write_checkpoint_metadata(latest_model_path, metadata_factory(args.total_timesteps, "final"))
+        if args.state_curriculum and args.state_buffer_save_path:
+            env.save_state_curriculum(args.state_buffer_save_path)
+            print(f"  [state curriculum] saved buffer -> {args.state_buffer_save_path}")
         print(f"  Saved gen {last_vgen} -> {latest_model_path}")
 
         cleanup_generation_resources(env, opponent_fn, device=device, generation=last_vgen)
