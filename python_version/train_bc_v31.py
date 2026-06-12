@@ -77,9 +77,15 @@ def _to_gpu_batch(np_batch, device):
 
 
 def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
-                 n_workers=None, prefetch=None):
+                 n_workers=None, prefetch=None, winners_only=False):
     """Stream mini-batches from shards, routing episodes to train/val by
     ``episode_id % 10``. Loads one shard at a time (scales to large corpora).
+
+    When ``winners_only`` is set, rows whose terminal seat ``reward <= 0`` are
+    dropped before batching, so only the *winning* seat's demonstrations are
+    cloned. In a 4-player game this keeps just the winner's seat -- the three
+    opponents still appear inside that seat's observation (the winner's view of
+    the board), but their moves are never used as imitation targets.
 
     The per-batch CPU prep (fancy-index of the float16 rows) is parallelized
     across ``n_workers`` threads and prefetched, but batches are YIELDED IN THE
@@ -110,6 +116,8 @@ def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
             ep = data["episode_id"]
             is_val = (np.abs(ep) % 10) < val_mod
             sel = is_val if want_val else ~is_val
+            if winners_only:
+                sel = sel & (data["reward"] > 0)
             idx = np.nonzero(sel)[0]
             if idx.size == 0:
                 continue
@@ -207,6 +215,7 @@ def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0,
         for obs, launch, target, mask, tmask, reward in iter_batches(
             shards, args.batch_size, device,
             val_mod=args.val_mod, want_val=not train, shuffle=train, seed=seed,
+            winners_only=args.winners_only,
         ):
             total, logs = compute_losses(
                 policy, obs, launch, target, mask, tmask, reward, args.value_coef
@@ -246,6 +255,12 @@ def main() -> None:
                     help="Weight on value MSE to terminal reward (critic warm-start). 0 to disable.")
     ap.add_argument("--val-mod", type=int, default=1,
                     help="Episodes with (episode_id %% 10) < val_mod go to validation.")
+    ap.add_argument("--winners-only", action="store_true",
+                    help="Clone only winning seats (drop rows where reward <= 0). "
+                         "Mirrors offline.extract_transitions --winners-only so it "
+                         "works on already-extracted winners+losers shards without "
+                         "re-extracting. Implies the value head sees a constant +1 "
+                         "label, so --value-coef is forced to 0 (warn).")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     # policy architecture (MUST match train_v3_off_1 / train_v3_4)
     ap.add_argument("--d-model", type=int, default=128)
@@ -266,6 +281,15 @@ def main() -> None:
     if not shards:
         raise SystemExit(f"No shards matched: {args.shards}")
     device = torch.device(args.device)
+
+    if args.winners_only:
+        print("winners-only: cloning only seats with reward > 0 (losers dropped).")
+        if args.value_coef > 0:
+            # Every kept row has reward == +1, so the value MSE would just drag
+            # the critic to a constant 1 (no signal, and bad for the PPO warm
+            # start). Disable it; use train_win_value_v32.py for P(win|state).
+            print(f"  value-coef {args.value_coef} -> 0 (constant +1 label under winners-only)")
+            args.value_coef = 0.0
 
     policy_kwargs = dict(
         d_model=args.d_model,
@@ -346,6 +370,7 @@ def main() -> None:
                     {"policy_kwargs": policy_kwargs, "epoch": epoch,
                      "val_launch_loss": va["launch_loss"],
                      "val_target_loss": va["target_loss"],
+                     "winners_only": bool(args.winners_only),
                      "v3_1": True},
                     fh, indent=2,
                 )

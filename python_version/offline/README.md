@@ -141,6 +141,24 @@ python train_bc_v31.py \
 Watch `val Lacc` (launch accuracy) and `val Tacc` (target accuracy). The best
 val checkpoint is saved to `--out` with a `.meta.json` recording `policy_kwargs`.
 
+### Clone only the winners
+By default the shards keep winners **and** losers, so plain BC imitates losing
+play as much as winning play (on the isaiah corpus ~53% of rows are losing
+seats). To clone only the winning seat's moves, either filter at the data level
+(`offline.extract_transitions --winners-only`, needs the raw replays) **or**
+filter at train time on already-extracted shards:
+```
+python train_bc_v31.py --shards "...shard_*.npz" --out ...bc_v31_winners.pt \
+    --epochs 20 --batch-size 1024 --winners-only
+```
+`--winners-only` drops every row with `reward <= 0` and forces `--value-coef 0`
+(all kept rows have reward `+1`, so the value MSE carries no signal — use
+`train_win_value_v32.py` for `P(win | state)`). In 4-player games this keeps just
+the winner's seat; the three opponents still appear inside that seat's
+observation, they are simply never used as imitation targets. The one-shot driver
+`train_winners_bc.sh` runs the preflight split report + this training (and chains
+the PPO finetune when `WITH_PPO=1`).
+
 ## 4. PPO finetune from BC weights
 ```
 python train_v3_off_1.py \
