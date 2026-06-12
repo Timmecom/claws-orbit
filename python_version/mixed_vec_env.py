@@ -9,7 +9,9 @@ bucket episode stats per mode.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import pickle
 import sys
 from typing import Callable, Optional
 
@@ -56,6 +58,7 @@ class MixedNumPlayersVecEnv(VecEnv):
         super().__init__(num_envs, self._env_2p.observation_space, self._env_2p.action_space)
 
         self._pending_actions: Optional[np.ndarray] = None
+        self._step_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="orbit-rust-step")
 
     @property
     def opponent_fns(self):
@@ -76,10 +79,30 @@ class MixedNumPlayersVecEnv(VecEnv):
     def step_wait(self):
         a = self._pending_actions
         a2, a4 = a[: self._n_2p], a[self._n_2p :]
+        opp2 = self._env_2p.opponent_fn
+        opp4 = self._env_4p.opponent_fn
+        predict_many = getattr(opp2, "predict_many", None)
+        prepared_opponents = False
+        if callable(predict_many) and isinstance(opp4, type(opp2)):
+            prepared = predict_many(
+                [
+                    (opp2, self._env_2p._opp_obs, self._env_2p._opp_obs_v2),
+                    (opp4, self._env_4p._opp_obs, self._env_4p._opp_obs_v2),
+                ]
+            )
+            self._env_2p.set_prepared_opponent_actions(prepared[0])
+            self._env_4p.set_prepared_opponent_actions(prepared[1])
+            prepared_opponents = True
         self._env_2p.step_async(a2)
-        o2, r2, d2, i2 = self._env_2p.step_wait()
         self._env_4p.step_async(a4)
-        o4, r4, d4, i4 = self._env_4p.step_wait()
+        if prepared_opponents:
+            future2 = self._step_executor.submit(self._env_2p.step_wait)
+            future4 = self._step_executor.submit(self._env_4p.step_wait)
+            o2, r2, d2, i2 = future2.result()
+            o4, r4, d4, i4 = future4.result()
+        else:
+            o2, r2, d2, i2 = self._env_2p.step_wait()
+            o4, r4, d4, i4 = self._env_4p.step_wait()
 
         for info in i2:
             info["mode"] = "2p"
@@ -93,6 +116,7 @@ class MixedNumPlayersVecEnv(VecEnv):
         return obs, rewards, dones, infos
 
     def close(self) -> None:
+        self._step_executor.shutdown(wait=True)
         self._env_2p.close()
         self._env_4p.close()
 
@@ -110,3 +134,77 @@ class MixedNumPlayersVecEnv(VecEnv):
 
     def seed(self, seed=None):
         return [seed] * self.num_envs
+
+    def configure_state_curriculum(self, **kwargs) -> None:
+        self._env_2p.configure_state_curriculum(**kwargs)
+        cfg4 = dict(kwargs)
+        if "seed" in cfg4:
+            cfg4["seed"] = int(cfg4["seed"]) + 100_003
+        self._env_4p.configure_state_curriculum(**cfg4)
+
+    def state_curriculum_config(self):
+        return {
+            "mixed": True,
+            "p_2p": self.p_2p,
+            "env_2p": self._env_2p.state_curriculum_config(),
+            "env_4p": self._env_4p.state_curriculum_config(),
+        }
+
+    def state_curriculum_diagnostics(self):
+        d2 = self._env_2p.state_curriculum_diagnostics()
+        d4 = self._env_4p.state_curriculum_diagnostics()
+        merged = {"mixed": True}
+        for key, value in d2.items():
+            if isinstance(value, (int, float, bool, np.integer, np.floating)):
+                merged[f"2p_{key}"] = value
+        for key, value in d4.items():
+            if isinstance(value, (int, float, bool, np.integer, np.floating)):
+                merged[f"4p_{key}"] = value
+        return merged
+
+    def save_state_curriculum(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "mixed": True,
+            "p_2p": self.p_2p,
+            "env_2p": self._env_2p._state_curriculum_buffer,
+            "env_4p": self._env_4p._state_curriculum_buffer,
+        }
+        with path.open("wb") as f:
+            pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    def load_state_curriculum(self, path: str | Path) -> None:
+        with Path(path).open("rb") as f:
+            payload = pickle.load(f)
+        if not isinstance(payload, dict) or not payload.get("mixed"):
+            raise TypeError(f"{path} did not contain a mixed state curriculum buffer")
+        self._env_2p._state_curriculum_buffer = payload["env_2p"]
+        self._env_4p._state_curriculum_buffer = payload["env_4p"]
+
+    def maybe_apply_state_curriculum(self, num_timesteps: int = 0):
+        r2 = self._env_2p.maybe_apply_state_curriculum(num_timesteps=num_timesteps)
+        r4 = self._env_4p.maybe_apply_state_curriculum(num_timesteps=num_timesteps)
+        if r2 is None and r4 is None:
+            return None
+        out = {"diagnostics": self.state_curriculum_diagnostics()}
+        if r2 is not None and r4 is not None and "obs" in r2 and "obs" in r4:
+            out["obs"] = np.concatenate([np.asarray(r2["obs"]), np.asarray(r4["obs"])], axis=0)
+        starts2 = np.asarray((r2 or {}).get("episode_starts", np.zeros(self._n_2p, dtype=bool)), dtype=bool)
+        starts4 = np.asarray((r4 or {}).get("episode_starts", np.zeros(self._n_4p, dtype=bool)), dtype=bool)
+        out["episode_starts"] = np.concatenate([starts2, starts4], axis=0)
+        return out
+
+    def update_state_curriculum_after_rollout(self, advantages, *, num_timesteps: int = 0, source_generation: int = 0):
+        adv = np.asarray(advantages)
+        self._env_2p.update_state_curriculum_after_rollout(
+            adv[:, : self._n_2p],
+            num_timesteps=num_timesteps,
+            source_generation=source_generation,
+        )
+        self._env_4p.update_state_curriculum_after_rollout(
+            adv[:, self._n_2p :],
+            num_timesteps=num_timesteps,
+            source_generation=source_generation,
+        )
+        return self.state_curriculum_diagnostics()

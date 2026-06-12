@@ -233,11 +233,15 @@ class PPO(OnPolicyAlgorithm):
                 with th.no_grad():
                     raw_log_ratio = log_ratio.detach().flatten()
                     if raw_log_ratio.numel() > 0:
-                        log_ratio_p01s.append(float(th.quantile(raw_log_ratio, 0.01).cpu()))
-                        log_ratio_p05s.append(float(th.quantile(raw_log_ratio, 0.05).cpu()))
-                        log_ratio_p50s.append(float(th.quantile(raw_log_ratio, 0.50).cpu()))
-                        log_ratio_p95s.append(float(th.quantile(raw_log_ratio, 0.95).cpu()))
-                        log_ratio_p99s.append(float(th.quantile(raw_log_ratio, 0.99).cpu()))
+                        quantiles = th.quantile(
+                            raw_log_ratio,
+                            raw_log_ratio.new_tensor((0.01, 0.05, 0.50, 0.95, 0.99)),
+                        ).cpu().tolist()
+                        log_ratio_p01s.append(float(quantiles[0]))
+                        log_ratio_p05s.append(float(quantiles[1]))
+                        log_ratio_p50s.append(float(quantiles[2]))
+                        log_ratio_p95s.append(float(quantiles[3]))
+                        log_ratio_p99s.append(float(quantiles[4]))
 
                 # clipped surrogate loss
                 policy_loss_1 = advantages * ratio

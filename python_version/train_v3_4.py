@@ -63,6 +63,7 @@ from orbit_env_v3 import (
     RustRuleOpponent,
     SB3OpponentV3,
     SB3OpponentV3_1,
+    BatchedSB3OpponentV3_1,
     V2AsV3Opponent,
     _load_custom_objects,
     _FULL_INFOS,
@@ -80,11 +81,13 @@ EPISODE_INFO_KEYS = (
     "launches_per_step",
     "planet_captures",
     "planet_losses",
+    "curriculum_start",
 )
 
-STEPS_PER_GEN = 5_000_000
+STEPS_PER_GEN = 50_000_000
 SELF_PLAY_FALLBACK = "rust_random"
-DEFAULT_BETA = 0.05
+DEFAULT_BETA = 0.00
+GAMMA = 1
 # Anti-drizzle controls (per-phase overridable). Both default to 0.0 (no-op).
 # `anti_drizzle_lambda` → Option 1 direct reward penalty `λ` (set per training
 # env via set_anti_drizzle_lambda). `consolidation_coef` → Option 2 PBRS
@@ -99,10 +102,35 @@ TRANSFORMER_KWARGS = dict(
     dropout=0.0,
 )
 
+
+class CosineAnnealingSchedule:
+    def __init__(self, initial_lr: float, min_lr: float):
+        self.initial_lr = float(initial_lr)
+        self.min_lr = float(min_lr)
+
+    def __call__(self, progress_remaining: float) -> float:
+        progress = min(max(float(progress_remaining), 0.0), 1.0)
+        cosine = 0.5 * (1.0 - math.cos(math.pi * progress))
+        return self.min_lr + (self.initial_lr - self.min_lr) * cosine
+
+
+def build_learning_rate(args: argparse.Namespace) -> float | CosineAnnealingSchedule:
+    if args.lr_schedule == "cosine":
+        return CosineAnnealingSchedule(args.learning_rate, args.min_learning_rate)
+    return args.learning_rate
+
+
 V2_OPPS = [
-    "rl/checkpoints/training_stage_1/smoke7__13.zip",
-    "rl/checkpoints/training_stage_1/smoke7__16.zip",
-    "rl/checkpoints/training_stage_1/smoke7__21.zip",
+    "rl/checkpoints/training_stage_1/smoke5__39.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__16.zip",
+    # "rl/checkpoints/training_stage_1/smoke7__21.zip",
+]
+V2_STRONG_OPPS = [
+    # "rl/checkpoints/training_stage_1/smoke7__13.zip",
+    "rl/checkpoints/training_stage_1/smoke9__13.zip",
+    # "rl/checkpoints/training_stage_1/smoke9__21.zip",
+    "rl/checkpoints/training_stage_1/smoke10a__21.zip",
+    # "rl/checkpoints/training_stage_1/smoke10a__23.zip",
 ]
 V2_RULE_NAMES = tuple(sorted(V2_RULE_BASED_OPPONENTS.keys()))
 
@@ -112,7 +140,8 @@ BOOTSTRAP_OPPS = [
             "rust_rule:greedy_expand",
             "rust_rule:bleed_basic",
             "rust_rule:bleed_03b",
-            # "rust_rule:bleed_03h",
+            "rust_rule:bleed_03h",
+            "rust_rule:producer",
             # "direct_noop",
             # # V2-ported rule agents
             # "rust_rule:noop",
@@ -143,197 +172,509 @@ BOOTSTRAP_OPPS = [
             "rust_rule:pressure_balancer",
             ]
 
+LEGENDARY_OPPS = [
+            "rust_rule:bleed_03h",
+            "rust_rule:producer",
+            "rust_rule:producer_swarm",
+            "rust_rule:producer_conservative",
+            "rust_rule:producer_wide",
+            "rust_rule:producer_fortress",
+            "rust_rule:producer_blitz",
+            "rust_rule:producer_longview",
+            "rust_rule:noop",
+            "rust_rule:starter_20",
+            "rust_rule:center_obsessed",
+            "rust_rule:high_prod_starter",
+            ]
+LEGENDARY_OPPS2 = [
+            "rust_rule:bleed_03h",
+            "rust_rule:penguin",
+            "rust_rule:penguin",
+            "rust_rule:penguin",
+            "rust_rule:producer",
+            "rust_rule:producer_swarm",
+            "rust_rule:producer_conservative",
+            "rust_rule:producer_wide",
+            "rust_rule:producer_fortress",
+            "rust_rule:producer_blitz",
+            "rust_rule:producer_longview",
+            ]
+
 PHASES: list[dict[str, Any]] = [
     {
         "name": "Testing Phase",
-        "gen_count": 2, #0-1
+        "gen_count": 1, # 0-1
         "opponents": BOOTSTRAP_OPPS,
         "num_players": 2,
         "log_std_init": None,
-        "beta": 0.5,
-        "ent_coef": 0.001,
+        "beta": 0.1,
+        "ent_coef": 0.004,
         "mix_opponents_per_episode": True,
         "target_kl": None,#0.02,
-        "anti_drizzle_lambda": 0.0,
-        "consolidation_coef": 0.1
+        # "anti_drizzle_lambda": 0.0,
+        # "consolidation_coef": 0.1
     },
-    # {
-    #     "name": "Testing Phase",
-    #     "gen_count": 1, #0-1
-    #     "opponents": BOOTSTRAP_OPPS,
-    #     "num_players": 2,
-    #     "log_std_init": None,
-    #     "beta": 0.5,
-    #     "ent_coef": 0.001,
-    #     "mix_opponents_per_episode": True,
-    #     "target_kl": None,#0.02,
-    # },
     {
         "name": "Testing Phase",
-        "gen_count": 1, #2-7
+        "gen_count": 1, # 2
         "opponents": BOOTSTRAP_OPPS,
         "num_players": "both",
         "p_2p": 0.45,
         "log_std_init": None,
-        "beta": 0.5,
-        "ent_coef": 0.002,
+        "beta": 0.15,
+        "ent_coef": 0.005,
         "mix_opponents_per_episode": True,
-        "target_kl": None,#0.02,
-        "anti_drizzle_lambda": 0.0,
-        "consolidation_coef": 0.1
+        "target_kl": 0.02,
+        # "anti_drizzle_lambda": 0.002,
+        # "consolidation_coef": 0.1
     },
     {
-        "name": "Grinding Phase II",
-        "gen_count": 0, # 8-10
+        "name": "Grinding Phase I",
+        "gen_count": 1, # 3-4
         "opponents": [
             {
                 "type": "self_pool",
-                "v2_models": V2_OPPS,
-                "v2_weight": 0.30,
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": 0.1,
                 "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_2.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+                    # "/rl/checkpoints/v3/stoke_testing_2_2.zip",
+                    # "/rl/checkpoints/v3/stoke_testing_2_7.zip",
                     "/rl/checkpoints/v3/stoke_testing_2_12.zip",
                     "/rl/checkpoints/v3/stoke_testing_2_17.zip",
                 ],
-                "promoted_weight": 0.5,
-                "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.15,
-                "latest_weight": 0.05,
+                "promoted_weight": 0.1,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.45,
+                "latest_weight": 0.35,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.45,
+        "p_2p": 0.85,
         "log_std_init": None,
-        "beta": 0.5,
-        "ent_coef": 0.002,
+        "beta": 0.05,
+        "ent_coef": 0.01,
         "mix_opponents_per_episode": True,
-        "target_kl": None#0.007,
+        "target_kl": 0.01,
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
     },
     {
         "name": "Grinding Phase II",
-        "gen_count": 0, # 11-17
+        "gen_count": 1, # 3-4
         "opponents": [
             {
                 "type": "self_pool",
-                "v2_models": V2_OPPS,
-                "v2_weight": 0.30,
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
                 "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_42000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_46000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_38000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_2.zip",
                 ],
-                "promoted_weight": 0.5,
-                "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.15,
-                "latest_weight": 0.05,
+                "promoted_weight": 0.4,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.35,
+                "latest_weight": 0.25,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.45,
+        "p_2p": 0.85,
         "log_std_init": None,
-        "beta": 0.3,
-        "ent_coef": 0.002,
-        "mix_opponents_per_episode": True,
-        "target_kl": None#0.007,
-    },
-    {
-        "name": "Grinding Phase III",
-        "gen_count": 0, # 18
-        "opponents": [
-            {
-                "type": "self_pool",
-                "v2_models": V2_OPPS,
-                "v2_weight": 0.30,
-                "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
-                ],
-                "promoted_weight": 0.5,
-                "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.15,
-                "latest_weight": 0.05,
-                "recent_k": 0,
-                "recent_weight": 0.0,
-            }
-        ],
-        "num_players": "both",
-        "p_2p": 0.45,
-        "log_std_init": None,
-        "beta": 0.3,
-        "ent_coef": 0.002,
-        "mix_opponents_per_episode": True,
-        "target_kl": None,#0.007,
-        "anti_drizzle_lambda": 0.01,
-        "consolidation_coef": 0.25
-    },
-    {
-        "name": "Grinding Phase III",
-        "gen_count": 0, # 19-20
-        "opponents": [
-            {
-                "type": "self_pool",
-                "v2_models": V2_OPPS,
-                "v2_weight": 0.30,
-                "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_3.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_7.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_12.zip",
-                ],
-                "promoted_weight": 0.5,
-                "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.15,
-                "latest_weight": 0.05,
-                "recent_k": 0,
-                "recent_weight": 0.0,
-            }
-        ],
-        "num_players": "both",
-        "p_2p": 0.45,
-        "log_std_init": None,
-        "beta": 0.3,
-        "ent_coef": 0.002,
-        "mix_opponents_per_episode": True,
-        "target_kl": None,#0.007,
-        "anti_drizzle_lambda": 0.004,
-        "consolidation_coef": 0.1
-    },
-    {
-        "name": "Progressing 4p Phase I",
-        "gen_count": 0, # 21-24
-        "opponents": [
-            {
-                "type": "self_pool",
-                "v2_models": V2_OPPS,
-                "v2_weight": 0.3,
-                "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_4.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_9.zip",
-                    "/rl/checkpoints/v3/stoke_testing_2_14.zip",
-                ],
-                "promoted_weight": 0.45,
-                "rust_rules": BOOTSTRAP_OPPS,
-                "rust_rule_weight": 0.15,
-                "latest_weight": 0.1,
-                "recent_k": 0,
-                "recent_weight": 0.0,
-            }
-        ],
-        "num_players": 4,
-        # "p_2p": 0.15,
-        "log_std_init": None,
-        "beta": 0.3,
-        "ent_coef": 0.002,
+        "beta": 0.05,
+        "ent_coef": 0.01,
         "mix_opponents_per_episode": True,
         "target_kl": 0.01,
-        "anti_drizzle_lambda": 0.002,
-        "consolidation_coef": 0.05
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
     },
+    {
+        "name": "Grinding Phase IIIb", # Adjusted lr from 1e-4 to 3e-5
+        "gen_count": 1, # Stopped at 20M to get better promoted models
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_42000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen3_32000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen3_40000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen3_42000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen3_28000000_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.15,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.85,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.01,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.007,
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "name": "Grinding Phase IIIb", # Switched the training steps from 50M to 20M which is reasonably actionable on
+        "gen_count": 1, # Promoted 18M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_42000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_3.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_16000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_6000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_12000000_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.15,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.85,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.01,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.007,
+    },
+    {
+        "notes":"""
+        Changes here:
+        - Reduced LR to 1e-5 from 3e-5
+        - Added cosine annealing with a 5e-6 minimum.
+        # - Increased batch size to 8192 from 4096 DISCARDED FOR HARDWARE CONSTRAINTS LOCALLY
+        - Reduced entropy to 0.008 from 0.01 after 0.02 suppressed policy improvement.
+        - Reduced target_kl to 0.002 from 0.007
+        - Increased n-epochs to 3 from 2 # DISCARDED FOR NOW; RETURNED BACK
+        - Updated clip_range_vf to 0.2 from None
+        - Reduced state-priority-alpha from 0.6 to 0.4
+        - Removed the sampling of promoted models from only 4 to all (0)
+        - Fused Adam and checkpoint resumes restore all 57 Adam states
+        - Improved rollout speed largely by about 2.3x
+
+        I saw a serious crash in the previous gen which I took some of these precautions to avoid in the future
+        """,
+        "name": "Grinding Phase IV",
+        "gen_count": 1, # Promoted M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_28000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_3.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_16000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen5_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen5_18000000_steps.zip",
+
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.15,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.85,
+        "log_std_init": None,
+        "beta": 0.05,
+        "ent_coef": 0.008,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.002,
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        Changes here:
+        - Increased beta to 0.15 from 0.05. Might be helpful signal to get a handle of these stronger agents
+        - Reduced state-curriculum-frac to 0.15 from 0.2
+        Thinking of increasing learning rate but leaving it alone
+
+        The previous run was a real success in terms of stability. Even considering increasing lr for faster updates. But leaving it slow and steady for now.
+
+        STARTING FROM 18M - GEN 6
+        """,
+        "name": "Grinding Phase Va",
+        "gen_count": 1, # Promoted 18M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_28000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_3.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_16000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen5_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.15,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.85,
+        "log_std_init": None,
+        "beta": 0.15,
+        "ent_coef": 0.008,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.002,
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        Changes here:
+        # - Increased state-curriculum-frac back to 0.2 from 0.15 DISCARDED FOR NOW
+        - Reduced p_2p to 0.75 from 0.85. Forcing the agent to start learning some 4p strategies
+        - Reduced target_kl to 0.0015 from 0.002 to ensure that 2p strength is not compromised
+        Thinking of increasing learning rate but leaving it alone
+
+        The previous run was a smooth one until my PC got full and stopped at Step 15M.
+
+        STARTING FROM 18M - GEN 6
+        """,
+        "name": "Grinding Phase Vb",
+        "gen_count": 1, # Promoted 14M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen2_28000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_3.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen4_16000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen5_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.45,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.15,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.75,
+        "log_std_init": None,
+        "beta": 0.15,
+        "ent_coef": 0.008,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0015,
+        # "anti_drizzle_lambda": 0.001,
+        # "consolidation_coef": 0.1
+    },
+    # {
+    #     "name": "Grinding Phase I",
+    #     "gen_count": 0, # 3-5
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "v2_models": V2_OPPS,
+    #             "v2_weight": -0.1,
+    #             "promoted_models": [
+    #                 # "/rl/checkpoints/v3/stoke_testing_2_2.zip",
+    #                 # "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+    #                 # "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_17.zip",
+    #             ],
+    #             "promoted_weight": 0.1,
+    #             "rust_rules": BOOTSTRAP_OPPS,
+    #             "rust_rule_weight": 0.35,
+    #             "latest_weight": 0.45,
+    #             "recent_k": 0,
+    #             "recent_weight": 0.0,
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.85,
+    #     "log_std_init": None,
+    #     "beta": 0.5,
+    #     "ent_coef": 0.002,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": None,#0.007,
+    #     "anti_drizzle_lambda": 0.001,
+    #     "consolidation_coef": 0.1
+    # },
+
+    # {
+    #     "name": "Grinding Phase II",
+    #     "gen_count": 0, # 11-17
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "v2_models": V2_OPPS,
+    #             "v2_weight": 0.30,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+    #             ],
+    #             "promoted_weight": 0.5,
+    #             "rust_rules": BOOTSTRAP_OPPS,
+    #             "rust_rule_weight": 0.15,
+    #             "latest_weight": 0.05,
+    #             "recent_k": 0,
+    #             "recent_weight": 0.0,
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.45,
+    #     "log_std_init": None,
+    #     "beta": 0.3,
+    #     "ent_coef": 0.002,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": None#0.007,
+    # },
+    # {
+    #     "name": "Grinding Phase III",
+    #     "gen_count": 0, # 18
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "v2_models": V2_OPPS,
+    #             "v2_weight": 0.30,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+    #             ],
+    #             "promoted_weight": 0.5,
+    #             "rust_rules": BOOTSTRAP_OPPS,
+    #             "rust_rule_weight": 0.15,
+    #             "latest_weight": 0.05,
+    #             "recent_k": 0,
+    #             "recent_weight": 0.0,
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.45,
+    #     "log_std_init": None,
+    #     "beta": 0.3,
+    #     "ent_coef": 0.002,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": None,#0.007,
+    #     "anti_drizzle_lambda": 0.01,
+    #     "consolidation_coef": 0.25
+    # },
+    # {
+    #     "name": "Grinding Phase III",
+    #     "gen_count": 0, # 19-20
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "v2_models": V2_OPPS,
+    #             "v2_weight": 0.30,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stoke_testing_2_3.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_7.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_12.zip",
+    #             ],
+    #             "promoted_weight": 0.5,
+    #             "rust_rules": BOOTSTRAP_OPPS,
+    #             "rust_rule_weight": 0.15,
+    #             "latest_weight": 0.05,
+    #             "recent_k": 0,
+    #             "recent_weight": 0.0,
+    #         }
+    #     ],
+    #     "num_players": "both",
+    #     "p_2p": 0.45,
+    #     "log_std_init": None,
+    #     "beta": 0.3,
+    #     "ent_coef": 0.002,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": None,#0.007,
+    #     "anti_drizzle_lambda": 0.004,
+    #     "consolidation_coef": 0.1
+    # },
+    # {
+    #     "name": "Progressing 4p Phase I",
+    #     "gen_count": 0, # 21-24
+    #     "opponents": [
+    #         {
+    #             "type": "self_pool",
+    #             "v2_models": V2_OPPS,
+    #             "v2_weight": 0.3,
+    #             "promoted_models": [
+    #                 "/rl/checkpoints/v3/stoke_testing_2_4.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_9.zip",
+    #                 "/rl/checkpoints/v3/stoke_testing_2_14.zip",
+    #             ],
+    #             "promoted_weight": 0.45,
+    #             "rust_rules": BOOTSTRAP_OPPS,
+    #             "rust_rule_weight": 0.15,
+    #             "latest_weight": 0.1,
+    #             "recent_k": 0,
+    #             "recent_weight": 0.0,
+    #         }
+    #     ],
+    #     "num_players": 4,
+    #     # "p_2p": 0.15,
+    #     "log_std_init": None,
+    #     "beta": 0.3,
+    #     "ent_coef": 0.002,
+    #     "mix_opponents_per_episode": True,
+    #     "target_kl": 0.01,
+    #     "anti_drizzle_lambda": 0.002,
+    #     "consolidation_coef": 0.05
+    # },
     # {
     #     "name": "Testing Phase II",
     #     "gen_count": 2, #13-14
@@ -1499,6 +1840,7 @@ class OpponentPoolV3:
         self.last_rust_rule_mask: np.ndarray | None = None
         self.last_rule_name_indices: np.ndarray | None = None
         self._rust_pool_env = None
+        self._batched_v3_1_cache: dict[tuple[int, ...], BatchedSB3OpponentV3_1] = {}
 
     def configure_rust_pool(self, env) -> None:
         pool_spec = []
@@ -1537,55 +1879,180 @@ class OpponentPoolV3:
             )
 
     def __call__(self, obs: np.ndarray, obs_v2: np.ndarray | None = None) -> np.ndarray:
-        if self.uses_v2_obs_pool and obs_v2 is None:
-            raise RuntimeError("OpponentPoolV3 requires V2 obs but obs_v2 is None")
-        batch, num_opps, _ = obs.shape
+        return self.predict_many([(self, obs, obs_v2)])[0]
 
-        # Use Rust pool for assignments if configured
-        if self._rust_pool_env is not None:
-            pool_state = self._rust_pool_env.get_pool_assignments_and_rule_indices()
-            assignments = np.asarray(pool_state["assignments"], dtype=np.int32)
-            rule_name_indices = np.asarray(pool_state["rule_name_indices"], dtype=np.int32)
-        else:
-            if self._assignments is None or self._assignments.shape != (batch, num_opps):
-                self.reset_assignments(batch, num_opps)
-            assignments = self._assignments
-            rule_name_indices = np.full((batch, num_opps), -1, dtype=np.int32)
-
-        out = np.empty((batch, num_opps, 44, 3), dtype=np.float32)
-        rust_mask = np.zeros((batch, num_opps), dtype=bool)
-        flat_assign = assignments.reshape(batch * num_opps)
-        flat_out = out.reshape(batch * num_opps, 1, 44, 3)
-        flat_rust_mask = rust_mask.reshape(batch * num_opps)
-        flat_rule_idx = rule_name_indices.reshape(batch * num_opps)
-        flat_obs = obs.reshape(batch * num_opps, 1, obs.shape[-1])
-        flat_obs_v2 = None
-        if obs_v2 is not None:
-            flat_obs_v2 = obs_v2.reshape(batch * num_opps, 1, obs_v2.shape[-1])
-        for idx, entry in enumerate(self.entries):
-            where = np.flatnonzero(flat_assign == idx)
-            if len(where) == 0:
-                continue
-            if entry.get("obs_version") == "v2":
-                if flat_obs_v2 is None:
-                    raise RuntimeError("OpponentPoolV3 entry requires V2 opponent observations, but none were provided.")
-                opp = entry["opponent"]
-                if hasattr(opp, "predict_v2_raw") and self.uses_rust_rule_pool:
-                    flat_out[where] = opp.predict_v2_raw(flat_obs_v2[where])
-                    flat_rust_mask[where] = True
-                    flat_rule_idx[where] = -2
-                else:
-                    flat_out[where] = opp(flat_obs_v2[where])
-            elif entry.get("obs_version") == "rust_rule":
-                flat_out[where] = 0.0
-                flat_rust_mask[where] = True
-                if self._rust_pool_env is None:
-                    flat_rule_idx[where] = self._entry_rule_index[idx]
+    def predict_many(
+        self,
+        requests: list[tuple["OpponentPoolV3", np.ndarray, np.ndarray | None]],
+    ) -> list[np.ndarray]:
+        contexts: list[dict[str, Any]] = []
+        checkpoint_work: dict[int, dict[str, Any]] = {}
+        for pool, obs, obs_v2 in requests:
+            if pool.uses_v2_obs_pool and obs_v2 is None:
+                raise RuntimeError("OpponentPoolV3 requires V2 obs but obs_v2 is None")
+            batch, num_opps, _ = obs.shape
+            if pool._rust_pool_env is not None:
+                pool_state = pool._rust_pool_env.get_pool_assignments_and_rule_indices()
+                assignments = np.asarray(pool_state["assignments"], dtype=np.int32)
+                rule_name_indices = np.asarray(pool_state["rule_name_indices"], dtype=np.int32)
             else:
-                flat_out[where] = entry["opponent"](flat_obs[where])
-        self.last_rust_rule_mask = rust_mask
-        self.last_rule_name_indices = rule_name_indices
-        return out
+                if pool._assignments is None or pool._assignments.shape != (batch, num_opps):
+                    pool.reset_assignments(batch, num_opps)
+                assignments = pool._assignments
+                rule_name_indices = np.full((batch, num_opps), -1, dtype=np.int32)
+
+            out = np.empty((batch, num_opps, 44, 3), dtype=np.float32)
+            rust_mask = np.zeros((batch, num_opps), dtype=bool)
+            context = {
+                "pool": pool,
+                "out": out,
+                "flat_out": out.reshape(batch * num_opps, 1, 44, 3),
+                "rust_mask": rust_mask,
+                "flat_rust_mask": rust_mask.reshape(batch * num_opps),
+                "rule_name_indices": rule_name_indices,
+                "flat_rule_idx": rule_name_indices.reshape(batch * num_opps),
+                "flat_assign": assignments.reshape(batch * num_opps),
+                "flat_obs": obs.reshape(batch * num_opps, 1, obs.shape[-1]),
+                "flat_obs_v2": (
+                    None
+                    if obs_v2 is None
+                    else obs_v2.reshape(batch * num_opps, 1, obs_v2.shape[-1])
+                ),
+            }
+            contexts.append(context)
+
+            for idx, entry in enumerate(pool.entries):
+                where = np.flatnonzero(context["flat_assign"] == idx)
+                if len(where) == 0:
+                    continue
+                obs_version = entry.get("obs_version")
+                if obs_version == "v2":
+                    flat_obs_v2 = context["flat_obs_v2"]
+                    if flat_obs_v2 is None:
+                        raise RuntimeError(
+                            "OpponentPoolV3 entry requires V2 opponent observations, but none were provided."
+                        )
+                    opponent = entry["opponent"]
+                    if hasattr(opponent, "predict_v2_raw") and pool.uses_rust_rule_pool:
+                        context["flat_out"][where] = opponent.predict_v2_raw(flat_obs_v2[where])
+                        context["flat_rust_mask"][where] = True
+                        context["flat_rule_idx"][where] = -2
+                    else:
+                        context["flat_out"][where] = opponent(flat_obs_v2[where])
+                elif obs_version == "rust_rule":
+                    context["flat_out"][where] = 0.0
+                    context["flat_rust_mask"][where] = True
+                    if pool._rust_pool_env is None:
+                        context["flat_rule_idx"][where] = pool._entry_rule_index[idx]
+                else:
+                    opponent = entry["opponent"]
+                    predict_tensor = getattr(opponent, "predict_tensor", None)
+                    if callable(predict_tensor):
+                        work = checkpoint_work.setdefault(
+                            id(opponent),
+                            {"opponent": opponent, "items": []},
+                        )
+                        work["items"].append((context, where))
+                    else:
+                        context["flat_out"][where] = opponent(context["flat_obs"][where])
+
+        pending_cuda_actions: list[tuple[list[tuple[dict[str, Any], np.ndarray]], torch.Tensor]] = []
+        v3_1_work = [
+            work
+            for work in checkpoint_work.values()
+            if isinstance(work["opponent"], SB3OpponentV3_1)
+            and not isinstance(work["opponent"], SB3OpponentV3)
+        ]
+        v3_1_observations = {
+            id(work["opponent"]): np.concatenate(
+                [context["flat_obs"][where] for context, where in work["items"]],
+                axis=0,
+            )
+            for work in v3_1_work
+        }
+        if len(v3_1_work) > 2:
+            expected_weights: dict[int, float] = {}
+            for pool, _obs, _obs_v2 in requests:
+                for entry in pool.entries:
+                    opponent = entry.get("opponent")
+                    if isinstance(opponent, SB3OpponentV3_1):
+                        opponent_id = id(opponent)
+                        expected_weights[opponent_id] = (
+                            expected_weights.get(opponent_id, 0.0) + float(entry["weight"])
+                        )
+            weights = np.asarray(
+                [expected_weights[id(work["opponent"])] for work in v3_1_work],
+                dtype=np.float32,
+            )
+            median_weight = float(np.median(weights))
+            ensemble_work = [
+                work
+                for work, weight in zip(v3_1_work, weights, strict=True)
+                if weight <= median_weight * 1.75
+            ]
+        else:
+            ensemble_work = v3_1_work
+        handled_v3_1_ids: set[int] = set()
+        if len(ensemble_work) > 1:
+            opponents = [work["opponent"] for work in ensemble_work]
+            cache_key = tuple(id(opponent) for opponent in opponents)
+            ensemble = self._batched_v3_1_cache.get(cache_key)
+            if ensemble is None:
+                try:
+                    ensemble = BatchedSB3OpponentV3_1(opponents)
+                except (TypeError, ValueError):
+                    ensemble = None
+                else:
+                    self._batched_v3_1_cache.clear()
+                    self._batched_v3_1_cache[cache_key] = ensemble
+            if ensemble is not None:
+                observations = [
+                    v3_1_observations[id(work["opponent"])]
+                    for work in ensemble_work
+                ]
+                actions_many = ensemble.predict_tensor_many(observations)
+                for work, actions in zip(ensemble_work, actions_many, strict=True):
+                    pending_cuda_actions.append((work["items"], actions))
+                    handled_v3_1_ids.add(id(work["opponent"]))
+
+        for work in checkpoint_work.values():
+            if id(work["opponent"]) in handled_v3_1_ids:
+                continue
+            items = work["items"]
+            combined_obs = np.concatenate(
+                [context["flat_obs"][where] for context, where in items],
+                axis=0,
+            )
+            actions = work["opponent"].predict_tensor(combined_obs)
+            if actions.device.type == "cuda":
+                pending_cuda_actions.append((items, actions))
+                continue
+            offset = 0
+            host_actions = actions.numpy()
+            for context, where in items:
+                next_offset = offset + len(where)
+                context["flat_out"][where, 0] = host_actions[offset:next_offset]
+                offset = next_offset
+
+        if pending_cuda_actions:
+            host_actions = torch.cat(
+                [actions.reshape(-1, 44, 3) for _items, actions in pending_cuda_actions],
+                dim=0,
+            ).cpu().numpy()
+            offset = 0
+            for items, _actions in pending_cuda_actions:
+                for context, where in items:
+                    next_offset = offset + len(where)
+                    context["flat_out"][where, 0] = host_actions[offset:next_offset]
+                    offset = next_offset
+
+        outputs = []
+        for context in contexts:
+            pool = context["pool"]
+            pool.last_rust_rule_mask = context["rust_mask"]
+            pool.last_rule_name_indices = context["rule_name_indices"]
+            outputs.append(context["out"])
+        return outputs
 
     def close(self) -> None:
         for entry in self.entries:
@@ -1594,6 +2061,31 @@ class OpponentPoolV3:
                 close_fn()
         self.entries.clear()
         self._assignments = None
+        self._batched_v3_1_cache.clear()
+
+
+def share_checkpoint_opponents(
+    opponent_fn: Any,
+    cache: dict[tuple[type, str, str, bool], Any],
+) -> Any:
+    if not isinstance(opponent_fn, OpponentPoolV3):
+        return opponent_fn
+    for entry in opponent_fn.entries:
+        opponent = entry.get("opponent")
+        if not isinstance(opponent, (SB3OpponentV3, SB3OpponentV3_1)):
+            continue
+        key = (
+            type(opponent),
+            str(Path(opponent.model_path).resolve()),
+            str(opponent.device),
+            bool(opponent.deterministic),
+        )
+        shared = cache.get(key)
+        if shared is None:
+            cache[key] = opponent
+        else:
+            entry["opponent"] = shared
+    return opponent_fn
 
 
 def iter_rust_envs(vec_env):
@@ -2369,6 +2861,7 @@ def build_checkpoint_metadata(
     obs_mode: str = "full",
     anti_drizzle_lambda: float = 0.0,
     consolidation_coef: float = 0.0,
+    state_curriculum: dict[str, Any] | None = None,
 ) -> dict:
     return {
         "run_name": run_name,
@@ -2387,6 +2880,7 @@ def build_checkpoint_metadata(
         "source": "python_version/train_v3.py",
         "space_version": "v3.1" if V3_1 else "v3",
         "obs_mode": str(obs_mode),
+        "state_curriculum": state_curriculum or {"enabled": False},
     }
 
 
@@ -2400,7 +2894,20 @@ def main() -> None:
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=4096)
-    parser.add_argument("--learning-rate", type=float, default=1e-4)
+    parser.add_argument("--learning-rate", type=float, default=1e-5)
+    parser.add_argument(
+        "--lr-schedule",
+        choices=("flat", "cosine"),
+        # default="flat",
+        default="cosine",
+        help="Learning-rate schedule applied over each generation. Default: flat.",
+    )
+    parser.add_argument(
+        "--min-learning-rate",
+        type=float,
+        default=5e-6,
+        help="Final learning rate for --lr-schedule cosine. Default: 5e-6.",
+    )
     parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
     parser.add_argument("--nhead", type=int, default=TRANSFORMER_KWARGS["nhead"])
     parser.add_argument("--num-layers", type=int, default=TRANSFORMER_KWARGS["num_layers"])
@@ -2425,7 +2932,7 @@ def main() -> None:
         action="store_true",
         help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
     )
-    parser.add_argument("--n-epochs", type=int, default=2)
+    parser.add_argument("--n-epochs", type=int, default=3)
     parser.add_argument("--clip-range", type=float, default=0.2)
     parser.add_argument("--vf-coef", type=float, default=0.5)
     parser.add_argument(
@@ -2452,11 +2959,11 @@ def main() -> None:
         default=None,
         help="Override the active phase consolidation coefficient c (Option 2, PBRS) without editing PHASES.",
     )
-    parser.add_argument("--checkpoints-per-gen", type=int, default=5)
+    parser.add_argument("--checkpoints-per-gen", type=int, default=STEPS_PER_GEN//(2e6))
     parser.add_argument("--save-dir", type=str, default="rl/checkpoints/v3")
     parser.add_argument("--log-dir", type=str, default="rl/tensorboard")
     parser.add_argument("--opponent-device", type=str, default="auto")
-    parser.add_argument("--promoted-sample-k", type=int, default=4,
+    parser.add_argument("--promoted-sample-k", type=int, default=0,
                         help="Randomly sample this many promoted checkpoint models per generation. 0 = use all promoted models.")
     parser.add_argument("--promoted-sample-seed", type=int, default=1337,
                         help="Base seed for deterministic per-generation promoted checkpoint sampling.")
@@ -2477,10 +2984,27 @@ def main() -> None:
         default=False,
         help="Normalize rewards with VecNormalize. Default: False (exp071 profile).",
     )
+    parser.add_argument("--state-curriculum", action="store_true", help="Enable prioritized restored-state rollout starts.")
+    parser.add_argument("--state-buffer-size", type=int, default=50_000)
+    parser.add_argument("--state-curriculum-frac", type=float, default=0.10)
+    parser.add_argument("--state-curriculum-warmup-steps", type=int, default=1_000_000)
+    parser.add_argument("--state-priority-alpha", type=float, default=0.40)
+    parser.add_argument("--state-priority-signal", type=str, default="abs_gae_mean", choices=("abs_gae_mean", "abs_gae_max"))
+    parser.add_argument("--state-min-step", type=int, default=0)
+    parser.add_argument("--state-max-step", type=int, default=None)
+    parser.add_argument("--state-curriculum-seed", type=int, default=20260604)
+    parser.add_argument("--state-buffer-load-path", type=str, default=None)
+    parser.add_argument("--state-buffer-save-path", type=str, default=None)
     parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
+    )
+    parser.add_argument(
+        "--fused-adam",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Use CUDA fused Adam for PPO updates when CUDA is available. Default: False.",
     )
     args = parser.parse_args()
 
@@ -2489,6 +3013,10 @@ def main() -> None:
         raise ValueError(f"--start-gen {args.start_gen} >= total virtual generations {total_virtual_gens}")
     if args.checkpoints_per_gen <= 0:
         raise ValueError("--checkpoints-per-gen must be >= 1")
+    if args.learning_rate <= 0.0:
+        raise ValueError("--learning-rate must be > 0")
+    if not (0.0 <= args.min_learning_rate <= args.learning_rate):
+        raise ValueError("--min-learning-rate must be in [0, --learning-rate]")
     if args.promoted_sample_k < 0:
         raise ValueError("--promoted-sample-k must be >= 0; use 0 to keep all promoted models")
     if args.shaping_beta_override is not None and not (0.0 <= args.shaping_beta_override <= 1.0):
@@ -2499,8 +3027,19 @@ def main() -> None:
         raise ValueError("--anti-drizzle-lambda-override must be >= 0")
     if args.consolidation_coef_override is not None and args.consolidation_coef_override < 0.0:
         raise ValueError("--consolidation-coef-override must be >= 0")
+    if args.state_buffer_size <= 0:
+        raise ValueError("--state-buffer-size must be > 0")
+    if not (0.0 <= args.state_curriculum_frac <= 1.0):
+        raise ValueError("--state-curriculum-frac must be in [0, 1]")
+    if args.state_curriculum_warmup_steps < 0:
+        raise ValueError("--state-curriculum-warmup-steps must be >= 0")
+    if args.state_min_step < 0:
+        raise ValueError("--state-min-step must be >= 0")
+    if args.state_max_step is not None and args.state_max_step < args.state_min_step:
+        raise ValueError("--state-max-step must be >= --state-min-step")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_fused_adam = bool(args.fused_adam and device.type == "cuda")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
     auto_n_steps = max(500, 65536 // max(args.num_envs, 1)) if args.n_steps <= 0 else args.n_steps
     Path(args.save_dir).mkdir(parents=True, exist_ok=True)
@@ -2514,6 +3053,13 @@ def main() -> None:
     print(f"  Envs           : {args.num_envs}")
     print(f"  n_steps        : {auto_n_steps}  (rollout = {args.num_envs * auto_n_steps:,})")
     print(f"  batch_size     : {args.batch_size}")
+    if args.lr_schedule == "cosine":
+        print(
+            f"  learning rate  : cosine {args.learning_rate:g} -> "
+            f"{args.min_learning_rate:g} per generation"
+        )
+    else:
+        print(f"  learning rate  : flat {args.learning_rate:g}")
     print(
         f"  transformer    : d_model={args.d_model} nhead={args.nhead} "
         f"layers={args.num_layers} dropout={args.dropout} "
@@ -2537,7 +3083,29 @@ def main() -> None:
         print(f"  beta override  : {args.shaping_beta_override:.4f}")
     if args.ent_coef_override is not None:
         print(f"  ent override   : {args.ent_coef_override:.6f}")
-    print(f"  optimizer      : {'fresh per generation' if args.fresh_optimizer_per_gen else 'carry across generations'}")
+    optimizer_lifecycle = "fresh per generation" if args.fresh_optimizer_per_gen else "carry across generations"
+    optimizer_impl = "fused Adam" if use_fused_adam else "standard Adam"
+    print(f"  optimizer      : {optimizer_lifecycle}; {optimizer_impl}")
+    state_curriculum_config = {
+        "enabled": bool(args.state_curriculum),
+        "buffer_size": int(args.state_buffer_size),
+        "curriculum_frac": float(args.state_curriculum_frac),
+        "warmup_steps": int(args.state_curriculum_warmup_steps),
+        "priority_alpha": float(args.state_priority_alpha),
+        "priority_signal": str(args.state_priority_signal),
+        "min_step": int(args.state_min_step),
+        "max_step": args.state_max_step,
+        "seed": int(args.state_curriculum_seed),
+        "load_path": args.state_buffer_load_path,
+        "save_path": args.state_buffer_save_path,
+    }
+    print(
+        "  state curriculum: "
+        f"{'on' if args.state_curriculum else 'off'} "
+        f"frac={args.state_curriculum_frac:.3f} "
+        f"buffer={args.state_buffer_size} "
+        f"warmup={args.state_curriculum_warmup_steps}"
+    )
     print(f"  total vgens    : {total_virtual_gens}  (schedule entries={len(gen_schedule)}, start={args.start_gen})")
     print("=" * 68)
     for si, sched in enumerate(gen_schedule):
@@ -2570,6 +3138,9 @@ def main() -> None:
         latest_model_path = os.path.join(args.save_dir, f"{args.run_name}{args.start_gen - 1}.zip")
         if not os.path.isfile(latest_model_path):
             raise FileNotFoundError(f"resume checkpoint missing: {latest_model_path}")
+    loaded_checkpoint_metadata = (
+        read_checkpoint_metadata(latest_model_path) if latest_model_path else None
+    )
 
     model = None
     env = None
@@ -2604,10 +3175,18 @@ def main() -> None:
         print("=" * 68)
 
         effective_timesteps = args.total_timesteps * merged_n
+        resume_same_generation = bool(
+            model is None
+            and latest_model_path
+            and loaded_checkpoint_metadata is not None
+            and int(loaded_checkpoint_metadata.get("generation", -1)) == gen
+        )
 
         log_cuda_memory(f"gen {gen} before pool build", device=device)
         seed_base = gen * args.num_envs * 100
         if sched["num_players"] == "both":
+            shared_checkpoint_opponents: dict[tuple[type, str, str, bool], Any] = {}
+
             def _make_subenv(num_players: int, n_envs: int, seed: int):
                 opp_fn = resolve_gen_opponent(
                     sched["opponent_spec"],
@@ -2621,6 +3200,7 @@ def main() -> None:
                     promoted_sample_k=args.promoted_sample_k,
                     promoted_sample_seed=args.promoted_sample_seed,
                 )
+                opp_fn = share_checkpoint_opponents(opp_fn, shared_checkpoint_opponents)
                 seat_mode = "fixed_0" if num_players == 2 else sched["learner_seat_mode"]
                 return RustOrbitWarsVecEnvV3(
                     num_envs=n_envs,
@@ -2683,7 +3263,7 @@ def main() -> None:
             reuse_reason = "same phase" if not args.reuse_vecnormalize else "global reuse"
             print(f"  [vecnormalize] Loaded reward stats from {prior_vecnorm} ({reuse_reason})")
         else:
-            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=0.9975)
+            env = VecNormalize(env, norm_obs=False, norm_reward=args.normalize_reward, clip_reward=10.0, gamma=GAMMA)
             if gen == 0:
                 reason = "first generation"
             elif not should_reuse:
@@ -2718,21 +3298,31 @@ def main() -> None:
         cc_suffix = "  (override)" if args.consolidation_coef_override is not None else ""
         print(f"  [phase] anti_drizzle_lambda = {effective_anti_drizzle:.4f}{ad_suffix}")
         print(f"  [phase] consolidation_coef  = {effective_consolidation:.4f}{cc_suffix}")
+        if args.state_curriculum:
+            configure_curriculum = getattr(env, "configure_state_curriculum", None)
+            if not callable(configure_curriculum):
+                raise RuntimeError("state curriculum requested but env does not expose configure_state_curriculum")
+            configure_curriculum(**state_curriculum_config)
+            if args.state_buffer_load_path and os.path.isfile(args.state_buffer_load_path):
+                env.load_state_curriculum(args.state_buffer_load_path)
+                print(f"  [state curriculum] loaded buffer from {args.state_buffer_load_path}")
+            print("  [state curriculum] enabled")
 
+        learning_rate = build_learning_rate(args)
         ppo_kwargs = dict(
             policy=ActivePolicyClass,
             env=env,
             device=device,
             verbose=1,
             tensorboard_log=log_dir,
-            learning_rate=args.learning_rate,
+            learning_rate=learning_rate,
             n_steps=auto_n_steps,
             batch_size=args.batch_size,
             n_epochs=args.n_epochs,
-            gamma=0.9975,
+            gamma=GAMMA,
             gae_lambda=0.95,
             clip_range=args.clip_range,
-            clip_range_vf=None,
+            clip_range_vf=0.2,
             normalize_advantage=True,
             vf_coef=args.vf_coef,
             ent_coef=ent_coef,
@@ -2744,6 +3334,7 @@ def main() -> None:
                 use_reachability_summary=args.use_reachability_summary,
                 use_relation_target_keys=args.use_relation_target_keys,
                 use_source_conditioned_targets=args.use_source_conditioned_targets,
+                optimizer_kwargs=dict(eps=1e-5, fused=use_fused_adam),
             ),
         )
         if sched["target_kl"] is not None:
@@ -2760,6 +3351,28 @@ def main() -> None:
                     custom_objects=_load_custom_objects(ActivePolicyClass, args.learning_rate),
                 )
                 model.policy.load_state_dict(old.policy.state_dict())
+                if not args.fresh_optimizer_per_gen:
+                    model.policy.optimizer.load_state_dict(old.policy.optimizer.state_dict())
+                    model.policy.optimizer.defaults["fused"] = use_fused_adam
+                    for param_group in model.policy.optimizer.param_groups:
+                        param_group["fused"] = use_fused_adam
+                    print(
+                        "  [optimizer] Restored checkpoint Adam state "
+                        f"({len(model.policy.optimizer.state)} parameter tensors)"
+                    )
+                if resume_same_generation:
+                    loaded_timesteps = int(old.num_timesteps)
+                    if loaded_timesteps >= effective_timesteps:
+                        raise ValueError(
+                            f"checkpoint already has {loaded_timesteps:,} timesteps, "
+                            f"which is not below --total-timesteps {effective_timesteps:,}"
+                        )
+                    model.num_timesteps = loaded_timesteps
+                    model._n_updates = int(old._n_updates)
+                    print(
+                        f"  [resume] Continuing generation {gen} from "
+                        f"{loaded_timesteps:,}/{effective_timesteps:,} timesteps"
+                    )
                 del old
                 gc.collect()
             else:
@@ -2814,6 +3427,7 @@ def main() -> None:
                         obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                         anti_drizzle_lambda=ad,
                         consolidation_coef=cc,
+                        state_curriculum=state_curriculum_config,
                     )
                 return _factory
 
@@ -2844,6 +3458,7 @@ def main() -> None:
                 obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                 anti_drizzle_lambda=ad,
                 consolidation_coef=cc,
+                state_curriculum=state_curriculum_config,
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),
@@ -2857,13 +3472,18 @@ def main() -> None:
         tb_tag = f"gen{gen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
         if merged:
             tb_tag = f"gen{gen}_to_{last_vgen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
-        print(f"  Training for {effective_timesteps:,} steps (TB tag: {tb_tag})")
+        learn_timesteps = (
+            effective_timesteps - model.num_timesteps
+            if resume_same_generation
+            else effective_timesteps
+        )
+        print(f"  Training for {learn_timesteps:,} steps (TB tag: {tb_tag})")
         model.learn(
-            total_timesteps=effective_timesteps,
+            total_timesteps=learn_timesteps,
             callback=callback,
             progress_bar=True,
             tb_log_name=tb_tag,
-            reset_num_timesteps=True,
+            reset_num_timesteps=not resume_same_generation,
         )
 
         # Final save — use the last virtual gen id
@@ -2876,6 +3496,9 @@ def main() -> None:
             write_checkpoint_metadata(latest_model_path, final_meta_fn(effective_timesteps, "final"))
         else:
             write_checkpoint_metadata(latest_model_path, metadata_factory(args.total_timesteps, "final"))
+        if args.state_curriculum and args.state_buffer_save_path:
+            env.save_state_curriculum(args.state_buffer_save_path)
+            print(f"  [state curriculum] saved buffer -> {args.state_buffer_save_path}")
         print(f"  Saved gen {last_vgen} -> {latest_model_path}")
 
         cleanup_generation_resources(env, opponent_fn, device=device, generation=last_vgen)

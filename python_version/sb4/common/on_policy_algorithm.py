@@ -185,6 +185,21 @@ class OnPolicyAlgorithm(BaseAlgorithm):
 
         n_steps = 0
         rollout_buffer.reset()
+        state_curriculum = getattr(env, "maybe_apply_state_curriculum", None)
+        if callable(state_curriculum):
+            curriculum_result = state_curriculum(num_timesteps=self.num_timesteps)
+            if curriculum_result is not None:
+                if curriculum_result.get("obs") is not None:
+                    self._last_obs = curriculum_result["obs"]
+                episode_starts = curriculum_result.get("episode_starts")
+                if episode_starts is not None:
+                    self._last_episode_starts = np.asarray(self._last_episode_starts, dtype=bool) | np.asarray(
+                        episode_starts,
+                        dtype=bool,
+                    )
+                for key, value in curriculum_result.get("diagnostics", {}).items():
+                    if isinstance(value, (int, float, bool, np.integer, np.floating)):
+                        self.logger.record(f"curriculum/{key}", value)
         # Sample new weights for the state dependent exploration
         if self.use_sde:
             self.policy.reset_noise(env.num_envs)
@@ -260,6 +275,17 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             values = self.policy.predict_values(obs_as_tensor(new_obs, self.device))  # type: ignore[arg-type]
 
         rollout_buffer.compute_returns_and_advantage(last_values=values, dones=dones)
+
+        state_curriculum_update = getattr(env, "update_state_curriculum_after_rollout", None)
+        if callable(state_curriculum_update):
+            diag = state_curriculum_update(
+                rollout_buffer.advantages,
+                num_timesteps=self.num_timesteps,
+            )
+            if diag is not None:
+                for key, value in diag.items():
+                    if isinstance(value, (int, float, bool, np.integer, np.floating)):
+                        self.logger.record(f"curriculum/{key}", value)
 
         callback.update_locals(locals())
 

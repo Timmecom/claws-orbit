@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+import copy
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+import json
 import sys
 from typing import Any, Optional
 
@@ -14,6 +17,7 @@ sys.path.insert(0, str(THIS_DIR))
 import numpy as np
 import torch
 import torch.nn as nn
+from torch.func import functional_call, stack_module_state, vmap
 from gymnasium import spaces
 
 import orbit_wars_rs
@@ -23,6 +27,7 @@ from sb4.common.torch_layers import BaseFeaturesExtractor
 from sb4.common.type_aliases import Schedule
 from sb4.common.vec_env import VecEnv
 from sb4.ppo import PPO
+from state_set_curriculum import StateSetBuffer, StateStartRecord, priority_from_advantages
 try:
     from orbit_env import OrbitWarsTransformerPolicy as OrbitWarsTransformerPolicyV2
 except ImportError:
@@ -124,7 +129,11 @@ def _maybe_autocast(device: torch.device):
 
 
 def _ensure_finite_tensor(name: str, tensor: torch.Tensor) -> None:
-    if torch.isfinite(tensor).all():
+    all_finite = torch.isfinite(tensor).all()
+    if tensor.device.type == "cuda" and hasattr(torch, "_assert_async"):
+        torch._assert_async(all_finite, f"Non-finite {name} in V3 policy.")
+        return
+    if bool(all_finite):
         return
     detached = tensor.detach()
     finite = detached[torch.isfinite(detached)]
@@ -370,6 +379,20 @@ def v3_1_actions_to_v3(actions_v3_1: np.ndarray) -> np.ndarray:
     return v3.reshape(*orig_shape[:-1], 3)
 
 
+def v3_1_actions_to_v3_torch(actions_v3_1: torch.Tensor) -> torch.Tensor:
+    v31 = actions_v3_1.reshape(-1, V3_MAX_NORMAL_PLANETS, 2).float()
+    launch = v31[:, :, 0]
+    v3 = torch.empty(
+        (v31.shape[0], V3_MAX_NORMAL_PLANETS, 3),
+        dtype=torch.float32,
+        device=v31.device,
+    )
+    v3[:, :, 0] = torch.where(launch > 0.5, 2.0, 0.0)
+    v3[:, :, 1] = v31[:, :, 1]
+    v3[:, :, 2] = torch.where(launch > 0.5, 4.0, 0.0)
+    return v3
+
+
 class RustOrbitWarsVecEnvV3(VecEnv):
     metadata = {"render_modes": []}
 
@@ -427,6 +450,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._env_indices = np.arange(num_envs, dtype=np.int64)
         self._opponent_abs_seats = np.empty((num_envs, max(num_players - 1, 0)), dtype=np.int64)
         self._pending_actions: Optional[np.ndarray] = None
+        self._prepared_opp_actions: Optional[np.ndarray] = None
         self._nn_buf = np.zeros((num_envs, num_players, V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32)
         self._opp_obs = None
         self._opp_obs_v2 = None
@@ -450,6 +474,13 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._cached_rust_rule_names = list(getattr(self.opponent_fn, "rust_rule_names", []))
         self._cached_rust_rule_name = getattr(self.opponent_fn, "rust_rule_name", None)
         self._empty_infos = [{} for _ in range(num_envs)]
+        self._state_curriculum_buffer: StateSetBuffer | None = None
+        self._state_curriculum_config: dict[str, Any] = {}
+        self._state_curriculum_rng = np.random.default_rng(seed + 9176)
+        self._state_curriculum_start_snapshots: list[dict[str, Any]] | None = None
+        self._state_curriculum_record_ids = np.full((num_envs,), -1, dtype=np.int64)
+        self._state_curriculum_loaded_mask = np.zeros((num_envs,), dtype=bool)
+        self._state_curriculum_last_diag: dict[str, Any] = {}
         self._update_opponent_seats()
         if hasattr(self.opponent_fn, "configure_rust_pool"):
             self.opponent_fn.configure_rust_pool(self.env)
@@ -514,6 +545,200 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._ep_losses.fill(0)
         return self._learner_obs(result["obs"])
 
+    def configure_state_curriculum(
+        self,
+        *,
+        enabled: bool,
+        buffer_size: int = 50000,
+        curriculum_frac: float = 0.10,
+        warmup_steps: int = 1_000_000,
+        priority_alpha: float = 0.60,
+        priority_signal: str = "abs_gae_mean",
+        min_step: int = 0,
+        max_step: int | None = None,
+        seed: int = 0,
+        buffer: StateSetBuffer | None = None,
+        load_path: str | None = None,
+        save_path: str | None = None,
+        sample_tags: tuple[str, ...] | list[str] | None = None,
+    ) -> None:
+        _ = load_path, save_path
+        if not enabled:
+            self._state_curriculum_buffer = None
+            self._state_curriculum_config = {"enabled": False}
+            return
+        self._state_curriculum_buffer = buffer or StateSetBuffer(
+            buffer_size,
+            alpha=priority_alpha,
+            min_step=min_step,
+            max_step=max_step,
+            seed=seed,
+        )
+        self._state_curriculum_config = {
+            "enabled": True,
+            "buffer_size": int(buffer_size),
+            "curriculum_frac": float(curriculum_frac),
+            "warmup_steps": int(warmup_steps),
+            "priority_alpha": float(priority_alpha),
+            "priority_signal": str(priority_signal),
+            "min_step": int(min_step),
+            "max_step": None if max_step is None else int(max_step),
+            "seed": int(seed),
+            "sample_tags": tuple(str(tag) for tag in (sample_tags or ())),
+        }
+        self._state_curriculum_rng = np.random.default_rng(seed)
+
+    def state_curriculum_config(self) -> dict[str, Any]:
+        return dict(self._state_curriculum_config)
+
+    def state_curriculum_diagnostics(self) -> dict[str, Any]:
+        diag = dict(self._state_curriculum_last_diag)
+        if self._state_curriculum_buffer is not None:
+            diag.update(self._state_curriculum_buffer.diagnostics())
+        return diag
+
+    def save_state_curriculum(self, path: str | Path) -> None:
+        if self._state_curriculum_buffer is None:
+            return
+        self._state_curriculum_buffer.save(path)
+
+    def load_state_curriculum(self, path: str | Path) -> None:
+        self._state_curriculum_buffer = StateSetBuffer.load(path)
+
+    def maybe_apply_state_curriculum(self, num_timesteps: int = 0) -> dict[str, Any] | None:
+        buffer = self._state_curriculum_buffer
+        config = self._state_curriculum_config
+        if buffer is None or not config.get("enabled", False):
+            return None
+
+        self._state_curriculum_record_ids.fill(-1)
+        self._state_curriculum_loaded_mask.fill(False)
+        loaded_count = 0
+        rejected_count = 0
+        sampled_records: list[StateStartRecord] = []
+
+        warmup_active = int(num_timesteps) < int(config.get("warmup_steps", 0))
+        frac = float(config.get("curriculum_frac", 0.0))
+        sample_count = 0 if warmup_active else int(round(self.num_envs * frac))
+        if sample_count > 0 and len(buffer) > 0:
+            sampled_records = buffer.sample(
+                sample_count,
+                num_players=self.num_players,
+                required_tags=config.get("sample_tags") or None,
+            )
+            if sampled_records:
+                env_indices = self._state_curriculum_rng.choice(
+                    self.num_envs,
+                    size=len(sampled_records),
+                    replace=False,
+                ).astype(np.int64)
+                snapshots = [record.snapshot for record in sampled_records]
+                result = self.env.load_states(
+                    env_indices.tolist(),
+                    snapshots,
+                    self._learner_indices,
+                    self._cached_needs_v2,
+                    True,
+                )
+                loaded = np.asarray(result["loaded_indices"], dtype=np.int64)
+                loaded_set = set(int(i) for i in loaded.tolist())
+                rejected = np.asarray(result["rejected_indices"], dtype=np.int64)
+                rejected_count = int(rejected.size)
+                loaded_count = int(loaded.size)
+                self._state_curriculum_loaded_mask[loaded] = True
+                for env_idx, record in zip(env_indices, sampled_records):
+                    if int(env_idx) in loaded_set:
+                        self._state_curriculum_record_ids[int(env_idx)] = int(record.record_id)
+                self._opp_obs = np.asarray(result["opp_obs"], dtype=np.float32) if self._cached_needs_opp_obs else None
+                self._opp_obs_v2 = (
+                    np.asarray(result["opp_obs_v2"], dtype=np.float32)
+                    if self._cached_needs_v2
+                    else None
+                )
+                obs = self._learner_obs(result["obs"])
+            else:
+                obs = None
+        else:
+            obs = None
+
+        snapshots_now = self.env.snapshot_states(list(range(self.num_envs)))
+        for i, snapshot in enumerate(snapshots_now):
+            snapshot["learner_seat"] = int(self._learner_indices[i])
+        self._state_curriculum_start_snapshots = snapshots_now
+        self._state_curriculum_last_diag = {
+            "enabled": True,
+            "warmup_active": bool(warmup_active),
+            "requested_sample_count": int(sample_count),
+            "sample_count": len(sampled_records),
+            "loaded_count": loaded_count,
+            "rejected_count": rejected_count,
+            "curriculum_frac": frac,
+        }
+        payload: dict[str, Any] = {
+            "episode_starts": self._state_curriculum_loaded_mask.copy(),
+            "diagnostics": self.state_curriculum_diagnostics(),
+        }
+        if obs is not None:
+            payload["obs"] = obs
+        return payload
+
+    def update_state_curriculum_after_rollout(
+        self,
+        advantages: np.ndarray,
+        *,
+        num_timesteps: int = 0,
+        source_generation: int = 0,
+    ) -> dict[str, Any] | None:
+        buffer = self._state_curriculum_buffer
+        config = self._state_curriculum_config
+        starts = self._state_curriculum_start_snapshots
+        if buffer is None or starts is None or not config.get("enabled", False):
+            return None
+
+        priorities = priority_from_advantages(
+            np.asarray(advantages),
+            str(config.get("priority_signal", "abs_gae_mean")),
+        )
+        sampled_ids = self._state_curriculum_record_ids
+        valid_sampled = sampled_ids >= 0
+        updated = buffer.update_priorities(sampled_ids[valid_sampled], priorities[valid_sampled])
+
+        records = []
+        for env_idx, snapshot in enumerate(starts):
+            step_count = int(snapshot.get("step_count", 0))
+            tags = ["curriculum_loaded" if self._state_curriculum_loaded_mask[env_idx] else "fresh_frontier"]
+            if step_count < 150:
+                tags.append("frontier")
+            elif step_count < 350:
+                tags.append("midgame")
+            else:
+                tags.append("endgame")
+            if int(snapshot.get("fleet_count", 0)) > 0:
+                tags.append("fleet_pressure")
+            if int(snapshot.get("comet_count", 0)) > 0:
+                tags.append("comet")
+            records.append(
+                StateStartRecord(
+                    snapshot=snapshot,
+                    priority=float(priorities[env_idx]),
+                    source_step=int(num_timesteps),
+                    source_generation=int(source_generation),
+                    num_players=self.num_players,
+                    learner_seat=int(self._learner_indices[env_idx]),
+                    step_count=step_count,
+                    tags=tuple(tags),
+                )
+            )
+        inserted = buffer.insert(records)
+        self._state_curriculum_last_diag = {
+            **self._state_curriculum_last_diag,
+            "inserted_count": int(inserted),
+            "updated_count": int(updated),
+            "priority_mean_last": float(np.mean(priorities)) if priorities.size else 0.0,
+            "priority_max_last": float(np.max(priorities)) if priorities.size else 0.0,
+        }
+        return self.state_curriculum_diagnostics()
+
     def step_async(self, actions: np.ndarray) -> None:
         arr = np.asarray(actions, dtype=np.float32)
         if self._v3_1:
@@ -521,6 +746,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         else:
             arr = arr.reshape(self.num_envs, V3_MAX_NORMAL_PLANETS, 3)
         self._pending_actions = arr
+
+    def set_prepared_opponent_actions(self, actions: np.ndarray) -> None:
+        self._prepared_opp_actions = np.asarray(actions, dtype=np.float32)
 
     def step_wait(self):
         self._reset_learner_indices = self._sample_learner_seats(self.num_envs)
@@ -578,7 +806,10 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             return obs, rewards, dones, infos
 
         if self.num_players > 1:
-            if self.opponent_fn == "noop":
+            if self._prepared_opp_actions is not None:
+                opp_actions = self._prepared_opp_actions
+                self._prepared_opp_actions = None
+            elif self.opponent_fn == "noop":
                 opp_actions = np.zeros(
                     (self.num_envs, self.num_players - 1, V3_MAX_NORMAL_PLANETS, 3),
                     dtype=np.float32,
@@ -751,7 +982,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                     infos[i]["launches_per_step"] = 0.0
                     infos[i]["planet_captures"] = 0.0
                     infos[i]["planet_losses"] = 0.0
+                infos[i]["curriculum_start"] = bool(self._state_curriculum_loaded_mask[i])
                 infos[i]["mode"] = "2p" if self.num_players == 2 else "4p"
+                self._state_curriculum_loaded_mask[i] = False
             return infos
 
         try:
@@ -804,7 +1037,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                     infos[i]["launches_per_step"] = float(ep_metrics[row, 3]) / steps
                     infos[i]["planet_captures"] = float(ep_metrics[row, 4])
                     infos[i]["planet_losses"] = float(ep_metrics[row, 5])
+                infos[i]["curriculum_start"] = bool(self._state_curriculum_loaded_mask[i])
                 infos[i]["mode"] = "2p" if self.num_players == 2 else "4p"
+                self._state_curriculum_loaded_mask[i] = False
         elif metrics is not None:
             try:
                 result["done_indices"]
@@ -1166,9 +1401,7 @@ class OrbitWarsTransformerPolicyV3(ActorCriticPolicy):
         )
 
     def _get_action_dist_from_latent(self, latent_pi: torch.Tensor, obs: Optional[torch.Tensor] = None):
-        _ensure_finite_tensor("actor latent", latent_pi)
         logits = self.action_net(latent_pi).float()
-        _ensure_finite_tensor("action logits before masking", logits)
         if obs is not None:
             logits = apply_action_masks_torch_v3(logits, obs)
         _ensure_finite_tensor("action logits after masking", logits)
@@ -1269,9 +1502,7 @@ class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
         )
 
     def _get_action_dist_from_latent(self, latent_pi: torch.Tensor, obs: Optional[torch.Tensor] = None):
-        _ensure_finite_tensor("actor latent", latent_pi)
         logits = self.action_net(latent_pi).float()
-        _ensure_finite_tensor("action logits before masking", logits)
         if obs is not None:
             logits = apply_action_masks_torch_v3_1(logits, obs)
         _ensure_finite_tensor("action logits after masking", logits)
@@ -1399,7 +1630,7 @@ class SB3OpponentV3:
             self._model.policy.load_state_dict(params["policy"], strict=False)
         self._model.policy.eval()
 
-    def __call__(self, obs: np.ndarray) -> np.ndarray:
+    def predict_tensor(self, obs: np.ndarray) -> torch.Tensor:
         self._lazy_load()
         batch, num_opps, width = obs.shape
         flat = obs.reshape(batch * num_opps, width)
@@ -1409,9 +1640,65 @@ class SB3OpponentV3:
                 t = t.to(self.device, non_blocking=True)
             dist = self._model.policy.get_distribution(t)
             actions = dist.mode() if self.deterministic else dist.sample()
-        return actions.detach().cpu().numpy().reshape(
+        return actions.detach().reshape(batch * num_opps, V3_MAX_NORMAL_PLANETS, 3)
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        actions = self.predict_tensor(obs)
+        return actions.cpu().numpy().reshape(
             obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 3
-        ).astype(np.float32)
+        ).astype(np.float32, copy=False)
+
+
+def _maybe_load_bare_policy_state(model_path: str):
+    """Return a bare ``policy.state_dict()`` if ``model_path`` is a raw
+    ``torch.save`` of policy weights (e.g. a behavior-cloning checkpoint from
+    ``train_bc_v31.py``), otherwise ``None``.
+
+    SB3 model zips are not loadable by ``torch.load`` (their top-level archive is
+    not a torch pickle), so they fall through to the regular zip-loading path.
+    """
+    try:
+        obj = torch.load(model_path, map_location="cpu", weights_only=False)
+    except Exception:
+        return None
+    if isinstance(obj, dict) and "state_dict" in obj and isinstance(obj["state_dict"], dict):
+        obj = obj["state_dict"]
+    if isinstance(obj, dict) and obj and all(torch.is_tensor(v) for v in obj.values()):
+        return obj
+    return None
+
+
+def _read_checkpoint_meta(model_path: str) -> dict[str, Any]:
+    meta_path = Path(str(model_path) + ".meta.json")
+    if meta_path.is_file():
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+    return {}
+
+
+def _build_v3_1_policy_from_state(state, model_path: str, device: str):
+    """Construct a V3.1 policy from a bare state_dict + sidecar ``policy_kwargs``.
+
+    Mirrors the warm-start path in ``train_v3_off_1.py --bc-init``: the BC
+    checkpoint maps 1:1 onto a freshly built ``OrbitWarsTransformerPolicyV3_1``.
+    """
+    meta = _read_checkpoint_meta(model_path)
+    policy_kwargs = dict(meta.get("policy_kwargs") or {})
+    policy_kwargs.pop("device", None)
+    obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
+    act_space = spaces.MultiDiscrete(
+        [V3_1_LAUNCH_CHOICES, V3_TARGET_INDEX_DIM] * V3_MAX_NORMAL_PLANETS
+    )
+    policy = OrbitWarsTransformerPolicyV3_1(
+        obs_space, act_space, lambda _step: 0.0, **policy_kwargs
+    )
+    missing, unexpected = policy.load_state_dict(state, strict=False)
+    if missing:
+        print(f"  [bc-load] missing keys: {len(missing)} (e.g. {missing[:3]})")
+    if unexpected:
+        print(f"  [bc-load] unexpected keys: {len(unexpected)} (e.g. {unexpected[:3]})")
+    policy.to(device)
+    policy.eval()
+    return SimpleNamespace(policy=policy)
 
 
 class SB3OpponentV3_1:
@@ -1423,6 +1710,12 @@ class SB3OpponentV3_1:
 
     def _lazy_load(self):
         if self._model is not None:
+            return
+        bare_state = _maybe_load_bare_policy_state(self.model_path)
+        if bare_state is not None:
+            self._model = _build_v3_1_policy_from_state(
+                bare_state, self.model_path, self.device
+            )
             return
         custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV3_1)
         try:
@@ -1454,7 +1747,7 @@ class SB3OpponentV3_1:
             self._model.policy.load_state_dict(params["policy"], strict=False)
         self._model.policy.eval()
 
-    def __call__(self, obs: np.ndarray) -> np.ndarray:
+    def predict_tensor(self, obs: np.ndarray) -> torch.Tensor:
         self._lazy_load()
         batch, num_opps, width = obs.shape
         flat = obs.reshape(batch * num_opps, width)
@@ -1464,10 +1757,100 @@ class SB3OpponentV3_1:
                 t = t.to(self.device, non_blocking=True)
             dist = self._model.policy.get_distribution(t)
             actions = dist.mode() if self.deterministic else dist.sample()
-        v3_1_acts = actions.detach().cpu().numpy().reshape(
-            obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 2
-        ).astype(np.float32)
-        return v3_1_actions_to_v3(v3_1_acts)
+        return v3_1_actions_to_v3_torch(actions.detach())
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        actions = self.predict_tensor(obs)
+        return actions.cpu().numpy().reshape(
+            obs.shape[0], obs.shape[1], V3_MAX_NORMAL_PLANETS, 3
+        ).astype(np.float32, copy=False)
+
+
+class _V3_1OpponentLogits(nn.Module):
+    def __init__(self, policy: OrbitWarsTransformerPolicyV3_1):
+        super().__init__()
+        self.policy = policy
+
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        with _maybe_autocast(obs.device):
+            features = self.policy.extract_features(obs)
+            latent_pi, _ = self.policy.mlp_extractor(features)
+            logits = self.policy.action_net(latent_pi).float()
+            return apply_action_masks_torch_v3_1(logits, obs)
+
+
+class BatchedSB3OpponentV3_1:
+    def __init__(self, opponents: list[SB3OpponentV3_1]):
+        if len(opponents) < 2:
+            raise ValueError("BatchedSB3OpponentV3_1 requires at least two opponents")
+        for opponent in opponents:
+            opponent._lazy_load()
+        policies = [opponent._model.policy for opponent in opponents]
+        if not all(isinstance(policy, OrbitWarsTransformerPolicyV3_1) for policy in policies):
+            raise TypeError("All batched opponents must use a V3.1-compatible policy")
+        signatures = [
+            tuple((name, tuple(value.shape), value.dtype) for name, value in policy.state_dict().items())
+            for policy in policies
+        ]
+        if any(signature != signatures[0] for signature in signatures[1:]):
+            raise ValueError("Batched opponents must have identical policy state structure")
+        devices = {str(opponent.device) for opponent in opponents}
+        deterministic = {bool(opponent.deterministic) for opponent in opponents}
+        if len(devices) != 1 or len(deterministic) != 1:
+            raise ValueError("Batched opponents must share device and deterministic mode")
+
+        modules = [_V3_1OpponentLogits(policy) for policy in policies]
+        self.params, self.buffers = stack_module_state(modules)
+        self.base = copy.deepcopy(modules[0]).to("meta")
+        self.device = torch.device(opponents[0].device)
+        self.deterministic = opponents[0].deterministic
+        self._batched_forward = vmap(
+            self._call_one,
+            in_dims=(0, 0, 0),
+            randomness="different",
+        )
+
+    def _call_one(self, params, buffers, obs: torch.Tensor) -> torch.Tensor:
+        return functional_call(self.base, (params, buffers), (obs,))
+
+    def predict_tensor_many(self, observations: list[np.ndarray]) -> list[torch.Tensor]:
+        counts = [int(obs.shape[0] * obs.shape[1]) for obs in observations]
+        max_count = max(counts)
+        width = observations[0].shape[-1]
+        padded = np.zeros((len(observations), max_count, width), dtype=np.float32)
+        for idx, obs in enumerate(observations):
+            padded[idx, : counts[idx]] = obs.reshape(counts[idx], width)
+
+        with torch.inference_mode():
+            obs_tensor = torch.from_numpy(padded).to(self.device, non_blocking=True)
+            logits = self._batched_forward(self.params, self.buffers, obs_tensor)
+            _ensure_finite_tensor("batched opponent action logits", logits)
+            logits = logits.reshape(
+                len(observations),
+                max_count,
+                V3_MAX_NORMAL_PLANETS,
+                V3_1_ACTION_LOGITS_PER_PLANET,
+            )
+            launch_logits = logits[:, :, :, :V3_1_LAUNCH_CHOICES]
+            target_logits = logits[:, :, :, V3_1_LAUNCH_CHOICES:]
+            if self.deterministic:
+                launch = launch_logits.argmax(dim=-1)
+                target = target_logits.argmax(dim=-1)
+            else:
+                launch = torch.distributions.Categorical(logits=launch_logits).sample()
+                target = torch.distributions.Categorical(logits=target_logits).sample()
+            actions = torch.stack((launch, target), dim=-1).reshape(
+                len(observations),
+                max_count,
+                V3_1_ACTION_DIM,
+            )
+            actions_v3 = v3_1_actions_to_v3_torch(actions).reshape(
+                len(observations),
+                max_count,
+                V3_MAX_NORMAL_PLANETS,
+                3,
+            )
+        return [actions_v3[idx, :count] for idx, count in enumerate(counts)]
 
 
 class SB3OpponentV3_2(SB3OpponentV3_1):
