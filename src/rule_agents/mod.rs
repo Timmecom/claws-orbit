@@ -59,6 +59,7 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         "producer_landgrab" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
         }
+        "producer_apex" => Box::new(producer::Producer::new(producer::ProducerVariant::Apex)),
         "producer_economist" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Economist))
         }

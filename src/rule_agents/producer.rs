@@ -27,6 +27,12 @@ struct ProducerConfig {
     /// very profitable", the FFA-optimal split.
     neutral_roi_threshold: Option<f64>,
     min_ships_to_launch: f64,
+    /// FFA anti-leader pressure. 0.0 (every pre-existing variant) weights each
+    /// opponent's value-delta equally in score_candidate, so behaviour is
+    /// unchanged. When > 0, opponents are weighted by their relative strength,
+    /// so the planner prefers moves that deny/attack whoever is ahead and
+    /// avoids moves that feed them — the canonical way to win a free-for-all.
+    leader_aversion: f64,
     enable_regroup: bool,
     max_regroup_time: f64,
     regroup_pressure_delta_min: f64,
@@ -53,6 +59,9 @@ pub enum ProducerVariant {
     /// Sharpened Swarm: keep the flood tempo for expansion but stop bleeding
     /// tiny fleets into contested fights that only feed the other two players.
     Landgrab,
+    /// Apex: economist economy (cheap neutrals, dear attacks) + explicit
+    /// anti-leader pressure. Built to dominate the 4p free-for-all.
+    Apex,
     /// Split-ROI economist — the pure FFA policy: grab every profitable
     /// neutral (low neutral bar) but only attack enemies when it's a steal
     /// (high enemy bar). Best-of-both: Swarm economy + Conservative restraint.
@@ -76,6 +85,7 @@ impl ProducerConfig {
             roi_threshold: 1.5,
             neutral_roi_threshold: None,
             min_ships_to_launch: 4.0,
+            leader_aversion: 0.0,
             enable_regroup: true,
             max_regroup_time: 7.0,
             regroup_pressure_delta_min: 0.25,
@@ -194,6 +204,17 @@ impl ProducerConfig {
                 config.min_ships_to_launch = 5.0;
                 config.regroup_pressure_delta_min = 0.18;
                 config.max_regroup_time = if player_count >= 4 { 8.0 } else { 10.0 };
+            }
+            ProducerVariant::Apex => {
+                config.horizon = if player_count >= 4 { 14 } else { 18 };
+                config.max_sources_per_lane = if player_count >= 4 { 9 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 10 } else { 14 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 9;
+                config.roi_threshold = 1.8; // dear enemy/defense bar
+                config.neutral_roi_threshold = Some(1.0); // cheap neutral land-grab
+                config.min_ships_to_launch = 3.0;
+                config.leader_aversion = if player_count >= 4 { 0.7 } else { 0.0 };
             }
             ProducerVariant::AggressiveEconomist => {
                 config.horizon = if player_count >= 4 { 11 } else { 15 };
@@ -530,7 +551,9 @@ fn plan_lite_waves(
             if ships < floor {
                 continue;
             }
-            let score = score_candidate(env, status, source_idx, target_idx, ships, eta, player);
+            let score = score_candidate(
+                env, status, source_idx, target_idx, ships, eta, player, config.leader_aversion,
+            );
             candidates.push(Candidate {
                 source_idx,
                 target_idx,
@@ -788,6 +811,7 @@ fn score_candidate(
     ships: f64,
     eta: f64,
     player: usize,
+    leader_aversion: f64,
 ) -> f64 {
     let player_count = env.num_agents.min(4);
     let base_source = flow_terms_planet(env, status, source_idx);
@@ -819,10 +843,35 @@ fn score_candidate(
         net_delta[a] = prod_delta - combat_delta;
     }
     let me = net_delta[player];
-    let opp: f64 = (0..player_count)
-        .filter(|&a| a != player)
-        .map(|a| net_delta[a])
-        .sum();
+    let opp: f64 = if leader_aversion > 0.0 {
+        // Weight each opponent's delta by their relative strength so denying /
+        // attacking the leader counts more and feeding them is penalised more.
+        let mut strength = [0.0f64; 4];
+        for p in &env.planets {
+            if p.owner >= 0 && (p.owner as usize) < 4 {
+                strength[p.owner as usize] += p.ships + 4.0 * p.production;
+            }
+        }
+        let n_opp = (player_count - 1).max(1) as f64;
+        let mean_opp: f64 =
+            (0..player_count).filter(|&a| a != player).map(|a| strength[a]).sum::<f64>() / n_opp;
+        (0..player_count)
+            .filter(|&a| a != player)
+            .map(|a| {
+                let w = if mean_opp > 0.0 {
+                    1.0 + leader_aversion * (strength[a] / mean_opp - 1.0)
+                } else {
+                    1.0
+                };
+                w * net_delta[a]
+            })
+            .sum()
+    } else {
+        (0..player_count)
+            .filter(|&a| a != player)
+            .map(|a| net_delta[a])
+            .sum()
+    };
     me - opp
 }
 
