@@ -214,7 +214,19 @@ impl ProducerConfig {
                 config.roi_threshold = 1.8; // dear enemy/defense bar
                 config.neutral_roi_threshold = Some(1.0); // cheap neutral land-grab
                 config.min_ships_to_launch = 3.0;
-                config.leader_aversion = if player_count >= 4 { 0.7 } else { 0.0 };
+                // TUNING HOOK: APEX_LA / APEX_NROI / APEX_EROI env overrides let
+                // us sweep without rebuilding; remove once the config is frozen.
+                config.leader_aversion = if player_count >= 4 {
+                    std::env::var("APEX_LA").ok().and_then(|s| s.parse().ok()).unwrap_or(0.7)
+                } else {
+                    0.0
+                };
+                if let Some(n) = std::env::var("APEX_NROI").ok().and_then(|s| s.parse().ok()) {
+                    config.neutral_roi_threshold = Some(n);
+                }
+                if let Some(e) = std::env::var("APEX_EROI").ok().and_then(|s| s.parse().ok()) {
+                    config.roi_threshold = e;
+                }
             }
             ProducerVariant::AggressiveEconomist => {
                 config.horizon = if player_count >= 4 { 11 } else { 15 };
