@@ -45,6 +45,12 @@ PRODUCER_VARIANTS = [
     "producer_fortress",
     "producer_conservative",
     "producer_wide",
+    # 4p-focused additions (see src/rule_agents/producer.rs):
+    "producer_vulture",
+    "producer_landgrab",
+    "producer_economist",
+    "producer_defensive_economist",
+    "producer_aggressive_economist",
 ]
 
 DEFAULT_OUTPUT = REPO_ROOT / "submissions" / "producer_ranking.json"
@@ -192,11 +198,35 @@ def run_ranking(
     }
 
 
-def run_ranking_4p(variants: list[str], games: int, seed_base: int) -> dict:
+def finalize_4p(variants: list[str], wins: dict, rounds: dict, ships: dict) -> dict:
+    """Turn raw additive tallies into a ranked 4p result. Shared by single-shot
+    and sharded (merged) runs so they produce identical schema."""
+    win_rate = {v: (wins.get(v, 0) / rounds[v] if rounds.get(v) else 0.0) for v in variants}
+    avg_ships = {v: (ships.get(v, 0.0) / rounds[v] if rounds.get(v) else 0.0) for v in variants}
+    # Rank by win-rate, break ties by average ships per round.
+    ranking = sorted(variants, key=lambda v: (win_rate[v], avg_ships[v]), reverse=True)
+    return {
+        "variants": variants,
+        "players": 4,
+        "ranking": ranking,
+        "top4": ranking[:4],
+        "win_rate": {v: round(win_rate[v], 4) for v in variants},
+        "wins": {v: wins.get(v, 0) for v in variants},
+        "rounds": {v: rounds.get(v, 0) for v in variants},
+        "ships_sum": {v: round(ships.get(v, 0.0), 1) for v in variants},
+        "avg_ships": {v: round(avg_ships[v], 1) for v in variants},
+    }
+
+
+def run_ranking_4p(
+    variants: list[str], games: int, seed_base: int,
+    shard: int = 0, num_shards: int = 1,
+) -> dict:
     """4-player free-for-all ranking. For every C(len,4) group we play the 6
     fair circular seatings on each board and score by round-wins (unique winner
-    seat), ships as the tiebreak. Returns the ranking plus the top-4 candidate
-    set the runtime tournament fixes on."""
+    seat), ships as the tiebreak. With num_shards>1 only the groups with
+    index % num_shards == shard are processed; the raw additive tallies can then
+    be summed across shards (see merge_4p_shards.py)."""
     engine = _import_engine()
     env = engine.VectorizedOrbitWarsV3(games, 4, seed_base, False)
     env.reset()
@@ -207,8 +237,10 @@ def run_ranking_4p(variants: list[str], games: int, seed_base: int) -> dict:
 
     t0 = time.time()
     n_matches = 0
-    groups = [list(g) for g in combinations(variants, 4)]
-    for gi, group in enumerate(groups):
+    all_groups = [list(g) for g in combinations(variants, 4)]
+    my_groups = [(gi, g) for gi, g in enumerate(all_groups)
+                 if gi % num_shards == shard]
+    for gi, group in my_groups:
         seatings = fair_seatings(group)
         for board in range(games):
             for seating in seatings:
@@ -220,28 +252,31 @@ def run_ranking_4p(variants: list[str], games: int, seed_base: int) -> dict:
                 if 0 <= winner < len(seating):
                     wins[seating[winner]] += 1
                 n_matches += 1
-        print(f"[rank4p] group {gi + 1}/{len(groups)}: {group}", flush=True)
-
-    win_rate = {v: (wins[v] / rounds[v] if rounds[v] else 0.0) for v in variants}
-    avg_ships = {v: (ships[v] / rounds[v] if rounds[v] else 0.0) for v in variants}
-    # Rank by win-rate, break ties by average ships per round.
-    ranking = sorted(variants, key=lambda v: (win_rate[v], avg_ships[v]), reverse=True)
+        print(f"[rank4p s{shard}/{num_shards}] group {gi + 1}/{len(all_groups)}: {group}",
+              flush=True)
 
     elapsed = time.time() - t0
-    print(f"[rank4p] {n_matches} matches in {elapsed:.1f}s", flush=True)
-    return {
-        "variants": variants,
-        "players": 4,
-        "games_per_group_per_seating": games,
-        "seed_base": seed_base,
-        "ranking": ranking,
-        "top4": ranking[:4],
-        "win_rate": {v: round(win_rate[v], 4) for v in variants},
-        "wins": wins,
-        "rounds": rounds,
-        "avg_ships": {v: round(avg_ships[v], 1) for v in variants},
-        "elapsed_seconds": round(elapsed, 2),
-    }
+    print(f"[rank4p s{shard}/{num_shards}] {n_matches} matches in {elapsed:.1f}s", flush=True)
+    if num_shards > 1:
+        # Raw shard: emit additive tallies only; the merger ranks the sum.
+        return {
+            "variants": variants,
+            "players": 4,
+            "shard": shard,
+            "num_shards": num_shards,
+            "games_per_group_per_seating": games,
+            "seed_base": seed_base,
+            "wins": wins,
+            "rounds": rounds,
+            "ships_sum": {v: round(ships[v], 1) for v in variants},
+            "n_matches": n_matches,
+            "elapsed_seconds": round(elapsed, 2),
+        }
+    result = finalize_4p(variants, wins, rounds, ships)
+    result["games_per_group_per_seating"] = games
+    result["seed_base"] = seed_base
+    result["elapsed_seconds"] = round(elapsed, 2)
+    return result
 
 
 def main() -> None:
@@ -255,12 +290,24 @@ def main() -> None:
     parser.add_argument("-o", "--output", type=Path, default=DEFAULT_OUTPUT,
                         help=f"Output JSON path (default {DEFAULT_OUTPUT}).")
     parser.add_argument("--variants", nargs="*", default=None,
-                        help="Override the variant list (default: all 7 producers).")
+                        help="Override the variant list (default: all producers).")
+    parser.add_argument("--num-shards", type=int, default=1,
+                        help="4p only: split the C(n,4) groups into this many shards.")
+    parser.add_argument("--shard", type=int, default=0,
+                        help="4p only: which shard index (0..num_shards-1) to run.")
     args = parser.parse_args()
 
     variants = args.variants or list(PRODUCER_VARIANTS)
     if args.players == 4:
-        result = run_ranking_4p(variants, args.games, args.seed_base)
+        result = run_ranking_4p(
+            variants, args.games, args.seed_base, args.shard, args.num_shards
+        )
+        if args.num_shards > 1:
+            # Raw shard: write tallies straight to -o; merge_4p_shards.py sums.
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+            print(f"[rank] wrote raw shard {args.shard}/{args.num_shards} -> {args.output}")
+            return
     else:
         result = run_ranking(variants, args.games, args.players, args.seed_base)
 

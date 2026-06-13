@@ -55,6 +55,19 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
             producer::ProducerVariant::Conservative,
         )),
         "producer_wide" => Box::new(producer::Producer::new(producer::ProducerVariant::Wide)),
+        "producer_vulture" => Box::new(producer::Producer::new(producer::ProducerVariant::Vulture)),
+        "producer_landgrab" => {
+            Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
+        }
+        "producer_economist" => {
+            Box::new(producer::Producer::new(producer::ProducerVariant::Economist))
+        }
+        "producer_defensive_economist" => Box::new(producer::Producer::new(
+            producer::ProducerVariant::DefensiveEconomist,
+        )),
+        "producer_aggressive_economist" => Box::new(producer::Producer::new(
+            producer::ProducerVariant::AggressiveEconomist,
+        )),
         "greedy_expand" => Box::new(greedy_expand::GreedyExpand),
         // V2-ported rule agents
         "noop" => Box::new(v2_ported::Noop),

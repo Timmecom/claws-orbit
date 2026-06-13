@@ -19,6 +19,13 @@ struct ProducerConfig {
     max_defensive_targets: usize,
     max_waves_per_turn: usize,
     roi_threshold: f64,
+    /// Optional separate ROI bar for capturing *neutral* planets. When `None`
+    /// (every pre-existing variant) neutral targets use `roi_threshold` like
+    /// everything else, so baselines are byte-for-byte unchanged. When `Some`,
+    /// neutral expansion uses this bar while enemy/defense targets keep
+    /// `roi_threshold` — letting a variant "expand cheaply, attack only when
+    /// very profitable", the FFA-optimal split.
+    neutral_roi_threshold: Option<f64>,
     min_ships_to_launch: f64,
     enable_regroup: bool,
     max_regroup_time: f64,
@@ -38,6 +45,24 @@ pub enum ProducerVariant {
     Fortress,
     Conservative,
     Wide,
+    // --- 4p-focused additions (FFA: attacking is a negative externality) ---
+    /// Sharpened Conservative: keep the turtle/banking core but relax just
+    /// enough to recover the cheap neutral expansion and finishing-kills the
+    /// over-passive Conservative leaves on the table.
+    Vulture,
+    /// Sharpened Swarm: keep the flood tempo for expansion but stop bleeding
+    /// tiny fleets into contested fights that only feed the other two players.
+    Landgrab,
+    /// Split-ROI economist — the pure FFA policy: grab every profitable
+    /// neutral (low neutral bar) but only attack enemies when it's a steal
+    /// (high enemy bar). Best-of-both: Swarm economy + Conservative restraint.
+    Economist,
+    /// Defensive economist: same split, tilted to survive a focus-fire — more
+    /// defense, longer horizon, readier regroup, larger banked reserves.
+    DefensiveEconomist,
+    /// Aggressive economist: same split at max tempo + short horizon — fastest
+    /// possible neutral land-grab with a mid enemy bar.
+    AggressiveEconomist,
 }
 
 impl ProducerConfig {
@@ -49,6 +74,7 @@ impl ProducerConfig {
             max_defensive_targets: 4,
             max_waves_per_turn: 6,
             roi_threshold: 1.5,
+            neutral_roi_threshold: None,
             min_ships_to_launch: 4.0,
             enable_regroup: true,
             max_regroup_time: 7.0,
@@ -127,6 +153,57 @@ impl ProducerConfig {
                 config.roi_threshold = 1.4;
                 config.max_regroup_sources_per_lane = if player_count >= 4 { 8 } else { 10 };
                 config.max_regroup_targets_per_source = if player_count >= 4 { 10 } else { 10 };
+            }
+            ProducerVariant::Vulture => {
+                config.horizon = if player_count >= 4 { 15 } else { 19 };
+                config.max_sources_per_lane = if player_count >= 4 { 6 } else { 10 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 10 };
+                config.max_defensive_targets = if player_count >= 4 { 3 } else { 5 };
+                config.max_waves_per_turn = 5;
+                config.roi_threshold = if player_count >= 4 { 1.9 } else { 2.0 };
+                config.min_ships_to_launch = 6.0;
+                config.regroup_pressure_delta_min = 0.3;
+            }
+            ProducerVariant::Landgrab => {
+                config.horizon = if player_count >= 4 { 12 } else { 16 };
+                config.max_sources_per_lane = if player_count >= 4 { 9 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 12 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 10;
+                config.roi_threshold = if player_count >= 4 { 1.15 } else { 1.1 };
+                config.min_ships_to_launch = 3.0;
+            }
+            ProducerVariant::Economist => {
+                config.horizon = if player_count >= 4 { 14 } else { 18 };
+                config.max_sources_per_lane = if player_count >= 4 { 8 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 10 } else { 14 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 8;
+                config.roi_threshold = 2.2; // high bar for enemy/defense targets
+                config.neutral_roi_threshold = Some(1.0); // grab profitable neutrals
+                config.min_ships_to_launch = 3.0;
+            }
+            ProducerVariant::DefensiveEconomist => {
+                config.horizon = if player_count >= 4 { 16 } else { 20 };
+                config.max_sources_per_lane = if player_count >= 4 { 7 } else { 12 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 12 };
+                config.max_defensive_targets = if player_count >= 4 { 4 } else { 6 };
+                config.max_waves_per_turn = 6;
+                config.roi_threshold = 2.4;
+                config.neutral_roi_threshold = Some(1.05);
+                config.min_ships_to_launch = 5.0;
+                config.regroup_pressure_delta_min = 0.18;
+                config.max_regroup_time = if player_count >= 4 { 8.0 } else { 10.0 };
+            }
+            ProducerVariant::AggressiveEconomist => {
+                config.horizon = if player_count >= 4 { 11 } else { 15 };
+                config.max_sources_per_lane = if player_count >= 4 { 10 } else { 16 };
+                config.max_offensive_targets = if player_count >= 4 { 12 } else { 16 };
+                config.max_defensive_targets = 2;
+                config.max_waves_per_turn = 12;
+                config.roi_threshold = 1.8; // mid enemy bar
+                config.neutral_roi_threshold = Some(0.85);
+                config.min_ships_to_launch = 2.0;
             }
         }
         config
@@ -542,8 +619,16 @@ fn greedy_select(
     for _ in 0..config.max_waves_per_turn {
         let mut best: Option<&Candidate> = None;
         for cand in &candidates {
+            // Neutral expansion may use a separate (typically lower) ROI bar;
+            // enemy attacks and defense always use roi_threshold. When
+            // neutral_roi_threshold is None this is exactly roi_threshold, so
+            // pre-existing variants are unaffected.
+            let roi_bar = match config.neutral_roi_threshold {
+                Some(n) if !cand.is_defense && env.planets[cand.target_idx].owner < 0 => n,
+                _ => config.roi_threshold,
+            };
             if !cand.score.is_finite()
-                || cand.score <= config.roi_threshold
+                || cand.score <= roi_bar
                 || target_taken[cand.target_short]
                 || cand.ships > source_budget[cand.source_idx]
                 || used_src[cand.target_idx]
