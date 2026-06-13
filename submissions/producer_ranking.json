@@ -303,63 +303,108 @@
         "producer_swarm",
         "producer_fortress",
         "producer_conservative",
-        "producer_wide"
+        "producer_wide",
+        "producer_vulture",
+        "producer_landgrab",
+        "producer_economist",
+        "producer_defensive_economist",
+        "producer_aggressive_economist"
       ],
       "players": 4,
-      "games_per_group_per_seating": 100,
-      "seed_base": 0,
       "ranking": [
+        "producer_landgrab",
         "producer_conservative",
-        "producer_swarm",
-        "producer",
         "producer_fortress",
+        "producer_aggressive_economist",
+        "producer_swarm",
+        "producer_economist",
+        "producer_vulture",
+        "producer_defensive_economist",
+        "producer",
         "producer_wide",
         "producer_longview",
         "producer_blitz"
       ],
       "top4": [
+        "producer_landgrab",
         "producer_conservative",
-        "producer_swarm",
-        "producer",
-        "producer_fortress"
+        "producer_fortress",
+        "producer_aggressive_economist"
       ],
       "win_rate": {
-        "producer": 0.2771,
-        "producer_blitz": 0.1371,
-        "producer_longview": 0.1827,
-        "producer_swarm": 0.298,
-        "producer_fortress": 0.2762,
-        "producer_conservative": 0.3131,
-        "producer_wide": 0.2658
+        "producer": 0.2432,
+        "producer_blitz": 0.1386,
+        "producer_longview": 0.213,
+        "producer_swarm": 0.2748,
+        "producer_fortress": 0.2803,
+        "producer_conservative": 0.291,
+        "producer_wide": 0.2277,
+        "producer_vulture": 0.2574,
+        "producer_landgrab": 0.2925,
+        "producer_economist": 0.2585,
+        "producer_defensive_economist": 0.2442,
+        "producer_aggressive_economist": 0.2763
       },
       "wins": {
-        "producer": 3325,
-        "producer_blitz": 1645,
-        "producer_longview": 2192,
-        "producer_swarm": 3576,
-        "producer_fortress": 3315,
-        "producer_conservative": 3757,
-        "producer_wide": 3190
+        "producer": 4816,
+        "producer_blitz": 2745,
+        "producer_longview": 4218,
+        "producer_swarm": 5442,
+        "producer_fortress": 5549,
+        "producer_conservative": 5761,
+        "producer_wide": 4509,
+        "producer_vulture": 5097,
+        "producer_landgrab": 5791,
+        "producer_economist": 5119,
+        "producer_defensive_economist": 4836,
+        "producer_aggressive_economist": 5471
       },
       "rounds": {
-        "producer": 12000,
-        "producer_blitz": 12000,
-        "producer_longview": 12000,
-        "producer_swarm": 12000,
-        "producer_fortress": 12000,
-        "producer_conservative": 12000,
-        "producer_wide": 12000
+        "producer": 19800,
+        "producer_blitz": 19800,
+        "producer_longview": 19800,
+        "producer_swarm": 19800,
+        "producer_fortress": 19800,
+        "producer_conservative": 19800,
+        "producer_wide": 19800,
+        "producer_vulture": 19800,
+        "producer_landgrab": 19800,
+        "producer_economist": 19800,
+        "producer_defensive_economist": 19800,
+        "producer_aggressive_economist": 19800
+      },
+      "ships_sum": {
+        "producer": 9132380.0,
+        "producer_blitz": 10505190.0,
+        "producer_longview": 8308059.0,
+        "producer_swarm": 12910934.0,
+        "producer_fortress": 12477849.0,
+        "producer_conservative": 17053955.0,
+        "producer_wide": 8082152.0,
+        "producer_vulture": 11463442.0,
+        "producer_landgrab": 16413555.0,
+        "producer_economist": 10319002.0,
+        "producer_defensive_economist": 10340540.0,
+        "producer_aggressive_economist": 12759871.0
       },
       "avg_ships": {
-        "producer": 552.9,
-        "producer_blitz": 478.3,
-        "producer_longview": 364.2,
-        "producer_swarm": 762.7,
-        "producer_fortress": 641.7,
-        "producer_conservative": 1006.6,
-        "producer_wide": 515.4
+        "producer": 461.2,
+        "producer_blitz": 530.6,
+        "producer_longview": 419.6,
+        "producer_swarm": 652.1,
+        "producer_fortress": 630.2,
+        "producer_conservative": 861.3,
+        "producer_wide": 408.2,
+        "producer_vulture": 579.0,
+        "producer_landgrab": 829.0,
+        "producer_economist": 521.2,
+        "producer_defensive_economist": 522.2,
+        "producer_aggressive_economist": 644.4
       },
-      "elapsed_seconds": 4231.83
+      "games_per_group_per_seating": 20,
+      "seed_base": 0,
+      "n_matches": 59400,
+      "num_shards": 4
     }
   },
   "variants": [
@@ -656,9 +701,9 @@
   },
   "elapsed_seconds": 4140.58,
   "top4_4p": [
+    "producer_landgrab",
     "producer_conservative",
-    "producer_swarm",
-    "producer",
-    "producer_fortress"
+    "producer_fortress",
+    "producer_aggressive_economist"
   ]
 }
