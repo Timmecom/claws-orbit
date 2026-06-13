@@ -28,7 +28,7 @@ import json
 import math
 import sys
 import time
-from itertools import combinations
+from itertools import combinations, permutations
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -96,6 +96,20 @@ def fit_bradley_terry(
             break
     scale = 400.0 / math.log(10.0)
     return {v: 1500.0 + theta[idx[v]] * scale for v in variants}
+
+
+def fair_seatings(group: list[str]) -> list[list[str]]:
+    """The (4-1)! = 6 distinct circular seatings of 4 candidates.
+
+    The 4-player board is 4-fold rotationally symmetric (see canonical_xy in
+    src/rule_agents/mod.rs), so absolute quadrant is irrelevant and only the
+    *relative* arrangement matters. Fixing the first candidate in seat 0 and
+    permuting the other three over seats 1..3 enumerates every fair
+    arrangement exactly once."""
+    if len(group) != 4:
+        raise ValueError("fair_seatings expects exactly 4 candidates")
+    head, tail = group[0], group[1:]
+    return [[head, *rest] for rest in permutations(tail)]
 
 
 def run_ranking(
@@ -178,6 +192,58 @@ def run_ranking(
     }
 
 
+def run_ranking_4p(variants: list[str], games: int, seed_base: int) -> dict:
+    """4-player free-for-all ranking. For every C(len,4) group we play the 6
+    fair circular seatings on each board and score by round-wins (unique winner
+    seat), ships as the tiebreak. Returns the ranking plus the top-4 candidate
+    set the runtime tournament fixes on."""
+    engine = _import_engine()
+    env = engine.VectorizedOrbitWarsV3(games, 4, seed_base, False)
+    env.reset()
+
+    wins = {v: 0 for v in variants}
+    ships = {v: 0.0 for v in variants}
+    rounds = {v: 0 for v in variants}
+
+    t0 = time.time()
+    n_matches = 0
+    groups = [list(g) for g in combinations(variants, 4)]
+    for gi, group in enumerate(groups):
+        seatings = fair_seatings(group)
+        for board in range(games):
+            for seating in seatings:
+                winner, _steps, scores = env.play_rule_match(board, seating, 0)
+                for seat, cand in enumerate(seating):
+                    rounds[cand] += 1
+                    if seat < len(scores):
+                        ships[cand] += float(scores[seat])
+                if 0 <= winner < len(seating):
+                    wins[seating[winner]] += 1
+                n_matches += 1
+        print(f"[rank4p] group {gi + 1}/{len(groups)}: {group}", flush=True)
+
+    win_rate = {v: (wins[v] / rounds[v] if rounds[v] else 0.0) for v in variants}
+    avg_ships = {v: (ships[v] / rounds[v] if rounds[v] else 0.0) for v in variants}
+    # Rank by win-rate, break ties by average ships per round.
+    ranking = sorted(variants, key=lambda v: (win_rate[v], avg_ships[v]), reverse=True)
+
+    elapsed = time.time() - t0
+    print(f"[rank4p] {n_matches} matches in {elapsed:.1f}s", flush=True)
+    return {
+        "variants": variants,
+        "players": 4,
+        "games_per_group_per_seating": games,
+        "seed_base": seed_base,
+        "ranking": ranking,
+        "top4": ranking[:4],
+        "win_rate": {v: round(win_rate[v], 4) for v in variants},
+        "wins": wins,
+        "rounds": rounds,
+        "avg_ships": {v: round(avg_ships[v], 1) for v in variants},
+        "elapsed_seconds": round(elapsed, 2),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--games", type=int, default=10,
@@ -193,14 +259,40 @@ def main() -> None:
     args = parser.parse_args()
 
     variants = args.variants or list(PRODUCER_VARIANTS)
-    result = run_ranking(variants, args.games, args.players, args.seed_base)
+    if args.players == 4:
+        result = run_ranking_4p(variants, args.games, args.seed_base)
+    else:
+        result = run_ranking(variants, args.games, args.players, args.seed_base)
 
+    # Merge into the combined file so 2p and 4p rankings coexist. Top-level keys
+    # mirror the 2p result for backward compatibility with the packager, while
+    # `by_players` carries each player count's full result.
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(f"\n[rank] ranking (strongest first): {result['ranking']}")
-    print("[rank] win-rate / elo:")
-    for v in result["ranking"]:
-        print(f"  {v:>22}  wr={result['win_rate'][v]:.3f}  elo={result['bradley_terry_elo'][v]:.0f}")
+    combined: dict = {}
+    if args.output.exists():
+        try:
+            combined = json.loads(args.output.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            combined = {}
+    by_players = combined.get("by_players", {})
+    by_players[str(args.players)] = result
+    combined["by_players"] = by_players
+    if args.players == 2:
+        # Keep the flat 2p schema at top level (packager reads data["ranking"]).
+        for key, value in result.items():
+            combined[key] = value
+    if args.players == 4:
+        combined["top4_4p"] = result["top4"]
+    args.output.write_text(json.dumps(combined, indent=2), encoding="utf-8")
+
+    print(f"\n[rank] {args.players}p ranking (strongest first): {result['ranking']}")
+    if args.players == 4:
+        print(f"[rank] top4 (fixed candidate set): {result['top4']}")
+        for v in result["ranking"]:
+            print(f"  {v:>22}  wr={result['win_rate'][v]:.3f}  avg_ships={result['avg_ships'][v]:.0f}")
+    else:
+        for v in result["ranking"]:
+            print(f"  {v:>22}  wr={result['win_rate'][v]:.3f}  elo={result['bradley_terry_elo'][v]:.0f}")
     print(f"[rank] wrote {args.output}")
 
 

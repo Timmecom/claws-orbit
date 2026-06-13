@@ -59,15 +59,27 @@ sys.path.insert(0, _find_agent_dir())
 import orbit_wars_rs
 
 # ----- baked-in configuration (filled by the packager) ----------------------
-# Producer variants strongest -> weakest, from submissions/rank_producers.py.
+# 2p: producer variants strongest -> weakest, from rank_producers.py --players 2.
 RANKING = {{RANKING}}
+# 4p: the fixed top-4 candidate set, from rank_producers.py --players 4.
+TOP4_4P = {{TOP4_4P}}
 # Scheduling mode: "incremental" or "single_step".
 MODE = "{{MODE}}"
-# Extra challengers appended after the producer variants (penguin last).
+# 2p only: extra challengers appended after the producer variants (penguin last).
 FINISHER_CHALLENGERS = {{FINISHER_CHALLENGERS}}
 # Safety: keep at least this much overage time in reserve before a contest.
 MIN_OVERAGE_RESERVE = {{MIN_OVERAGE_RESERVE}}
 # ----------------------------------------------------------------------------
+
+
+def _fair_seatings(group):
+    """The (4-1)! = 6 distinct circular seatings of 4 candidates. The 4p board
+    is 4-fold rotationally symmetric, so only the relative arrangement matters;
+    fixing the first candidate and permuting the rest enumerates the fair set."""
+    from itertools import permutations
+
+    head, tail = group[0], list(group[1:])
+    return [[head, *rest] for rest in permutations(tail)]
 
 
 def _build_state_args(obs: dict):
@@ -137,10 +149,15 @@ class _TournamentAgent:
     def __init__(self) -> None:
         self._env = None
         self._players = None
-        # Tournament state, established on the first acting turn:
+        # Shared tournament state, established on the first acting turn:
         self._champion = None
-        self._challengers: list[str] = []  # remaining challengers (incremental)
         self._locked = False
+        # 2p king-of-the-hill state:
+        self._challengers: list[str] = []  # remaining challengers
+        # 4p six-seating free-for-all state:
+        self._seatings: list[list[str]] = []  # remaining rounds to play
+        self._wins: dict[str, int] = {}       # round-wins per candidate
+        self._ships: dict[str, float] = {}    # cumulative ships per candidate
 
     # -- engine plumbing ------------------------------------------------------
     def _ensure_env(self, players: int) -> None:
@@ -184,6 +201,25 @@ class _TournamentAgent:
         except (TypeError, ValueError):
             return 60.0
 
+    # -- 4-player six-seating free-for-all ------------------------------------
+    def _play_seating_round(self, seating: list[str]) -> None:
+        """Play one full-game rollout of a fair seating and fold its result into
+        the win/ships accumulators (round-wins primary, ships the tiebreak)."""
+        winner, _steps, scores = self._env.play_rule_match(0, seating, 0)
+        for seat, cand in enumerate(seating):
+            if seat < len(scores):
+                self._ships[cand] = self._ships.get(cand, 0.0) + float(scores[seat])
+        if 0 <= winner < len(seating):
+            won = seating[winner]
+            self._wins[won] = self._wins.get(won, 0) + 1
+
+    def _leader(self) -> str:
+        """Current best candidate by (round-wins, ships)."""
+        return max(
+            TOP4_4P,
+            key=lambda c: (self._wins.get(c, 0), self._ships.get(c, 0.0)),
+        )
+
     # -- main entry -----------------------------------------------------------
     def __call__(self, obs: dict) -> list[list]:
         player = int(obs.get("player", 0))
@@ -198,14 +234,17 @@ class _TournamentAgent:
         players = 4 if max_owner >= 2 else 2
         self._ensure_env(players)
         self._set_state(obs)
+        if players == 4:
+            return self._act_4p(obs, player)
+        return self._act_2p(obs, player, players)
 
-        # First acting turn: seed the tournament from the live board.
+    def _act_2p(self, obs: dict, player: int, players: int) -> list[list]:
+        # First acting turn: seed the king-of-the-hill from the live board.
         if self._champion is None:
             ranking = list(RANKING)
             self._champion = ranking[0] if ranking else "producer"
             self._challengers = self._challenger_order()
             if MODE == "single_step":
-                # Run the whole tournament now, then lock the champion.
                 for challenger in self._challengers:
                     if self._overage(obs) <= MIN_OVERAGE_RESERVE:
                         break
@@ -221,7 +260,32 @@ class _TournamentAgent:
                 self._champion = self._contest(self._champion, challenger, player, players)
             if not self._challengers:
                 self._locked = True
+        return self._champion_moves(self._champion, player)
 
+    def _act_4p(self, obs: dict, player: int) -> list[list]:
+        # First acting turn: set up the 6-round fixed top-4 tournament.
+        if self._champion is None:
+            top4 = list(TOP4_4P) if TOP4_4P else list(RANKING)[:4]
+            self._wins = {c: 0 for c in top4}
+            self._ships = {c: 0.0 for c in top4}
+            self._seatings = _fair_seatings(top4) if len(top4) == 4 else []
+            self._champion = top4[0] if top4 else "producer"
+            if MODE == "single_step":
+                while self._seatings and self._overage(obs) > MIN_OVERAGE_RESERVE:
+                    self._play_seating_round(self._seatings.pop(0))
+                self._champion = self._leader()
+                self._seatings = []
+                self._locked = True
+                return self._champion_moves(self._champion, player)
+
+        # Incremental: play one of the six rounds this turn, then commit the
+        # running leader. Lock the overall best once all six are done.
+        if not self._locked and self._seatings:
+            if self._overage(obs) > MIN_OVERAGE_RESERVE:
+                self._play_seating_round(self._seatings.pop(0))
+            self._champion = self._leader()
+            if not self._seatings:
+                self._locked = True
         return self._champion_moves(self._champion, player)
 
 

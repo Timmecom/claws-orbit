@@ -44,7 +44,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("tarball", type=Path)
     parser.add_argument("--opponent", default="producer",
-                        help="Baseline rust rule agent for seat B (default producer).")
+                        help="Baseline rust rule agent for the non-tournament seats.")
+    parser.add_argument("--players", type=int, default=2, choices=(2, 4),
+                        help="Player count (default 2). 4 exercises the 6-seating tournament.")
     parser.add_argument("--seed", type=int, default=12345)
     args = parser.parse_args()
 
@@ -52,26 +54,29 @@ def main() -> None:
     module = load_agent(args.tarball)
     our_agent = module.agent
     controller = module._AGENT  # peek at champion evolution
-    opp = arena_core.RustRuleAgentCallable(args.opponent)
+    players = args.players
+    # Our tournament agent sits at seat 0; baseline fills the rest.
+    opps = {seat: arena_core.RustRuleAgentCallable(args.opponent) for seat in range(1, players)}
 
     import orbit_wars as py_orbit  # noqa: F401
 
-    state, env = arena_core._initialize_game(2, args.seed)
+    state, env = arena_core._initialize_game(players, args.seed)
+    labels = ["tournament"] + [args.opponent] * (players - 1)
+    roles = ["A", "B", "C", "D"][:players]
     champ_log = []
     t0 = time.time()
     max_loops = 600
     for _ in range(max_loops):
         if any(item.status == "DONE" for item in state):
             break
-        for seat in range(2):
+        for seat in range(players):
             obs = arena_core.serialize_observation(state[seat].observation)
             obs["player"] = seat
             if seat == 0:
                 moves = our_agent(obs)
                 champ_log.append((int(obs["step"]), controller._champion, controller._locked, len(moves)))
             else:
-                moves = opp(obs)
-            # validate move shape
+                moves = opps[seat](obs)
             for mv in moves:
                 assert isinstance(mv, list) and len(mv) == 3, f"bad move {mv!r}"
                 int(mv[0]); float(mv[1]); int(mv[2])
@@ -87,8 +92,9 @@ def main() -> None:
             break
 
     elapsed = time.time() - t0
-    final = arena_core.snapshot_state(state, ["A", "B"], ["tournament", args.opponent], 2)
+    final = arena_core.snapshot_state(state, roles, labels, players)
     winners = arena_core.compute_winner_seats(final["scores"])
+    print(f"players           : {players}")
     print(f"opponent          : {args.opponent}")
     print(f"final step        : {final['step']}")
     print(f"scores            : {final['scores']}")

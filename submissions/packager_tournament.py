@@ -62,18 +62,32 @@ DEFAULT_FINISHER_CHALLENGERS = ["penguin"]
 DEFAULT_MIN_OVERAGE_RESERVE = 0.5
 
 
-def _load_ranking(path: Path) -> list[str]:
+def _load_ranking(path: Path) -> tuple[list[str], list[str]]:
+    """Return (ranking_2p, top4_4p) from the combined ranking file."""
     if not path.exists():
         raise SystemExit(
             f"Ranking file not found: {path}\n"
             f"Generate it first with:\n"
-            f"  python submissions/rank_producers.py --games 10 --players 2"
+            f"  python submissions/rank_producers.py --games 10 --players 2\n"
+            f"  python submissions/rank_producers.py --games 5  --players 4"
         )
     data = json.loads(path.read_text(encoding="utf-8"))
     ranking = data.get("ranking")
     if not isinstance(ranking, list) or not ranking:
-        raise SystemExit(f"{path} has no usable 'ranking' list.")
-    return [str(v) for v in ranking]
+        raise SystemExit(f"{path} has no usable 2p 'ranking' list.")
+    top4 = data.get("top4_4p")
+    if not isinstance(top4, list) or len(top4) != 4:
+        # Fall back to the 4p section, else the first four of the 2p ranking.
+        p4 = (data.get("by_players") or {}).get("4") or {}
+        top4 = p4.get("top4") if isinstance(p4.get("top4"), list) else None
+        if not (isinstance(top4, list) and len(top4) == 4):
+            print(
+                "[package] WARNING: no 4p top4 in ranking file; falling back to "
+                "the first four of the 2p ranking for 4-player games. Run "
+                "`rank_producers.py --players 4` for a proper 4p set."
+            )
+            top4 = list(ranking)[:4]
+    return [str(v) for v in ranking], [str(v) for v in top4]
 
 
 def _read_template() -> str:
@@ -85,12 +99,14 @@ def _read_template() -> str:
 
 def _render_main(
     ranking: list[str],
+    top4: list[str],
     mode: str,
     finisher_challengers: list[str],
     min_overage_reserve: float,
 ) -> str:
     src = _read_template()
     src = src.replace("{{RANKING}}", repr(ranking))
+    src = src.replace("{{TOP4_4P}}", repr(top4))
     src = src.replace("{{MODE}}", mode)
     src = src.replace("{{FINISHER_CHALLENGERS}}", repr(list(finisher_challengers)))
     src = src.replace("{{MIN_OVERAGE_RESERVE}}", repr(float(min_overage_reserve)))
@@ -104,6 +120,7 @@ def _render_main(
 def _package_one(
     mode: str,
     ranking: list[str],
+    top4: list[str],
     out_path: Path,
     target: str,
     py_tag: str,
@@ -114,7 +131,8 @@ def _package_one(
 ) -> None:
     print(f"[package] mode       = {mode}")
     print(f"[package] target     = {target}")
-    print(f"[package] ranking    = {ranking}")
+    print(f"[package] ranking 2p = {ranking}")
+    print(f"[package] top4 4p    = {top4}")
     print(f"[package] finishers  = {finisher_challengers}")
     print(f"[package] output     = {out_path}")
 
@@ -128,7 +146,7 @@ def _package_one(
         print(f"[package] bundled orbit_wars_rs/ (ext = {ext_name})")
 
         # 2. main.py (rendered from the template with the baked-in ranking/mode).
-        main_src = _render_main(ranking, mode, finisher_challengers, min_overage_reserve)
+        main_src = _render_main(ranking, top4, mode, finisher_challengers, min_overage_reserve)
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package] generated main.py ({len(main_src):,} chars)")
 
@@ -203,7 +221,7 @@ def main() -> None:
                         help="Keep the staging directory for inspection.")
     args = parser.parse_args()
 
-    ranking = _load_ranking(args.ranking)
+    ranking, top4 = _load_ranking(args.ranking)
 
     modes = list(MODES) if args.mode == "both" else [args.mode]
     if args.output is not None and len(modes) != 1:
@@ -218,6 +236,7 @@ def main() -> None:
         _package_one(
             mode=mode,
             ranking=ranking,
+            top4=top4,
             out_path=out_path,
             target=args.target,
             py_tag=args.py_tag,

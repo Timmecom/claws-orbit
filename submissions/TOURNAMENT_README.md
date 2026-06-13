@@ -26,6 +26,24 @@ So we run a **king-of-the-hill tournament at run time**:
 The contest reads the **live** board each step, so the choice adapts to how the
 real match is actually unfolding.
 
+## 4-player games
+
+4-player boards use a **6-round fixed-top-4 tournament** instead of the 2p
+king-of-the-hill:
+
+1. **Offline** (`rank_producers.py --players 4`) — a 4-player free-for-all
+   round-robin over all C(7,4) groupings ranks the variants by round-wins
+   (ships as tiebreak); the **top 4** become the fixed candidate set.
+2. **Runtime, per board** — the 4 candidates are seated in the **6 distinct
+   fair circular seatings** (`(4-1)! = 6`; the 4p board is 4-fold rotationally
+   symmetric, so only the relative arrangement matters). Each seating is a full
+   look-ahead rollout from the live board. We tally round-wins (ships tiebreak)
+   per candidate; the **best of the 4** becomes champion and plays our seat's
+   move — "the one that performs best among the four represents us."
+3. **Modes** — `single_step` runs all 6 rounds on turn 0 then locks;
+   `incremental` plays one of the 6 rounds per step (steps 0-5), committing the
+   running leader each step, then locks the overall best after round 6.
+
 ## Two scheduling modes (the two flags)
 
 * `--mode incremental` — exactly **one** look-ahead contest per early step
@@ -47,8 +65,10 @@ and bundle it:
 # 1. native engine wheel (includes the play_rule_match look-ahead primitive)
 maturin build --release --interpreter python3.11      # -> target/wheels/*.whl
 
-# 2. offline producer ranking  -> submissions/producer_ranking.json
+# 2. offline producer rankings -> submissions/producer_ranking.json
+#    (2p king-of-the-hill order + 4p top-4 candidate set, merged into one file)
 python submissions/rank_producers.py --games 10 --players 2
+python submissions/rank_producers.py --games 5  --players 4
 
 # 3. package both submissions
 python submissions/packager_tournament.py             # --mode both (default)
@@ -70,8 +90,8 @@ Plays a full game against a baseline rule agent through the pure-Python
 
 | File | Role |
 |---|---|
-| `rank_producers.py` | Offline round-robin ranking of the 7 variants. |
-| `producer_ranking.json` | The baked-in ranking (challenger order). |
+| `rank_producers.py` | Offline ranking: 2p round-robin + 4p free-for-all (top-4). |
+| `producer_ranking.json` | Baked-in 2p ranking + 4p top-4 candidate set. |
 | `_main_template_tournament.py` | Kaggle `main.py` template (the controller). |
 | `packager_tournament.py` | Bundles `orbit_wars_rs` + `main.py` + ranking. |
 | `tools/test_tournament_submission.py` | Full-game integration smoke test. |
