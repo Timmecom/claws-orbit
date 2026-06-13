@@ -1,364 +1,5 @@
 {
-  "variants": [
-    "producer",
-    "producer_blitz",
-    "producer_longview",
-    "producer_swarm",
-    "producer_fortress",
-    "producer_conservative",
-    "producer_wide"
-  ],
-  "players": 2,
-  "games_per_pair_per_orientation": 10,
-  "seed_base": 0,
-  "ranking": [
-    "producer_wide",
-    "producer_swarm",
-    "producer",
-    "producer_fortress",
-    "producer_conservative",
-    "producer_longview",
-    "producer_blitz"
-  ],
-  "win_rate": {
-    "producer": 0.6333,
-    "producer_blitz": 0.1333,
-    "producer_longview": 0.3,
-    "producer_swarm": 0.65,
-    "producer_fortress": 0.6333,
-    "producer_conservative": 0.4667,
-    "producer_wide": 0.6833
-  },
-  "win_score": {
-    "producer": 76.0,
-    "producer_blitz": 16.0,
-    "producer_longview": 36.0,
-    "producer_swarm": 78.0,
-    "producer_fortress": 76.0,
-    "producer_conservative": 56.0,
-    "producer_wide": 82.0
-  },
-  "decisive_wins": {
-    "producer": 76,
-    "producer_blitz": 16,
-    "producer_longview": 36,
-    "producer_swarm": 78,
-    "producer_fortress": 76,
-    "producer_conservative": 56,
-    "producer_wide": 82
-  },
-  "total_games": {
-    "producer": 120,
-    "producer_blitz": 120,
-    "producer_longview": 120,
-    "producer_swarm": 120,
-    "producer_fortress": 120,
-    "producer_conservative": 120,
-    "producer_wide": 120
-  },
-  "bradley_terry_elo": {
-    "producer": 1600.9,
-    "producer_blitz": 1203.3,
-    "producer_longview": 1360.5,
-    "producer_swarm": 1612.8,
-    "producer_fortress": 1600.9,
-    "producer_conservative": 1484.5,
-    "producer_wide": 1637.1
-  },
-  "head_to_head": {
-    "producer": {
-      "producer_blitz": {
-        "win": 20,
-        "loss": 0,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 16,
-        "loss": 4,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 10,
-        "loss": 10,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 6,
-        "loss": 14,
-        "tie": 0
-      }
-    },
-    "producer_blitz": {
-      "producer": {
-        "win": 0,
-        "loss": 20,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 6,
-        "loss": 14,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 0,
-        "loss": 20,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 4,
-        "loss": 16,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 4,
-        "loss": 16,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 2,
-        "loss": 18,
-        "tie": 0
-      }
-    },
-    "producer_longview": {
-      "producer": {
-        "win": 4,
-        "loss": 16,
-        "tie": 0
-      },
-      "producer_blitz": {
-        "win": 14,
-        "loss": 6,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 4,
-        "loss": 16,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 2,
-        "loss": 18,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 4,
-        "loss": 16,
-        "tie": 0
-      }
-    },
-    "producer_swarm": {
-      "producer": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      },
-      "producer_blitz": {
-        "win": 20,
-        "loss": 0,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 16,
-        "loss": 4,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 14,
-        "loss": 6,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      }
-    },
-    "producer_fortress": {
-      "producer": {
-        "win": 10,
-        "loss": 10,
-        "tie": 0
-      },
-      "producer_blitz": {
-        "win": 16,
-        "loss": 4,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 18,
-        "loss": 2,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 14,
-        "loss": 6,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 10,
-        "loss": 10,
-        "tie": 0
-      }
-    },
-    "producer_conservative": {
-      "producer": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      },
-      "producer_blitz": {
-        "win": 16,
-        "loss": 4,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 6,
-        "loss": 14,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 6,
-        "loss": 14,
-        "tie": 0
-      },
-      "producer_wide": {
-        "win": 8,
-        "loss": 12,
-        "tie": 0
-      }
-    },
-    "producer_wide": {
-      "producer": {
-        "win": 14,
-        "loss": 6,
-        "tie": 0
-      },
-      "producer_blitz": {
-        "win": 18,
-        "loss": 2,
-        "tie": 0
-      },
-      "producer_longview": {
-        "win": 16,
-        "loss": 4,
-        "tie": 0
-      },
-      "producer_swarm": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      },
-      "producer_fortress": {
-        "win": 10,
-        "loss": 10,
-        "tie": 0
-      },
-      "producer_conservative": {
-        "win": 12,
-        "loss": 8,
-        "tie": 0
-      }
-    }
-  },
-  "elapsed_seconds": 70.4,
   "by_players": {
-    "4": {
-      "variants": [
-        "producer",
-        "producer_blitz",
-        "producer_longview",
-        "producer_swarm",
-        "producer_fortress",
-        "producer_conservative",
-        "producer_wide"
-      ],
-      "players": 4,
-      "games_per_group_per_seating": 5,
-      "seed_base": 0,
-      "ranking": [
-        "producer_conservative",
-        "producer_swarm",
-        "producer_fortress",
-        "producer_wide",
-        "producer",
-        "producer_longview",
-        "producer_blitz"
-      ],
-      "top4": [
-        "producer_conservative",
-        "producer_swarm",
-        "producer_fortress",
-        "producer_wide"
-      ],
-      "win_rate": {
-        "producer": 0.26,
-        "producer_blitz": 0.0933,
-        "producer_longview": 0.2217,
-        "producer_swarm": 0.3033,
-        "producer_fortress": 0.29,
-        "producer_conservative": 0.32,
-        "producer_wide": 0.2617
-      },
-      "wins": {
-        "producer": 156,
-        "producer_blitz": 56,
-        "producer_longview": 133,
-        "producer_swarm": 182,
-        "producer_fortress": 174,
-        "producer_conservative": 192,
-        "producer_wide": 157
-      },
-      "rounds": {
-        "producer": 600,
-        "producer_blitz": 600,
-        "producer_longview": 600,
-        "producer_swarm": 600,
-        "producer_fortress": 600,
-        "producer_conservative": 600,
-        "producer_wide": 600
-      },
-      "avg_ships": {
-        "producer": 600.2,
-        "producer_blitz": 334.4,
-        "producer_longview": 282.3,
-        "producer_swarm": 716.5,
-        "producer_fortress": 472.5,
-        "producer_conservative": 1258.2,
-        "producer_wide": 585.0
-      },
-      "elapsed_seconds": 177.15
-    },
     "2": {
       "variants": [
         "producer",
@@ -370,295 +11,654 @@
         "producer_wide"
       ],
       "players": 2,
-      "games_per_pair_per_orientation": 10,
+      "games_per_pair_per_orientation": 500,
       "seed_base": 0,
       "ranking": [
-        "producer_wide",
-        "producer_swarm",
         "producer",
-        "producer_fortress",
+        "producer_swarm",
         "producer_conservative",
+        "producer_wide",
+        "producer_fortress",
         "producer_longview",
         "producer_blitz"
       ],
       "win_rate": {
-        "producer": 0.6333,
-        "producer_blitz": 0.1333,
-        "producer_longview": 0.3,
-        "producer_swarm": 0.65,
-        "producer_fortress": 0.6333,
-        "producer_conservative": 0.4667,
-        "producer_wide": 0.6833
+        "producer": 0.7203,
+        "producer_blitz": 0.112,
+        "producer_longview": 0.3257,
+        "producer_swarm": 0.6953,
+        "producer_fortress": 0.392,
+        "producer_conservative": 0.6343,
+        "producer_wide": 0.6203
       },
       "win_score": {
-        "producer": 76.0,
-        "producer_blitz": 16.0,
-        "producer_longview": 36.0,
-        "producer_swarm": 78.0,
-        "producer_fortress": 76.0,
-        "producer_conservative": 56.0,
-        "producer_wide": 82.0
+        "producer": 4322.0,
+        "producer_blitz": 672.0,
+        "producer_longview": 1954.0,
+        "producer_swarm": 4172.0,
+        "producer_fortress": 2352.0,
+        "producer_conservative": 3806.0,
+        "producer_wide": 3722.0
       },
       "decisive_wins": {
-        "producer": 76,
-        "producer_blitz": 16,
-        "producer_longview": 36,
-        "producer_swarm": 78,
-        "producer_fortress": 76,
-        "producer_conservative": 56,
-        "producer_wide": 82
+        "producer": 4318,
+        "producer_blitz": 672,
+        "producer_longview": 1954,
+        "producer_swarm": 4172,
+        "producer_fortress": 2350,
+        "producer_conservative": 3806,
+        "producer_wide": 3718
       },
       "total_games": {
-        "producer": 120,
-        "producer_blitz": 120,
-        "producer_longview": 120,
-        "producer_swarm": 120,
-        "producer_fortress": 120,
-        "producer_conservative": 120,
-        "producer_wide": 120
+        "producer": 6000,
+        "producer_blitz": 6000,
+        "producer_longview": 6000,
+        "producer_swarm": 6000,
+        "producer_fortress": 6000,
+        "producer_conservative": 6000,
+        "producer_wide": 6000
       },
       "bradley_terry_elo": {
-        "producer": 1600.9,
-        "producer_blitz": 1203.3,
-        "producer_longview": 1360.5,
-        "producer_swarm": 1612.8,
-        "producer_fortress": 1600.9,
-        "producer_conservative": 1484.5,
-        "producer_wide": 1637.1
+        "producer": 1671.6,
+        "producer_blitz": 1167.0,
+        "producer_longview": 1377.3,
+        "producer_swarm": 1652.1,
+        "producer_fortress": 1429.5,
+        "producer_conservative": 1606.3,
+        "producer_wide": 1596.1
       },
       "head_to_head": {
         "producer": {
           "producer_blitz": {
-            "win": 20,
-            "loss": 0,
+            "win": 952,
+            "loss": 48,
             "tie": 0
           },
           "producer_longview": {
-            "win": 16,
-            "loss": 4,
+            "win": 842,
+            "loss": 158,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 12,
-            "loss": 8,
+            "win": 518,
+            "loss": 482,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 10,
-            "loss": 10,
-            "tie": 0
+            "win": 794,
+            "loss": 204,
+            "tie": 2
           },
           "producer_conservative": {
-            "win": 12,
-            "loss": 8,
+            "win": 580,
+            "loss": 420,
             "tie": 0
           },
           "producer_wide": {
-            "win": 6,
-            "loss": 14,
-            "tie": 0
+            "win": 632,
+            "loss": 362,
+            "tie": 6
           }
         },
         "producer_blitz": {
           "producer": {
-            "win": 0,
-            "loss": 20,
+            "win": 48,
+            "loss": 952,
             "tie": 0
           },
           "producer_longview": {
-            "win": 6,
-            "loss": 14,
+            "win": 278,
+            "loss": 722,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 0,
-            "loss": 20,
+            "win": 24,
+            "loss": 976,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 4,
-            "loss": 16,
+            "win": 206,
+            "loss": 794,
             "tie": 0
           },
           "producer_conservative": {
-            "win": 4,
-            "loss": 16,
+            "win": 40,
+            "loss": 960,
             "tie": 0
           },
           "producer_wide": {
-            "win": 2,
-            "loss": 18,
+            "win": 76,
+            "loss": 924,
             "tie": 0
           }
         },
         "producer_longview": {
           "producer": {
-            "win": 4,
-            "loss": 16,
+            "win": 158,
+            "loss": 842,
             "tie": 0
           },
           "producer_blitz": {
-            "win": 14,
-            "loss": 6,
+            "win": 722,
+            "loss": 278,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 4,
-            "loss": 16,
+            "win": 200,
+            "loss": 800,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 2,
-            "loss": 18,
+            "win": 436,
+            "loss": 564,
             "tie": 0
           },
           "producer_conservative": {
-            "win": 8,
-            "loss": 12,
+            "win": 240,
+            "loss": 760,
             "tie": 0
           },
           "producer_wide": {
-            "win": 4,
-            "loss": 16,
+            "win": 198,
+            "loss": 802,
             "tie": 0
           }
         },
         "producer_swarm": {
           "producer": {
-            "win": 8,
-            "loss": 12,
+            "win": 482,
+            "loss": 518,
             "tie": 0
           },
           "producer_blitz": {
-            "win": 20,
-            "loss": 0,
+            "win": 976,
+            "loss": 24,
             "tie": 0
           },
           "producer_longview": {
-            "win": 16,
-            "loss": 4,
+            "win": 800,
+            "loss": 200,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 12,
-            "loss": 8,
+            "win": 752,
+            "loss": 248,
             "tie": 0
           },
           "producer_conservative": {
-            "win": 14,
-            "loss": 6,
+            "win": 564,
+            "loss": 436,
             "tie": 0
           },
           "producer_wide": {
-            "win": 8,
-            "loss": 12,
+            "win": 598,
+            "loss": 402,
             "tie": 0
           }
         },
         "producer_fortress": {
           "producer": {
-            "win": 10,
-            "loss": 10,
-            "tie": 0
+            "win": 204,
+            "loss": 794,
+            "tie": 2
           },
           "producer_blitz": {
-            "win": 16,
-            "loss": 4,
+            "win": 794,
+            "loss": 206,
             "tie": 0
           },
           "producer_longview": {
-            "win": 18,
-            "loss": 2,
+            "win": 564,
+            "loss": 436,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 8,
-            "loss": 12,
+            "win": 248,
+            "loss": 752,
             "tie": 0
           },
           "producer_conservative": {
-            "win": 14,
-            "loss": 6,
+            "win": 294,
+            "loss": 706,
             "tie": 0
           },
           "producer_wide": {
-            "win": 10,
-            "loss": 10,
-            "tie": 0
+            "win": 246,
+            "loss": 752,
+            "tie": 2
           }
         },
         "producer_conservative": {
           "producer": {
-            "win": 8,
-            "loss": 12,
+            "win": 420,
+            "loss": 580,
             "tie": 0
           },
           "producer_blitz": {
-            "win": 16,
-            "loss": 4,
+            "win": 960,
+            "loss": 40,
             "tie": 0
           },
           "producer_longview": {
-            "win": 12,
-            "loss": 8,
+            "win": 760,
+            "loss": 240,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 6,
-            "loss": 14,
+            "win": 436,
+            "loss": 564,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 6,
-            "loss": 14,
+            "win": 706,
+            "loss": 294,
             "tie": 0
           },
           "producer_wide": {
-            "win": 8,
-            "loss": 12,
+            "win": 524,
+            "loss": 476,
             "tie": 0
           }
         },
         "producer_wide": {
           "producer": {
-            "win": 14,
-            "loss": 6,
-            "tie": 0
+            "win": 362,
+            "loss": 632,
+            "tie": 6
           },
           "producer_blitz": {
-            "win": 18,
-            "loss": 2,
+            "win": 924,
+            "loss": 76,
             "tie": 0
           },
           "producer_longview": {
-            "win": 16,
-            "loss": 4,
+            "win": 802,
+            "loss": 198,
             "tie": 0
           },
           "producer_swarm": {
-            "win": 12,
-            "loss": 8,
+            "win": 402,
+            "loss": 598,
             "tie": 0
           },
           "producer_fortress": {
-            "win": 10,
-            "loss": 10,
-            "tie": 0
+            "win": 752,
+            "loss": 246,
+            "tie": 2
           },
           "producer_conservative": {
-            "win": 12,
-            "loss": 8,
+            "win": 476,
+            "loss": 524,
             "tie": 0
           }
         }
       },
-      "elapsed_seconds": 70.4
+      "elapsed_seconds": 4140.58
+    },
+    "4": {
+      "variants": [
+        "producer",
+        "producer_blitz",
+        "producer_longview",
+        "producer_swarm",
+        "producer_fortress",
+        "producer_conservative",
+        "producer_wide"
+      ],
+      "players": 4,
+      "games_per_group_per_seating": 100,
+      "seed_base": 0,
+      "ranking": [
+        "producer_conservative",
+        "producer_swarm",
+        "producer",
+        "producer_fortress",
+        "producer_wide",
+        "producer_longview",
+        "producer_blitz"
+      ],
+      "top4": [
+        "producer_conservative",
+        "producer_swarm",
+        "producer",
+        "producer_fortress"
+      ],
+      "win_rate": {
+        "producer": 0.2771,
+        "producer_blitz": 0.1371,
+        "producer_longview": 0.1827,
+        "producer_swarm": 0.298,
+        "producer_fortress": 0.2762,
+        "producer_conservative": 0.3131,
+        "producer_wide": 0.2658
+      },
+      "wins": {
+        "producer": 3325,
+        "producer_blitz": 1645,
+        "producer_longview": 2192,
+        "producer_swarm": 3576,
+        "producer_fortress": 3315,
+        "producer_conservative": 3757,
+        "producer_wide": 3190
+      },
+      "rounds": {
+        "producer": 12000,
+        "producer_blitz": 12000,
+        "producer_longview": 12000,
+        "producer_swarm": 12000,
+        "producer_fortress": 12000,
+        "producer_conservative": 12000,
+        "producer_wide": 12000
+      },
+      "avg_ships": {
+        "producer": 552.9,
+        "producer_blitz": 478.3,
+        "producer_longview": 364.2,
+        "producer_swarm": 762.7,
+        "producer_fortress": 641.7,
+        "producer_conservative": 1006.6,
+        "producer_wide": 515.4
+      },
+      "elapsed_seconds": 4231.83
     }
   },
+  "variants": [
+    "producer",
+    "producer_blitz",
+    "producer_longview",
+    "producer_swarm",
+    "producer_fortress",
+    "producer_conservative",
+    "producer_wide"
+  ],
+  "players": 2,
+  "games_per_pair_per_orientation": 500,
+  "seed_base": 0,
+  "ranking": [
+    "producer",
+    "producer_swarm",
+    "producer_conservative",
+    "producer_wide",
+    "producer_fortress",
+    "producer_longview",
+    "producer_blitz"
+  ],
+  "win_rate": {
+    "producer": 0.7203,
+    "producer_blitz": 0.112,
+    "producer_longview": 0.3257,
+    "producer_swarm": 0.6953,
+    "producer_fortress": 0.392,
+    "producer_conservative": 0.6343,
+    "producer_wide": 0.6203
+  },
+  "win_score": {
+    "producer": 4322.0,
+    "producer_blitz": 672.0,
+    "producer_longview": 1954.0,
+    "producer_swarm": 4172.0,
+    "producer_fortress": 2352.0,
+    "producer_conservative": 3806.0,
+    "producer_wide": 3722.0
+  },
+  "decisive_wins": {
+    "producer": 4318,
+    "producer_blitz": 672,
+    "producer_longview": 1954,
+    "producer_swarm": 4172,
+    "producer_fortress": 2350,
+    "producer_conservative": 3806,
+    "producer_wide": 3718
+  },
+  "total_games": {
+    "producer": 6000,
+    "producer_blitz": 6000,
+    "producer_longview": 6000,
+    "producer_swarm": 6000,
+    "producer_fortress": 6000,
+    "producer_conservative": 6000,
+    "producer_wide": 6000
+  },
+  "bradley_terry_elo": {
+    "producer": 1671.6,
+    "producer_blitz": 1167.0,
+    "producer_longview": 1377.3,
+    "producer_swarm": 1652.1,
+    "producer_fortress": 1429.5,
+    "producer_conservative": 1606.3,
+    "producer_wide": 1596.1
+  },
+  "head_to_head": {
+    "producer": {
+      "producer_blitz": {
+        "win": 952,
+        "loss": 48,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 842,
+        "loss": 158,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 518,
+        "loss": 482,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 794,
+        "loss": 204,
+        "tie": 2
+      },
+      "producer_conservative": {
+        "win": 580,
+        "loss": 420,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 632,
+        "loss": 362,
+        "tie": 6
+      }
+    },
+    "producer_blitz": {
+      "producer": {
+        "win": 48,
+        "loss": 952,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 278,
+        "loss": 722,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 24,
+        "loss": 976,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 206,
+        "loss": 794,
+        "tie": 0
+      },
+      "producer_conservative": {
+        "win": 40,
+        "loss": 960,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 76,
+        "loss": 924,
+        "tie": 0
+      }
+    },
+    "producer_longview": {
+      "producer": {
+        "win": 158,
+        "loss": 842,
+        "tie": 0
+      },
+      "producer_blitz": {
+        "win": 722,
+        "loss": 278,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 200,
+        "loss": 800,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 436,
+        "loss": 564,
+        "tie": 0
+      },
+      "producer_conservative": {
+        "win": 240,
+        "loss": 760,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 198,
+        "loss": 802,
+        "tie": 0
+      }
+    },
+    "producer_swarm": {
+      "producer": {
+        "win": 482,
+        "loss": 518,
+        "tie": 0
+      },
+      "producer_blitz": {
+        "win": 976,
+        "loss": 24,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 800,
+        "loss": 200,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 752,
+        "loss": 248,
+        "tie": 0
+      },
+      "producer_conservative": {
+        "win": 564,
+        "loss": 436,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 598,
+        "loss": 402,
+        "tie": 0
+      }
+    },
+    "producer_fortress": {
+      "producer": {
+        "win": 204,
+        "loss": 794,
+        "tie": 2
+      },
+      "producer_blitz": {
+        "win": 794,
+        "loss": 206,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 564,
+        "loss": 436,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 248,
+        "loss": 752,
+        "tie": 0
+      },
+      "producer_conservative": {
+        "win": 294,
+        "loss": 706,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 246,
+        "loss": 752,
+        "tie": 2
+      }
+    },
+    "producer_conservative": {
+      "producer": {
+        "win": 420,
+        "loss": 580,
+        "tie": 0
+      },
+      "producer_blitz": {
+        "win": 960,
+        "loss": 40,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 760,
+        "loss": 240,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 436,
+        "loss": 564,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 706,
+        "loss": 294,
+        "tie": 0
+      },
+      "producer_wide": {
+        "win": 524,
+        "loss": 476,
+        "tie": 0
+      }
+    },
+    "producer_wide": {
+      "producer": {
+        "win": 362,
+        "loss": 632,
+        "tie": 6
+      },
+      "producer_blitz": {
+        "win": 924,
+        "loss": 76,
+        "tie": 0
+      },
+      "producer_longview": {
+        "win": 802,
+        "loss": 198,
+        "tie": 0
+      },
+      "producer_swarm": {
+        "win": 402,
+        "loss": 598,
+        "tie": 0
+      },
+      "producer_fortress": {
+        "win": 752,
+        "loss": 246,
+        "tie": 2
+      },
+      "producer_conservative": {
+        "win": 476,
+        "loss": 524,
+        "tie": 0
+      }
+    }
+  },
+  "elapsed_seconds": 4140.58,
   "top4_4p": [
     "producer_conservative",
     "producer_swarm",
-    "producer_fortress",
-    "producer_wide"
+    "producer",
+    "producer_fortress"
   ]
 }
