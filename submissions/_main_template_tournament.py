@@ -69,7 +69,18 @@ MODE = "{{MODE}}"
 FINISHER_CHALLENGERS = {{FINISHER_CHALLENGERS}}
 # Safety: keep at least this much overage time in reserve before a contest.
 MIN_OVERAGE_RESERVE = {{MIN_OVERAGE_RESERVE}}
+# Log the look-ahead decisions + selected champion to stderr (Kaggle captures
+# each agent's stderr per step into the episode logs; it never affects the
+# returned action). Set False to silence.
+LOG_SELECTION = {{LOG_SELECTION}}
 # ----------------------------------------------------------------------------
+
+
+def _log(msg: str) -> None:
+    if LOG_SELECTION:
+        # stderr is the safe Kaggle log channel: the action is the function's
+        # return value, so stderr output is captured as logs, not as the move.
+        print(f"[tournament] {msg}", file=sys.stderr, flush=True)
 
 
 def _fair_seatings(group):
@@ -158,6 +169,9 @@ class _TournamentAgent:
         self._seatings: list[list[str]] = []  # remaining rounds to play
         self._wins: dict[str, int] = {}       # round-wins per candidate
         self._ships: dict[str, float] = {}    # cumulative ships per candidate
+        # Logging bookkeeping:
+        self._cur_step = 0
+        self._last_logged = None
 
     # -- engine plumbing ------------------------------------------------------
     def _ensure_env(self, players: int) -> None:
@@ -183,12 +197,19 @@ class _TournamentAgent:
         Returns the winning variant (champion kept on our-seat win or tie)."""
         names = [challenger] * players
         names[player] = champion
-        winner, _steps, _scores = self._env.play_rule_match(0, names, 0)
+        winner, steps, scores = self._env.play_rule_match(0, names, 0)
         if winner == player:
-            return champion
-        if winner < 0:
-            return champion  # tie -> incumbent keeps the crown
-        return challenger
+            result, verdict = champion, "champion holds"
+        elif winner < 0:
+            result, verdict = champion, "tie -> champion holds"
+        else:
+            result, verdict = challenger, "challenger wins"
+        _log(
+            f"step {self._cur_step}: contest {champion} (our seat) vs {challenger} "
+            f"-> {verdict} [winner_seat={winner}, {steps} steps, "
+            f"scores={[round(s) for s in scores]}] => champion={result}"
+        )
+        return result
 
     def _challenger_order(self) -> list[str]:
         ranking = list(RANKING)
@@ -205,13 +226,18 @@ class _TournamentAgent:
     def _play_seating_round(self, seating: list[str]) -> None:
         """Play one full-game rollout of a fair seating and fold its result into
         the win/ships accumulators (round-wins primary, ships the tiebreak)."""
-        winner, _steps, scores = self._env.play_rule_match(0, seating, 0)
+        winner, steps, scores = self._env.play_rule_match(0, seating, 0)
         for seat, cand in enumerate(seating):
             if seat < len(scores):
                 self._ships[cand] = self._ships.get(cand, 0.0) + float(scores[seat])
-        if 0 <= winner < len(seating):
-            won = seating[winner]
+        won = seating[winner] if 0 <= winner < len(seating) else None
+        if won is not None:
             self._wins[won] = self._wins.get(won, 0) + 1
+        _log(
+            f"step {self._cur_step}: seating {seating} -> winner_seat={winner} "
+            f"({won or 'tie'}) [{steps} steps, scores={[round(s) for s in scores]}]; "
+            f"tally wins={self._wins}"
+        )
 
     def _leader(self) -> str:
         """Current best candidate by (round-wins, ships)."""
@@ -232,11 +258,22 @@ class _TournamentAgent:
             default=player,
         )
         players = 4 if max_owner >= 2 else 2
+        self._cur_step = int(obs.get("step", 0) or 0)
         self._ensure_env(players)
         self._set_state(obs)
         if players == 4:
             return self._act_4p(obs, player)
         return self._act_2p(obs, player, players)
+
+    def _commit(self, player: int) -> list[list]:
+        """Log the selected champion (when it changes or first locks) and return
+        its move for our seat."""
+        stamp = (self._champion, self._locked)
+        if stamp != self._last_logged:
+            state = "locked" if self._locked else "leading"
+            _log(f"step {self._cur_step}: SELECTED champion={self._champion} ({state})")
+            self._last_logged = stamp
+        return self._champion_moves(self._champion, player)
 
     def _act_2p(self, obs: dict, player: int, players: int) -> list[list]:
         # First acting turn: seed the king-of-the-hill from the live board.
@@ -251,7 +288,7 @@ class _TournamentAgent:
                     self._champion = self._contest(self._champion, challenger, player, players)
                 self._challengers = []
                 self._locked = True
-            return self._champion_moves(self._champion, player)
+            return self._commit(player)
 
         # Incremental: run at most one contest this turn, then play champion.
         if not self._locked and self._challengers:
@@ -260,7 +297,7 @@ class _TournamentAgent:
                 self._champion = self._contest(self._champion, challenger, player, players)
             if not self._challengers:
                 self._locked = True
-        return self._champion_moves(self._champion, player)
+        return self._commit(player)
 
     def _act_4p(self, obs: dict, player: int) -> list[list]:
         # First acting turn: set up the 6-round fixed top-4 tournament.
@@ -276,7 +313,7 @@ class _TournamentAgent:
                 self._champion = self._leader()
                 self._seatings = []
                 self._locked = True
-                return self._champion_moves(self._champion, player)
+                return self._commit(player)
 
         # Incremental: play one of the six rounds this turn, then commit the
         # running leader. Lock the overall best once all six are done.
@@ -286,7 +323,7 @@ class _TournamentAgent:
             self._champion = self._leader()
             if not self._seatings:
                 self._locked = True
-        return self._champion_moves(self._champion, player)
+        return self._commit(player)
 
 
 _AGENT = _TournamentAgent()

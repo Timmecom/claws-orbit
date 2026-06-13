@@ -103,6 +103,7 @@ def _render_main(
     mode: str,
     finisher_challengers: list[str],
     min_overage_reserve: float,
+    log_selection: bool,
 ) -> str:
     src = _read_template()
     src = src.replace("{{RANKING}}", repr(ranking))
@@ -110,6 +111,7 @@ def _render_main(
     src = src.replace("{{MODE}}", mode)
     src = src.replace("{{FINISHER_CHALLENGERS}}", repr(list(finisher_challengers)))
     src = src.replace("{{MIN_OVERAGE_RESERVE}}", repr(float(min_overage_reserve)))
+    src = src.replace("{{LOG_SELECTION}}", repr(bool(log_selection)))
     # Guard against an unfilled placeholder slipping through.
     if "{{" in src:
         leftover = src[src.index("{{"): src.index("{{") + 40]
@@ -126,6 +128,7 @@ def _package_one(
     py_tag: str,
     finisher_challengers: list[str],
     min_overage_reserve: float,
+    log_selection: bool,
     no_verify: bool,
     keep_build: bool,
 ) -> None:
@@ -146,7 +149,9 @@ def _package_one(
         print(f"[package] bundled orbit_wars_rs/ (ext = {ext_name})")
 
         # 2. main.py (rendered from the template with the baked-in ranking/mode).
-        main_src = _render_main(ranking, top4, mode, finisher_challengers, min_overage_reserve)
+        main_src = _render_main(
+            ranking, top4, mode, finisher_challengers, min_overage_reserve, log_selection
+        )
         (stage / "main.py").write_text(main_src, encoding="utf-8")
         print(f"[package] generated main.py ({len(main_src):,} chars)")
 
@@ -216,6 +221,8 @@ def main() -> None:
                         help="Challengers appended after the producers (penguin last).")
     parser.add_argument("--min-overage-reserve", type=float, default=DEFAULT_MIN_OVERAGE_RESERVE,
                         help="Overage seconds to keep in reserve before a contest.")
+    parser.add_argument("--no-log", action="store_true",
+                        help="Disable the stderr selection log baked into the agent.")
     parser.add_argument("--no-verify", action="store_true", help="Skip verification.")
     parser.add_argument("--keep-build", action="store_true",
                         help="Keep the staging directory for inspection.")
@@ -242,6 +249,7 @@ def main() -> None:
             py_tag=args.py_tag,
             finisher_challengers=args.finisher,
             min_overage_reserve=args.min_overage_reserve,
+            log_selection=not args.no_log,
             no_verify=args.no_verify,
             keep_build=args.keep_build,
         )
