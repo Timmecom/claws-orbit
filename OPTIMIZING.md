@@ -97,3 +97,38 @@ Notes:
   would recover both this and the V1 case; tracked as follow-up in
   PROFILING_400PCT_PLAN.md.
 
+## 2026-06-13: hoist orbital invariants out of horizon position tables (P1-4)
+
+`predict_target_pos` recomputes a planet's `atan2`/`sqrt` (and, for comets, a
+comet-group search) on *every* call. The hot horizon tables call it
+`T × n_planets` times for a fixed planet set: the inbound-sweep table in
+`compute_step_caches` (`T = INBOUND_HORIZON = 121`), `producer::build_positions`,
+and `eval::positions`. Those per-planet invariants are now hoisted once via a
+`PlanetMotion` precompute (`OrbitEnv::planet_motion` / `motion_pos`); each time
+sample then costs only `cos`/`sin`. `predict_target_pos` itself is rewritten as
+`motion_pos(planet_motion(p), t)`, so every other caller is unchanged.
+
+Numerics are preserved exactly — the formula `cos(base_angle + ω·t)` per sample
+is kept verbatim (no rotation recurrence, which would drift in float and perturb
+inbound counts / obs / rule-agent decisions). Verified two ways:
+- `debug_motion_parity()` = **0** bit-mismatches over a sweep of integer *and*
+  fractional `t` (0..121.4), comets included, on live mid-game states.
+- Full bitwise trajectory parity vs the **pre-optimization** build (sha256 over
+  obs/reward/done, all rule opponents + multi-rule + seated, V1 and V3): **PASS**.
+
+Measured impact (interleaved A/B, P0-1 build vs P0-1+P1-4, 2 rounds each;
+container under variable load):
+
+| Metric (state: ~24 planets, ~37 fleets) | P0-1 | P0-1+P1-4 |
+|---|---:|---:|
+| `cache_base` (V2 base cache build) | 158.5 / 147.8 µs | 145.7 / 142.8 µs (**~−6%**) |
+| `rule[producer]`, `rule[greedy_expand]` end-to-end | — | within noise |
+
+Honest assessment: smaller than the plan's projection. At mid/high fleet
+density the V2 base-cache cost is dominated by the per-fleet inbound *sweep*
+(segment math, already trig-light), not the position-table build — so the
+hoist's win is largest in high-planet/low-fleet states and is diluted here.
+The change is bitwise-safe, removes real redundant `atan2`/`sqrt` work, and
+leaves a reusable `PlanetMotion` precompute for later table-sharing/broad-phase
+work. The bigger remaining cache cost (the inbound sweep) is a P1-5 target.
+

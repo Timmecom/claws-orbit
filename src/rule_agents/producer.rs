@@ -274,14 +274,17 @@ impl Producer {
 }
 
 fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
-    let mut positions = vec![vec![(0.0, 0.0); env.planets.len()]; h + 1];
-    for k in 0..=h {
-        for (i, p) in env.planets.iter().enumerate() {
-            positions[k][i] = if k == 0 {
-                (p.x, p.y)
-            } else {
-                env.predict_target_pos(p, k as f64)
-            };
+    let p_count = env.planets.len();
+    let mut positions = vec![vec![(0.0, 0.0); p_count]; h + 1];
+    // Hoist the per-planet orbital invariants out of the horizon loop; each
+    // sample then costs only cos/sin. Row k=0 is the verbatim current
+    // position (matching the original `predict_target_pos` is not bitwise
+    // exact at t=0, so it is special-cased exactly as before).
+    for (i, p) in env.planets.iter().enumerate() {
+        positions[0][i] = (p.x, p.y);
+        let m = env.planet_motion(p);
+        for k in 1..=h {
+            positions[k][i] = env.motion_pos(&m, k as f64);
         }
     }
     positions

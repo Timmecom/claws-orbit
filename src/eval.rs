@@ -256,16 +256,22 @@ fn static_value_01(env: &OrbitEnv, player: usize) -> (f64, f64, f64, bool) {
 }
 
 fn positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
-    let mut out = vec![vec![(0.0, 0.0); env.planets.len()]; h + 1];
-    for k in 0..=h {
-        for (i, p) in env.planets.iter().enumerate() {
-            out[k][i] = if k == 0 {
-                (p.x, p.y)
-            } else if p.is_comet {
-                (p.x, p.y)
-            } else {
-                env.predict_target_pos(p, k as f64)
-            };
+    let n = env.planets.len();
+    let mut out = vec![vec![(0.0, 0.0); n]; h + 1];
+    // Hoist per-planet orbital invariants out of the horizon loop. k=0 and
+    // comets are held at their current position exactly as before; only
+    // non-comet planets at k>=1 are advanced (cos/sin per sample).
+    for (i, p) in env.planets.iter().enumerate() {
+        out[0][i] = (p.x, p.y);
+        if p.is_comet {
+            for row in out.iter_mut().take(h + 1).skip(1) {
+                row[i] = (p.x, p.y);
+            }
+        } else {
+            let m = env.planet_motion(p);
+            for k in 1..=h {
+                out[k][i] = env.motion_pos(&m, k as f64);
+            }
         }
     }
     out

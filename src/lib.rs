@@ -4366,6 +4366,13 @@ impl VectorizedOrbitWarsV3 {
         advanced_eval_to_pydict(py, &result)
     }
 
+    /// Per-env count of (planet, t) samples where the hoisted
+    /// `predict_target_pos` differs bitwise from the original closed form.
+    /// All-zero ⇒ the motion-table optimization is exact.
+    pub fn debug_motion_parity(&self) -> Vec<u64> {
+        self.envs.iter().map(|e| e.debug_motion_parity()).collect()
+    }
+
     /// (hits, misses) of the cross-step cache memo, process-wide. Counters
     /// are cumulative across all VectorizedOrbitWarsV3 instances.
     pub fn debug_step_cache_memo_stats(&self) -> (u64, u64) {

@@ -57,6 +57,23 @@ const INBOUND_HORIZON: i32 = 120;
 /// against all planets at each t (O(F × T × P) cheap squared-distance ops).
 /// Net reduction in expensive trig work: ~F× (typically 30–80 in mid-game).
 ///
+/// Precomputed per-planet motion, produced by `OrbitEnv::planet_motion` and
+/// evaluated by `OrbitEnv::motion_pos`. Hoists the loop-invariant `atan2` /
+/// `sqrt` (and comet-group lookup) out of horizon position tables so each
+/// time sample costs only `cos`/`sin`. See `planet_motion` for the bitwise
+/// parity contract with `predict_target_pos`.
+#[derive(Clone, Copy)]
+pub(crate) enum PlanetMotion {
+    Fixed { x: f64, y: f64 },
+    Rotating { r: f64, base_angle: f64 },
+    CometPath {
+        group_idx: usize,
+        local_idx: usize,
+        path_index: i64,
+    },
+    CometLinear { x: f64, y: f64, vx: f64, vy: f64 },
+}
+
 /// Owner index 4 holds neutral / out-of-range fleets; the original logic
 /// counted any non-self owner as "enemy" (including neutral), preserved here.
 #[derive(Clone)]
@@ -1400,9 +1417,14 @@ impl OrbitEnv {
         // built in the same pass. Feeds the fleet broad-phase below.
         let mut planet_aabb: Vec<(f64, f64, f64, f64)> =
             vec![(f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY); n_planets];
+        // Hoist the per-planet orbital invariants (atan2/sqrt, comet lookup)
+        // out of the horizon loop: only cos/sin remain per (t, planet).
+        // Byte-identical to `predict_target_pos(p, t)` per the parity contract.
+        let motions: Vec<PlanetMotion> =
+            self.planets.iter().map(|p| self.planet_motion(p)).collect();
         for t in 0..=INBOUND_HORIZON {
-            for (pi, p) in self.planets.iter().enumerate() {
-                let (x, y) = self.predict_target_pos(p, t as f64);
+            for pi in 0..n_planets {
+                let (x, y) = self.motion_pos(&motions[pi], t as f64);
                 planet_pos.push((x, y));
                 let bb = &mut planet_aabb[pi];
                 if x < bb.0 {
@@ -2067,6 +2089,111 @@ impl OrbitEnv {
     /// Falls back to linear extrapolation only if the comet's path can't be
     /// found.
     pub(crate) fn predict_target_pos(&self, tgt: &Planet, t: f64) -> (f64, f64) {
+        self.motion_pos(&self.planet_motion(tgt), t)
+    }
+
+    /// Precompute the per-planet motion invariants that `predict_target_pos`
+    /// otherwise recomputes on every call: the orbital radius + base angle
+    /// (`atan2`/`sqrt`), or the comet path handle. Evaluating the position at
+    /// many time steps for one planet (as the inbound-sweep horizon table and
+    /// the rule-agent position tables do) then costs only `cos`/`sin` per
+    /// sample instead of an `atan2` + `sqrt` (+ comet-group search) per sample.
+    ///
+    /// `motion_pos(&self.planet_motion(p), t)` is byte-for-byte equal to
+    /// `predict_target_pos(p, t)` for the same `t` and unchanged env state —
+    /// the arithmetic is identical, only the loop-invariant parts are hoisted.
+    pub(crate) fn planet_motion(&self, tgt: &Planet) -> PlanetMotion {
+        if tgt.is_comet {
+            for (gi, g) in self.comets.iter().enumerate() {
+                if let Some(local_idx) = g.planet_ids.iter().position(|&p| p == tgt.id) {
+                    if local_idx < g.paths.len() {
+                        if !g.paths[local_idx].is_empty() {
+                            return PlanetMotion::CometPath {
+                                group_idx: gi,
+                                local_idx,
+                                path_index: g.path_index,
+                            };
+                        }
+                    }
+                }
+            }
+            return PlanetMotion::CometLinear {
+                x: tgt.x,
+                y: tgt.y,
+                vx: tgt.vx,
+                vy: tgt.vy,
+            };
+        }
+        let dx = tgt.x - CENTER;
+        let dy = tgt.y - CENTER;
+        let r = (dx * dx + dy * dy).sqrt();
+        if r > 1e-6 && r + tgt.radius < ROTATION_RADIUS_LIMIT {
+            PlanetMotion::Rotating {
+                r,
+                base_angle: dy.atan2(dx),
+            }
+        } else {
+            PlanetMotion::Fixed { x: tgt.x, y: tgt.y }
+        }
+    }
+
+    /// Evaluate a precomputed `PlanetMotion` at time `t`. See `planet_motion`
+    /// for the parity contract with `predict_target_pos`.
+    #[inline]
+    pub(crate) fn motion_pos(&self, m: &PlanetMotion, t: f64) -> (f64, f64) {
+        match *m {
+            PlanetMotion::Fixed { x, y } => (x, y),
+            PlanetMotion::Rotating { r, base_angle } => {
+                let future_angle = base_angle + self.angular_velocity * t;
+                (
+                    CENTER + r * future_angle.cos(),
+                    CENTER + r * future_angle.sin(),
+                )
+            }
+            PlanetMotion::CometPath {
+                group_idx,
+                local_idx,
+                path_index,
+            } => {
+                let path = &self.comets[group_idx].paths[local_idx];
+                let future = path_index as f64 + t;
+                let n_minus_1 = (path.len() - 1) as f64;
+                let f_clamped = future.max(0.0).min(n_minus_1);
+                let lo = f_clamped.floor() as usize;
+                let hi = (lo + 1).min(path.len() - 1);
+                let frac = f_clamped - lo as f64;
+                let (ax, ay) = path[lo];
+                let (bx, by) = path[hi];
+                (ax + (bx - ax) * frac, ay + (by - ay) * frac)
+            }
+            PlanetMotion::CometLinear { x, y, vx, vy } => (x + t * vx, y + t * vy),
+        }
+    }
+
+    /// Self-check: assert the hoisted `predict_target_pos` (via `motion_pos`)
+    /// is bit-for-bit equal to the original closed-form implementation for
+    /// every planet across a sweep of integer and fractional `t`. Returns the
+    /// number of (planet, t) samples whose bit patterns differ (0 == parity).
+    pub(crate) fn debug_motion_parity(&self) -> u64 {
+        let ts = [
+            0.0, 0.5, 1.0, 1.7, 2.0, 3.25, 7.0, 12.9, 30.0, 59.5, 60.0, 119.0, 120.0, 121.4,
+        ];
+        let mut mismatches = 0u64;
+        for p in &self.planets {
+            let m = self.planet_motion(p);
+            for &t in &ts {
+                let (ax, ay) = self.motion_pos(&m, t);
+                let (bx, by) = self._legacy_predict_target_pos(p, t);
+                if ax.to_bits() != bx.to_bits() || ay.to_bits() != by.to_bits() {
+                    mismatches += 1;
+                }
+            }
+        }
+        mismatches
+    }
+
+    #[allow(dead_code)]
+    fn _legacy_predict_target_pos(&self, tgt: &Planet, t: f64) -> (f64, f64) {
         if tgt.is_comet {
             // Look up the comet's precomputed path. The path is sampled once
             // per game step, so for fractional t we linearly interpolate
