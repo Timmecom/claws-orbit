@@ -1,0 +1,539 @@
+{
+  "n_boards": 400,
+  "variants": {
+    "producer_conservative": {
+      "win_rate_vs_3producers": 0.25,
+      "by_feature": [
+        {
+          "feature": "num_planets",
+          "pearson_r": -0.112,
+          "wr_low": 0.292,
+          "wr_high": 0.199,
+          "delta": -0.093
+        },
+        {
+          "feature": "total_prod",
+          "pearson_r": 0.107,
+          "wr_low": 0.221,
+          "wr_high": 0.287,
+          "delta": 0.066
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": -0.063,
+          "wr_low": 0.273,
+          "wr_high": 0.216,
+          "delta": -0.057
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": 0.039,
+          "wr_low": 0.225,
+          "wr_high": 0.275,
+          "delta": 0.05
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": -0.036,
+          "wr_low": 0.262,
+          "wr_high": 0.231,
+          "delta": -0.032
+        },
+        {
+          "feature": "home_production",
+          "pearson_r": 0.018,
+          "wr_low": 0.259,
+          "wr_high": 0.234,
+          "delta": -0.025
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": 0.052,
+          "wr_low": 0.259,
+          "wr_high": 0.234,
+          "delta": -0.025
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": -0.035,
+          "wr_low": 0.26,
+          "wr_high": 0.24,
+          "delta": -0.02
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": 0.012,
+          "wr_low": 0.255,
+          "wr_high": 0.245,
+          "delta": -0.01
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": 0.012,
+          "wr_low": 0.255,
+          "wr_high": 0.245,
+          "delta": -0.01
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": 0.005,
+          "wr_low": 0.246,
+          "wr_high": 0.254,
+          "delta": 0.008
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": -0.028,
+          "wr_low": 0.254,
+          "wr_high": 0.246,
+          "delta": -0.008
+        }
+      ]
+    },
+    "producer_swarm": {
+      "win_rate_vs_3producers": 0.265,
+      "by_feature": [
+        {
+          "feature": "num_planets",
+          "pearson_r": -0.088,
+          "wr_low": 0.306,
+          "wr_high": 0.215,
+          "delta": -0.09
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": 0.035,
+          "wr_low": 0.242,
+          "wr_high": 0.291,
+          "delta": 0.049
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": 0.012,
+          "wr_low": 0.244,
+          "wr_high": 0.286,
+          "delta": 0.043
+        },
+        {
+          "feature": "home_production",
+          "pearson_r": 0.055,
+          "wr_low": 0.255,
+          "wr_high": 0.285,
+          "delta": 0.03
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": 0.051,
+          "wr_low": 0.255,
+          "wr_high": 0.285,
+          "delta": 0.03
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": -0.061,
+          "wr_low": 0.28,
+          "wr_high": 0.25,
+          "delta": -0.03
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": -0.03,
+          "wr_low": 0.277,
+          "wr_high": 0.247,
+          "delta": -0.03
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": 0.004,
+          "wr_low": 0.255,
+          "wr_high": 0.275,
+          "delta": 0.02
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": -0.033,
+          "wr_low": 0.27,
+          "wr_high": 0.26,
+          "delta": -0.01
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": -0.033,
+          "wr_low": 0.27,
+          "wr_high": 0.26,
+          "delta": -0.01
+        },
+        {
+          "feature": "total_prod",
+          "pearson_r": 0.029,
+          "wr_low": 0.261,
+          "wr_high": 0.27,
+          "delta": 0.008
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": 0.008,
+          "wr_low": 0.262,
+          "wr_high": 0.269,
+          "delta": 0.007
+        }
+      ]
+    },
+    "producer_landgrab": {
+      "win_rate_vs_3producers": 0.27,
+      "by_feature": [
+        {
+          "feature": "home_production",
+          "pearson_r": 0.103,
+          "wr_low": 0.236,
+          "wr_high": 0.336,
+          "delta": 0.1
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": 0.079,
+          "wr_low": 0.236,
+          "wr_high": 0.336,
+          "delta": 0.1
+        },
+        {
+          "feature": "num_planets",
+          "pearson_r": -0.064,
+          "wr_low": 0.301,
+          "wr_high": 0.232,
+          "delta": -0.069
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": 0.035,
+          "wr_low": 0.245,
+          "wr_high": 0.295,
+          "delta": 0.05
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": -0.041,
+          "wr_low": 0.289,
+          "wr_high": 0.249,
+          "delta": -0.04
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": -0.053,
+          "wr_low": 0.285,
+          "wr_high": 0.255,
+          "delta": -0.03
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": -0.003,
+          "wr_low": 0.261,
+          "wr_high": 0.284,
+          "delta": 0.023
+        },
+        {
+          "feature": "total_prod",
+          "pearson_r": 0.017,
+          "wr_low": 0.261,
+          "wr_high": 0.281,
+          "delta": 0.02
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": 0.01,
+          "wr_low": 0.275,
+          "wr_high": 0.265,
+          "delta": -0.01
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": 0.01,
+          "wr_low": 0.275,
+          "wr_high": 0.265,
+          "delta": -0.01
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": -0.049,
+          "wr_low": 0.274,
+          "wr_high": 0.266,
+          "delta": -0.007
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": -0.001,
+          "wr_low": 0.27,
+          "wr_high": 0.269,
+          "delta": -0.001
+        }
+      ]
+    },
+    "producer_fortress": {
+      "win_rate_vs_3producers": 0.217,
+      "by_feature": [
+        {
+          "feature": "total_prod",
+          "pearson_r": -0.066,
+          "wr_low": 0.243,
+          "wr_high": 0.185,
+          "delta": -0.058
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": -0.077,
+          "wr_low": 0.244,
+          "wr_high": 0.191,
+          "delta": -0.053
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": 0.0,
+          "wr_low": 0.235,
+          "wr_high": 0.2,
+          "delta": -0.035
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": 0.01,
+          "wr_low": 0.231,
+          "wr_high": 0.198,
+          "delta": -0.034
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": 0.038,
+          "wr_low": 0.205,
+          "wr_high": 0.237,
+          "delta": 0.032
+        },
+        {
+          "feature": "home_production",
+          "pearson_r": -0.026,
+          "wr_low": 0.213,
+          "wr_high": 0.226,
+          "delta": 0.013
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": -0.035,
+          "wr_low": 0.213,
+          "wr_high": 0.226,
+          "delta": 0.013
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": -0.071,
+          "wr_low": 0.22,
+          "wr_high": 0.215,
+          "delta": -0.005
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": 0.078,
+          "wr_low": 0.22,
+          "wr_high": 0.215,
+          "delta": -0.005
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": -0.071,
+          "wr_low": 0.22,
+          "wr_high": 0.215,
+          "delta": -0.005
+        },
+        {
+          "feature": "num_planets",
+          "pearson_r": -0.043,
+          "wr_low": 0.219,
+          "wr_high": 0.215,
+          "delta": -0.004
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": 0.011,
+          "wr_low": 0.218,
+          "wr_high": 0.217,
+          "delta": -0.001
+        }
+      ]
+    },
+    "producer_aggressive_economist": {
+      "win_rate_vs_3producers": 0.285,
+      "by_feature": [
+        {
+          "feature": "total_prod",
+          "pearson_r": 0.154,
+          "wr_low": 0.207,
+          "wr_high": 0.382,
+          "delta": 0.175
+        },
+        {
+          "feature": "home_production",
+          "pearson_r": 0.083,
+          "wr_low": 0.259,
+          "wr_high": 0.336,
+          "delta": 0.077
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": 0.074,
+          "wr_low": 0.259,
+          "wr_high": 0.336,
+          "delta": 0.077
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": -0.077,
+          "wr_low": 0.323,
+          "wr_high": 0.246,
+          "delta": -0.077
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": 0.033,
+          "wr_low": 0.265,
+          "wr_high": 0.307,
+          "delta": 0.041
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": -0.039,
+          "wr_low": 0.305,
+          "wr_high": 0.265,
+          "delta": -0.04
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": 0.04,
+          "wr_low": 0.27,
+          "wr_high": 0.308,
+          "delta": 0.037
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": -0.056,
+          "wr_low": 0.3,
+          "wr_high": 0.27,
+          "delta": -0.03
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": -0.056,
+          "wr_low": 0.3,
+          "wr_high": 0.27,
+          "delta": -0.03
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": -0.006,
+          "wr_low": 0.29,
+          "wr_high": 0.28,
+          "delta": -0.01
+        },
+        {
+          "feature": "num_planets",
+          "pearson_r": 0.024,
+          "wr_low": 0.288,
+          "wr_high": 0.282,
+          "delta": -0.006
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": -0.02,
+          "wr_low": 0.286,
+          "wr_high": 0.284,
+          "delta": -0.002
+        }
+      ]
+    },
+    "producer_economist": {
+      "win_rate_vs_3producers": 0.282,
+      "by_feature": [
+        {
+          "feature": "home_production",
+          "pearson_r": 0.079,
+          "wr_low": 0.255,
+          "wr_high": 0.336,
+          "delta": 0.081
+        },
+        {
+          "feature": "home_radius",
+          "pearson_r": 0.063,
+          "wr_low": 0.255,
+          "wr_high": 0.336,
+          "delta": 0.081
+        },
+        {
+          "feature": "home_orbital_radius",
+          "pearson_r": -0.034,
+          "wr_low": 0.3,
+          "wr_high": 0.265,
+          "delta": -0.035
+        },
+        {
+          "feature": "angular_velocity",
+          "pearson_r": 0.045,
+          "wr_low": 0.265,
+          "wr_high": 0.3,
+          "delta": 0.035
+        },
+        {
+          "feature": "home_enemy_dist",
+          "pearson_r": -0.034,
+          "wr_low": 0.3,
+          "wr_high": 0.265,
+          "delta": -0.035
+        },
+        {
+          "feature": "total_prod",
+          "pearson_r": 0.022,
+          "wr_low": 0.293,
+          "wr_high": 0.27,
+          "delta": -0.023
+        },
+        {
+          "feature": "rotating_frac",
+          "pearson_r": 0.039,
+          "wr_low": 0.273,
+          "wr_high": 0.296,
+          "delta": 0.023
+        },
+        {
+          "feature": "sun_blocked_frac",
+          "pearson_r": 0.059,
+          "wr_low": 0.275,
+          "wr_high": 0.291,
+          "delta": 0.016
+        },
+        {
+          "feature": "nearest_neutral_dist",
+          "pearson_r": 0.009,
+          "wr_low": 0.29,
+          "wr_high": 0.275,
+          "delta": -0.015
+        },
+        {
+          "feature": "home_rotating",
+          "pearson_r": 0.011,
+          "wr_low": 0.279,
+          "wr_high": 0.288,
+          "delta": 0.01
+        },
+        {
+          "feature": "num_planets",
+          "pearson_r": 0.012,
+          "wr_low": 0.279,
+          "wr_high": 0.287,
+          "delta": 0.009
+        },
+        {
+          "feature": "mean_neutral_ships",
+          "pearson_r": -0.01,
+          "wr_low": 0.284,
+          "wr_high": 0.281,
+          "delta": -0.002
+        }
+      ]
+    }
+  }
+}
