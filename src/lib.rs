@@ -7345,6 +7345,129 @@ impl VectorizedOrbitWarsV3 {
             .reshape([n, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
             .unwrap())
     }
+
+    /// Deterministically play a full rule-vs-rule match from the CURRENT state
+    /// of env `idx` to the end, WITHOUT mutating the stored env.
+    ///
+    /// `agent_names[seat]` is the rule-agent key (see `rule_agents::mod.rs`)
+    /// controlling that seat; its length must equal the env's agent count. The
+    /// match runs from the env's current `step_count` until the engine
+    /// terminates, or for at most `max_extra_steps` additional steps when that
+    /// is non-zero.
+    ///
+    /// Returns `(winner_seat, steps_played, final_scores)` where `winner_seat`
+    /// is the unique strongest seat by (alive, ships, planets), or `-1` on a
+    /// tie / no decisive winner. This is the lookahead primitive used by the
+    /// king-of-the-hill producer tournament submission: place the current
+    /// champion on our seat and a challenger on the opponent seat, play to the
+    /// end, and trust the winner's policy for the live move.
+    #[pyo3(signature = (idx, agent_names, max_extra_steps=0))]
+    pub fn play_rule_match(
+        &self,
+        py: Python<'_>,
+        idx: usize,
+        agent_names: Vec<String>,
+        max_extra_steps: usize,
+    ) -> PyResult<(i64, usize, Vec<f64>)> {
+        let num_agents = self.get_env(idx)?.num_agents;
+        if agent_names.len() != num_agents {
+            return Err(PyValueError::new_err(format!(
+                "play_rule_match: agent_names has length {} but env idx {} has {} agents",
+                agent_names.len(),
+                idx,
+                num_agents
+            )));
+        }
+        let board_spec = self.board_specs[idx].clone();
+        let mut env = self.get_env(idx)?.clone();
+        let mut agents: Vec<Box<dyn crate::rule_agents::RuleAgent>> = agent_names
+            .iter()
+            .map(|name| crate::rule_agents::get_rule_agent(name))
+            .collect();
+
+        let start_step = env.step_count;
+        let step_cap = if max_extra_steps == 0 {
+            crate::env::EPISODE_STEPS
+        } else {
+            start_step.saturating_add(max_extra_steps)
+        };
+
+        py.allow_threads(|| {
+            let mut moves: Vec<(usize, f64, f64)> = Vec::with_capacity(MAX_ACTIONS);
+            let mut action_bufs: Vec<[f64; ACTION_DIM]> = vec![[0.0; ACTION_DIM]; num_agents];
+            while !env.done && env.step_count < step_cap {
+                let caches = env.compute_v3_step_caches_no_expansions(&board_spec);
+                for buf in action_bufs.iter_mut() {
+                    for a in 0..MAX_ACTIONS {
+                        buf[a * 3] = -1.0;
+                        buf[a * 3 + 1] = 0.0;
+                        buf[a * 3 + 2] = 0.0;
+                    }
+                }
+                for p in 0..num_agents {
+                    agents[p].act_into(&env, p as i32, &caches.base, &mut moves);
+                    for (slot, (src_id, angle, ships)) in
+                        moves.iter().copied().take(MAX_ACTIONS).enumerate()
+                    {
+                        action_bufs[p][slot * 3] = src_id as f64;
+                        action_bufs[p][slot * 3 + 1] =
+                            crate::rule_agents::canonicalize_action_angle(&env, p, angle);
+                        action_bufs[p][slot * 3 + 2] = ships;
+                    }
+                    env.append_v3_comet_evacuations(p, &mut action_bufs[p]);
+                }
+                let action_refs: Vec<&[f64]> = action_bufs.iter().map(|b| b.as_slice()).collect();
+                env.step(&action_refs);
+            }
+        });
+
+        let scores = env.player_scores();
+        let steps_played = env.step_count.saturating_sub(start_step);
+        let winner = unique_winner_seat(&env, &scores);
+        Ok((winner, steps_played, scores))
+    }
+}
+
+/// Pick the unique strongest seat by (alive, ships, planets); -1 on a tie.
+/// Mirrors the arena's `compute_winner_seats` ordering so rollout verdicts
+/// agree with how real matches are scored.
+fn unique_winner_seat(env: &OrbitEnv, scores: &[f64]) -> i64 {
+    let n = scores.len();
+    if n == 0 {
+        return -1;
+    }
+    let mut planet_counts = vec![0i64; n];
+    let mut alive = vec![false; n];
+    for p in &env.planets {
+        if p.owner >= 0 && (p.owner as usize) < n {
+            planet_counts[p.owner as usize] += 1;
+            alive[p.owner as usize] = true;
+        }
+    }
+    for f in &env.fleets {
+        if f.owner >= 0 && (f.owner as usize) < n {
+            alive[f.owner as usize] = true;
+        }
+    }
+    let better = |a: usize, b: usize| -> std::cmp::Ordering {
+        (alive[a] as i32)
+            .cmp(&(alive[b] as i32))
+            .then(scores[a].total_cmp(&scores[b]))
+            .then(planet_counts[a].cmp(&planet_counts[b]))
+    };
+    let mut best = 0usize;
+    for i in 1..n {
+        if better(i, best) == std::cmp::Ordering::Greater {
+            best = i;
+        }
+    }
+    // Unique only if no other seat ties the best on the full key.
+    let unique = (0..n).all(|i| i == best || better(i, best) == std::cmp::Ordering::Less);
+    if unique {
+        best as i64
+    } else {
+        -1
+    }
 }
 
 #[pyfunction]
