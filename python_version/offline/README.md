@@ -159,6 +159,10 @@ observation, they are simply never used as imitation targets. The one-shot drive
 `train_winners_bc.sh` runs the preflight split report + this training (and chains
 the PPO finetune when `WITH_PPO=1`).
 
+`--max-step N` caps how deep into each game is cloned: only transitions with
+`step < N` are used (so `--max-step 250` trains on steps 0..249). Default 500
+keeps every step (games run to ~499). Combine with `--winners-only` freely.
+
 ## 4. PPO finetune from BC weights
 ```
 python train_v3_off_1.py \
