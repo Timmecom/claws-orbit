@@ -59,6 +59,7 @@ const INBOUND_HORIZON: i32 = 120;
 ///
 /// Owner index 4 holds neutral / out-of-range fleets; the original logic
 /// counted any non-self owner as "enemy" (including neutral), preserved here.
+#[derive(Clone)]
 pub struct StepCaches {
     // ---- per-planet ----
     /// `inbound[planet_idx][owner_idx]` = number of fleets owned by `owner_idx`

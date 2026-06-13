@@ -2340,10 +2340,80 @@ impl TrainingRuleAgentStore {
     }
 }
 
+/// Fingerprint of an env's dynamic state used to validate the cross-step
+/// cache memo. `step()` always bumps `step_count`; resets change
+/// `episode_seed`/`step_count`; launches bump `next_fleet_id`; comet
+/// spawn/expiry changes `next_planet_id` and the counts. Entry points that
+/// mutate env state without stepping (manual resets, state loads) must also
+/// clear the memo explicitly — the stamp is defense-in-depth, not the only
+/// guard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct EnvStamp {
+    step_count: usize,
+    episode_seed: u64,
+    next_fleet_id: usize,
+    next_planet_id: usize,
+    n_planets: usize,
+    n_fleets: usize,
+    done: bool,
+}
+
+impl EnvStamp {
+    fn of(env: &OrbitEnv) -> Self {
+        EnvStamp {
+            step_count: env.step_count,
+            episode_seed: env.episode_seed,
+            next_fleet_id: env.next_fleet_id,
+            next_planet_id: env.next_planet_id,
+            n_planets: env.planets.len(),
+            n_fleets: env.fleets.len(),
+            done: env.done,
+        }
+    }
+}
+
+/// Post-step caches retained across the Python step boundary. Env state
+/// cannot change between two step calls unless an invalidating method runs,
+/// so the previous post-step (or post-reset) caches are exactly the next
+/// call's pre-step caches. Pre-step consumers (action compile + rule-agent
+/// `act`) only read the base caches and the mine/enemy partition, which every
+/// V3 expansion-mask variant populates identically, so any stored variant
+/// satisfies them.
+struct StepCacheMemo<C> {
+    stamp: EnvStamp,
+    caches: C,
+}
+
+type V3StepCacheMemo = StepCacheMemo<env_v3::V3StepCaches>;
+
+static STEP_CACHE_MEMO_HITS: AtomicU64 = AtomicU64::new(0);
+static STEP_CACHE_MEMO_MISSES: AtomicU64 = AtomicU64::new(0);
+
+/// Use the cross-step memo as the pre-step caches when its stamp still
+/// matches the env, otherwise fall back to a fresh compute.
+fn take_memo_or_compute<C>(
+    memo_slot: &mut Option<Box<StepCacheMemo<C>>>,
+    env: &OrbitEnv,
+    compute: impl FnOnce() -> C,
+) -> C {
+    match memo_slot.take() {
+        Some(m) if m.stamp == EnvStamp::of(env) => {
+            STEP_CACHE_MEMO_HITS.fetch_add(1, Ordering::Relaxed);
+            m.caches
+        }
+        _ => {
+            STEP_CACHE_MEMO_MISSES.fetch_add(1, Ordering::Relaxed);
+            compute()
+        }
+    }
+}
+
 #[pyclass]
 pub struct VectorizedOrbitWarsV3 {
     envs: Vec<OrbitEnv>,
     board_specs: Vec<BoardSpec>,
+    /// Per-env cross-step cache memo (see `V3StepCacheMemo`).
+    step_cache_memo: Vec<Option<Box<V3StepCacheMemo>>>,
     num_envs: usize,
     num_agents: usize,
     auto_reset: bool,
@@ -2383,6 +2453,21 @@ impl VectorizedOrbitWarsV3 {
 
     fn clear_initial_episode_pending(&mut self) {
         self.initial_episode_pending = false;
+    }
+
+    /// Drop every cross-step cache memo. Must be called by any entry point
+    /// that mutates env state outside the step functions (manual resets,
+    /// state loads, debug mutation).
+    fn invalidate_step_cache_memo(&mut self) {
+        for slot in self.step_cache_memo.iter_mut() {
+            *slot = None;
+        }
+    }
+
+    fn invalidate_step_cache_memo_at(&mut self, idx: usize) {
+        if let Some(slot) = self.step_cache_memo.get_mut(idx) {
+            *slot = None;
+        }
     }
 
     fn accumulate_and_collect_episode_metrics(
@@ -2451,6 +2536,7 @@ impl VectorizedOrbitWarsV3 {
     }
 
     fn maybe_reset_all(&mut self, py: Python<'_>) {
+        self.invalidate_step_cache_memo();
         if self.initial_episode_pending {
             self.initial_episode_pending = false;
             return;
@@ -3108,6 +3194,7 @@ impl VectorizedOrbitWarsV3 {
         Ok(Self {
             envs,
             board_specs,
+            step_cache_memo: (0..num_envs).map(|_| None).collect(),
             num_envs,
             num_agents,
             auto_reset,
@@ -3550,16 +3637,22 @@ impl VectorizedOrbitWarsV3 {
                 .zip(done_out.par_iter_mut())
                 .zip(terminated_out.par_iter_mut())
                 .zip(is_success_out.par_iter_mut())
+                .zip(self.step_cache_memo.par_iter_mut())
                 .for_each(
                     |(
                         (
-                            (((((env_bs, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
-                            term_slot,
+                            (
+                                (((((env_bs, nn_chunk), obs_slot), opp_slot), rew_slot), done_slot),
+                                term_slot,
+                            ),
+                            succ_slot,
                         ),
-                        succ_slot,
+                        memo_slot,
                     )| {
                         let (env_idx, (env, board_spec)) = env_bs;
-                        let pre_caches = env.compute_v3_step_caches(board_spec);
+                        let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                            env.compute_v3_step_caches(board_spec)
+                        });
                         let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                         let mut learner_invalid: u32 = 0;
                         for p in 0..num_agents {
@@ -3670,6 +3763,10 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
+                        *memo_slot = Some(Box::new(V3StepCacheMemo {
+                            stamp: EnvStamp::of(env),
+                            caches: final_caches,
+                        }));
                     },
                 );
         });
@@ -3817,8 +3914,9 @@ impl VectorizedOrbitWarsV3 {
             self.envs
                 .par_iter_mut()
                 .zip(self.board_specs.par_iter_mut())
+                .zip(self.step_cache_memo.par_iter_mut())
                 .enumerate()
-                .filter_map(|(env_idx, (env, board_spec))| {
+                .filter_map(|(env_idx, ((env, board_spec), memo_slot))| {
                     let pos = active_pos[env_idx];
                     if pos == usize::MAX {
                         return None;
@@ -3844,7 +3942,9 @@ impl VectorizedOrbitWarsV3 {
                     };
 
                     let t0 = if profile { Some(Instant::now()) } else { None };
-                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches(board_spec)
+                    });
                     if let Some(t) = t0 {
                         cache_ns.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     }
@@ -3946,6 +4046,11 @@ impl VectorizedOrbitWarsV3 {
                     if let Some(t) = t0 {
                         obs_ns.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     }
+
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: post_caches,
+                    }));
 
                     Some(EvalActiveRow {
                         pos,
@@ -4067,6 +4172,7 @@ impl VectorizedOrbitWarsV3 {
         next_fleet_id: usize,
         next_planet_id: usize,
     ) -> PyResult<()> {
+        self.invalidate_step_cache_memo_at(idx);
         let board_spec = {
             let env = self.get_env_mut(idx)?;
             env.planets = planets
@@ -4260,6 +4366,15 @@ impl VectorizedOrbitWarsV3 {
         advanced_eval_to_pydict(py, &result)
     }
 
+    /// (hits, misses) of the cross-step cache memo, process-wide. Counters
+    /// are cumulative across all VectorizedOrbitWarsV3 instances.
+    pub fn debug_step_cache_memo_stats(&self) -> (u64, u64) {
+        (
+            STEP_CACHE_MEMO_HITS.load(Ordering::Relaxed),
+            STEP_CACHE_MEMO_MISSES.load(Ordering::Relaxed),
+        )
+    }
+
     #[pyo3(signature = (idx))]
     pub fn debug_advanced_eval_all(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
         let env = self.get_env(idx)?;
@@ -4330,6 +4445,9 @@ impl VectorizedOrbitWarsV3 {
         let mut rejected_indices = Vec::new();
         let mut rejected_reasons = Vec::new();
 
+        for &env_idx in &indices {
+            self.invalidate_step_cache_memo_at(env_idx);
+        }
         for (pos, env_idx) in indices.iter().copied().enumerate() {
             if env_idx >= self.num_envs {
                 rejected_indices.push(env_idx as u32);
@@ -4588,7 +4706,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
                 .zip(caches_out.par_iter_mut())
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -4617,7 +4736,9 @@ impl VectorizedOrbitWarsV3 {
                     let (env_idx, (env, board_spec)) = env_i;
                     let learner_idx = learner_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     let mut learner_invalid = 0u32;
                     for p in 0..num_agents {
@@ -4684,7 +4805,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = env.compute_v3_step_caches(board_spec);
@@ -4702,9 +4823,7 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = caches.base;
-                        }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -4723,10 +4842,15 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = post_caches.base;
-                        }
+                        post_caches
+                    };
+                    if return_v2_opp_obs {
+                        *caches_slot = final_caches.base.clone();
                     }
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -4880,7 +5004,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
                 .zip(caches_out.par_iter_mut())
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -4912,7 +5037,9 @@ impl VectorizedOrbitWarsV3 {
                     let (env_idx, (env, board_spec)) = env_i;
                     let learner_idx = learner_idx_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -4987,7 +5114,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = env.compute_v3_step_caches(board_spec);
@@ -5005,9 +5132,7 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = caches.base;
-                        }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -5026,10 +5151,15 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = post_caches.base;
-                        }
+                        post_caches
+                    };
+                    if return_v2_opp_obs {
+                        *caches_slot = final_caches.base.clone();
                     }
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -5206,7 +5336,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
                 .zip(caches_out.par_iter_mut())
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -5247,7 +5378,9 @@ impl VectorizedOrbitWarsV3 {
                         .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_idx_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -5339,7 +5472,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = env.compute_v3_step_caches(board_spec);
@@ -5357,9 +5490,7 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = caches.base;
-                        }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -5378,10 +5509,15 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = post_caches.base;
-                        }
+                        post_caches
+                    };
+                    if return_v2_opp_obs {
+                        *caches_slot = final_caches.base.clone();
                     }
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -5557,7 +5693,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
                 .zip(caches_out.par_iter_mut())
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -5598,7 +5735,9 @@ impl VectorizedOrbitWarsV3 {
                         .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_idx_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -5701,7 +5840,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = env.compute_v3_step_caches(board_spec);
@@ -5719,9 +5858,7 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = caches.base;
-                        }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -5740,10 +5877,15 @@ impl VectorizedOrbitWarsV3 {
                             );
                             opi += 1;
                         }
-                        if return_v2_opp_obs {
-                            *caches_slot = post_caches.base;
-                        }
+                        post_caches
+                    };
+                    if return_v2_opp_obs {
+                        *caches_slot = final_caches.base.clone();
                     }
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -6303,7 +6445,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(is_success_out.par_iter_mut())
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -6326,7 +6469,9 @@ impl VectorizedOrbitWarsV3 {
                     let (env_idx, (env, board_spec)) = env_i;
                     let learner_idx = learner_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches_no_expansions(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -6389,7 +6534,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = if return_opp_obs {
@@ -6413,6 +6558,7 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -6433,7 +6579,12 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
-                    }
+                        post_caches
+                    };
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -6553,7 +6704,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(is_success_out.par_iter_mut())
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -6576,7 +6728,9 @@ impl VectorizedOrbitWarsV3 {
                     let (env_idx, (env, board_spec)) = env_i;
                     let learner_idx = learner_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches_no_expansions(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -6664,7 +6818,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = if return_opp_obs {
@@ -6688,6 +6842,7 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -6708,7 +6863,12 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
-                    }
+                        post_caches
+                    };
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
@@ -6836,7 +6996,8 @@ impl VectorizedOrbitWarsV3 {
                 .zip(is_success_out.par_iter_mut())
                 .zip(terminal_obs_out.par_chunks_mut(V3_OBS_DIM))
                 .zip(metrics_out.par_chunks_mut(5))
-                .for_each(|item| {
+                .zip(self.step_cache_memo.par_iter_mut())
+                .for_each(|(item, memo_slot)| {
                     let (
                         (
                             (
@@ -6862,7 +7023,9 @@ impl VectorizedOrbitWarsV3 {
                         .expect("training rule-agent mutex poisoned");
                     let learner_idx = learner_slice[env_idx] as usize;
                     let reset_learner_idx = reset_slice[env_idx] as usize;
-                    let pre_caches = env.compute_v3_step_caches_no_expansions(board_spec);
+                    let pre_caches = take_memo_or_compute(memo_slot, env, || {
+                        env.compute_v3_step_caches_no_expansions(board_spec)
+                    });
                     let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
                     for p in 0..num_agents {
                         for a in 0..MAX_ACTIONS {
@@ -6951,7 +7114,7 @@ impl VectorizedOrbitWarsV3 {
                     *trunc_slot = false;
                     *term_slot = env.done;
                     *succ_slot = env.done && env.unique_score_winner() == Some(learner_idx);
-                    if auto_reset && env.done {
+                    let final_caches = if auto_reset && env.done {
                         env.reset();
                         *board_spec = env.compute_board_spec_v3();
                         let caches = if return_opp_obs {
@@ -6975,6 +7138,7 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
+                        caches
                     } else {
                         for p in 0..num_agents {
                             env.phi_prev[p] = phi_next_arr[p];
@@ -6995,7 +7159,12 @@ impl VectorizedOrbitWarsV3 {
                                 opi += 1;
                             }
                         }
-                    }
+                        post_caches
+                    };
+                    *memo_slot = Some(Box::new(V3StepCacheMemo {
+                        stamp: EnvStamp::of(env),
+                        caches: final_caches,
+                    }));
                 });
         });
 
