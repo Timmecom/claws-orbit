@@ -113,6 +113,84 @@ fn rollout_margin(
     mine - best_opp
 }
 
+fn fill_buf(env: &OrbitEnv, p: usize, moves: &[(usize, f64, f64)], buf: &mut [f64; ACTION_DIM]) {
+    for a in 0..MAX_ACTIONS {
+        buf[a * 3] = -1.0;
+        buf[a * 3 + 1] = 0.0;
+        buf[a * 3 + 2] = 0.0;
+    }
+    for (slot, (src, ang, sh)) in moves.iter().copied().take(MAX_ACTIONS).enumerate() {
+        buf[slot * 3] = src as f64;
+        buf[slot * 3 + 1] = canonicalize_action_angle(env, p, ang);
+        buf[slot * 3 + 2] = sh;
+    }
+    env.append_v3_comet_evacuations(p, buf);
+}
+
+fn position_margin(sim: &OrbitEnv, my_seat: usize, kprod: f64) -> f64 {
+    let n = sim.num_agents;
+    let mut strength = vec![0.0f64; n];
+    let mut alive = vec![false; n];
+    for p in &sim.planets {
+        if p.owner >= 0 && (p.owner as usize) < n {
+            let o = p.owner as usize;
+            strength[o] += p.ships + kprod * p.production;
+            alive[o] = true;
+        }
+    }
+    for f in &sim.fleets {
+        if f.owner >= 0 && (f.owner as usize) < n {
+            strength[f.owner as usize] += f.ships;
+            alive[f.owner as usize] = true;
+        }
+    }
+    let mine = strength[my_seat] + if alive[my_seat] { 0.0 } else { -1.0e9 };
+    let best_opp = (0..n)
+        .filter(|&s| s != my_seat)
+        .map(|s| strength[s])
+        .fold(f64::MIN, f64::max);
+    mine - best_opp
+}
+
+/// Action-level rollout: play `first_moves` for my seat THIS step, then base
+/// policy (producer) for everyone afterwards; opponents use `opp` throughout.
+/// Returns my position margin at the horizon. This evaluates a concrete move
+/// assuming producer-quality continuation — the rollout-improvement objective.
+fn rollout_action_margin(
+    env: &OrbitEnv,
+    my_seat: usize,
+    first_moves: &[(usize, f64, f64)],
+    opp: &str,
+    base: &str,
+    cap_step: usize,
+    kprod: f64,
+) -> f64 {
+    let n = env.num_agents;
+    let mut sim = env.clone();
+    let mut agents: Vec<Box<dyn RuleAgent>> = (0..n)
+        .map(|s| if s == my_seat { get_rule_agent(base) } else { get_rule_agent(opp) })
+        .collect();
+    let cap = cap_step.min(EPISODE_STEPS);
+    let mut moves: Vec<(usize, f64, f64)> = Vec::with_capacity(MAX_ACTIONS);
+    let mut bufs: Vec<[f64; ACTION_DIM]> = vec![[0.0; ACTION_DIM]; n];
+    let mut first = true;
+    while !sim.done && sim.step_count < cap {
+        let base_caches = sim.compute_step_caches();
+        for p in 0..n {
+            if first && p == my_seat {
+                fill_buf(&sim, p, first_moves, &mut bufs[p]);
+            } else {
+                agents[p].act_into(&sim, p as i32, &base_caches, &mut moves);
+                fill_buf(&sim, p, &moves, &mut bufs[p]);
+            }
+        }
+        let refs: Vec<&[f64]> = bufs.iter().map(|b| b.as_slice()).collect();
+        sim.step(&refs);
+        first = false;
+    }
+    position_margin(&sim, my_seat, kprod)
+}
+
 impl RuleAgent for SearchProducer {
     fn act(
         &mut self,
@@ -136,6 +214,29 @@ impl RuleAgent for SearchProducer {
         let cutoff = env_usize("SEARCH_CUTOFF", 120);
         let kprod = env_f64("SEARCH_KPROD", 30.0);
         let opp = std::env::var("SEARCH_OPP").unwrap_or_else(|_| "producer".to_string());
+        let action_mode = std::env::var("SEARCH_MODE").map(|m| m == "action").unwrap_or(false);
+
+        // ---- action-level rollout: pick the best concrete move this turn ----
+        if action_mode {
+            if step >= cutoff {
+                return get_rule_agent("producer").act(env, player_id, caches);
+            }
+            let cap = step + look;
+            // Candidate move-sets: each variant's suggestion this turn + no-op.
+            let mut cands: Vec<Vec<(usize, f64, f64)>> =
+                CANDIDATES.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            cands.push(Vec::new()); // bank / no-op
+            let mut best_j = 0usize;
+            let mut best_v = f64::MIN;
+            for (j, mv) in cands.iter().enumerate() {
+                let v = rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod);
+                if v > best_v {
+                    best_v = v;
+                    best_j = j;
+                }
+            }
+            return cands.swap_remove(best_j);
+        }
 
         let need_search = step < cutoff
             && (self.cached.is_none() || (step as i64 - self.last_search) >= cadence as i64);
