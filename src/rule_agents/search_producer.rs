@@ -32,6 +32,15 @@ const CANDIDATES: &[&str] = &[
     "producer_aggressive_economist",
 ];
 
+/// Lite candidate base set: producer + the two strongest 4p variants. Candidate
+/// breadth drives quality, so lite keeps these (plus commitment perturbations +
+/// no-op) rather than producer alone, for a small speed cost.
+const LITE_CANDIDATES: &[&str] = &[
+    "producer",
+    "producer_conservative",
+    "producer_aggressive_economist",
+];
+
 fn env_usize(key: &str, default: usize) -> usize {
     std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
 }
@@ -62,7 +71,7 @@ impl SearchProducer {
     fn def_look(&self) -> usize {
         match self.mode {
             SearchMode::Full => 90,
-            SearchMode::Lite => 40,
+            SearchMode::Lite => 50,
         }
     }
     fn def_lite(&self) -> bool {
@@ -269,12 +278,10 @@ impl RuleAgent for SearchProducer {
             // perturbations + no-op (fast); "full" also adds the other variants'
             // plans. The teacher's edge is mostly *how much* to commit, captured
             // by the perturbations, so lite is much faster for little quality loss.
-            let base = get_rule_agent("producer").act(env, player_id, caches);
-            let mut cands: Vec<Vec<(usize, f64, f64)>> = if lite {
-                vec![base.clone()]
-            } else {
-                CANDIDATES.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect()
-            };
+            let set: &[&str] = if lite { LITE_CANDIDATES } else { CANDIDATES };
+            let mut cands: Vec<Vec<(usize, f64, f64)>> =
+                set.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            let base = cands[0].clone(); // producer's plan
             if !base.is_empty() {
                 // half commitment
                 cands.push(
