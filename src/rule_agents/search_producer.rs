@@ -235,6 +235,32 @@ impl RuleAgent for SearchProducer {
                     best_j = j;
                 }
             }
+            if std::env::var("SEARCH_LOG").is_ok() {
+                let n = env.num_agents;
+                let mut strength = vec![0.0f64; n];
+                let mut myp = 0u32;
+                let mut neutrals = 0u32;
+                for p in &env.planets {
+                    if p.owner < 0 {
+                        neutrals += 1;
+                    } else if (p.owner as usize) < n {
+                        strength[p.owner as usize] += p.ships + 8.0 * p.production;
+                        if p.owner as usize == player {
+                            myp += 1;
+                        }
+                    }
+                }
+                let me = strength[player];
+                let best_opp = (0..n).filter(|&s| s != player).map(|s| strength[s]).fold(0.0, f64::max);
+                let rel = (me - best_opp) / (me + best_opp + 1.0);
+                let name = if best_j < CANDIDATES.len() { CANDIDATES[best_j] } else { "noop" };
+                let nlaunch = cands.get(best_j).map(|m| m.len()).unwrap_or(0);
+                eprintln!(
+                    "[apick] step={} seat={} chosen={} nlaunch={} rel_lead={:.3} \
+                     my_planets={} neutrals={} my_str={:.0}",
+                    step, player, name, nlaunch, rel, myp, neutrals, me
+                );
+            }
             return cands.swap_remove(best_j);
         }
 
