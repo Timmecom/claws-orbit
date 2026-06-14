@@ -152,6 +152,32 @@ impl RuleAgent for SearchProducer {
             }
             self.cached = Some(best_i);
             self.last_search = step as i64;
+            // Distillation diagnostics: log (step, seat, chosen, cheap state
+            // features) so we can learn what the teacher's switching depends on.
+            if std::env::var("SEARCH_LOG").is_ok() {
+                let n = env.num_agents;
+                let mut ships = vec![0.0f64; n];
+                let mut prod = vec![0.0f64; n];
+                let mut planets = vec![0u32; n];
+                for p in &env.planets {
+                    if p.owner >= 0 && (p.owner as usize) < n {
+                        let o = p.owner as usize;
+                        ships[o] += p.ships;
+                        prod[o] += p.production;
+                        planets[o] += 1;
+                    }
+                }
+                let opp_best_ships = (0..n)
+                    .filter(|&s| s != player)
+                    .map(|s| ships[s])
+                    .fold(0.0, f64::max);
+                eprintln!(
+                    "[pick] step={} seat={} chosen={} my_ships={:.0} my_prod={:.0} \
+                     my_planets={} opp_best_ships={:.0} lead={:.0}",
+                    step, player, CANDIDATES[best_i], ships[player], prod[player],
+                    planets[player], opp_best_ships, ships[player] - opp_best_ships
+                );
+            }
         }
         let chosen = CANDIDATES[self.cached.unwrap_or(0)];
         // Play the chosen policy's actual move for this turn.
