@@ -62,6 +62,12 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         }
         "producer_apex" => Box::new(producer::Producer::new(producer::ProducerVariant::Apex)),
         "search_producer" => Box::new(search_producer::SearchProducer::default()),
+        "search_producer_full" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Full))
+        }
+        "search_producer_lite" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Lite))
+        }
         "producer_adaptive" => Box::new(producer::Producer::new(producer::ProducerVariant::Adaptive)),
         "producer_economist" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Economist))

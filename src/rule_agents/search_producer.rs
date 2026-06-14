@@ -43,11 +43,37 @@ pub struct SearchProducer {
     cached: Option<usize>, // index into CANDIDATES
     last_search: i64,
     last_step: Option<usize>,
+    mode: SearchMode,
+}
+
+/// Baked deployment presets (env vars still override for tuning).
+///   Full = strong slow teacher: action search, all candidates, horizon 90.
+///   Lite = fast deployable:      action search, lite candidates, horizon 40.
+#[derive(Clone, Copy, PartialEq)]
+pub enum SearchMode {
+    Full,
+    Lite,
+}
+
+impl SearchProducer {
+    pub fn new(mode: SearchMode) -> Self {
+        Self { cached: None, last_search: -1, last_step: None, mode }
+    }
+    fn def_look(&self) -> usize {
+        match self.mode {
+            SearchMode::Full => 90,
+            SearchMode::Lite => 40,
+        }
+    }
+    fn def_lite(&self) -> bool {
+        self.mode == SearchMode::Lite
+    }
 }
 
 impl Default for SearchProducer {
     fn default() -> Self {
-        Self { cached: None, last_search: -1, last_step: None }
+        // Plain "search_producer" defaults to the fast deployable preset.
+        Self::new(SearchMode::Lite)
     }
 }
 
@@ -210,11 +236,16 @@ impl RuleAgent for SearchProducer {
         let step = env.step_count;
 
         let cadence = env_usize("SEARCH_CADENCE", 4).max(1);
-        let look = env_usize("SEARCH_LOOK", 90).max(1);
+        let look = env_usize("SEARCH_LOOK", self.def_look()).max(1);
         let cutoff = env_usize("SEARCH_CUTOFF", 120);
         let kprod = env_f64("SEARCH_KPROD", 30.0);
         let opp = std::env::var("SEARCH_OPP").unwrap_or_else(|_| "producer".to_string());
-        let action_mode = std::env::var("SEARCH_MODE").map(|m| m == "action").unwrap_or(false);
+        // Both presets use action search; env can force "policy".
+        let action_mode = match std::env::var("SEARCH_MODE").ok().as_deref() {
+            Some("policy") => false,
+            Some("action") => true,
+            _ => true,
+        };
 
         // ---- action-level rollout: pick the best concrete move this turn ----
         if action_mode {
@@ -228,7 +259,11 @@ impl RuleAgent for SearchProducer {
                 return get_rule_agent("producer").act(env, player_id, caches);
             }
             self.last_search = step as i64;
-            let lite = std::env::var("SEARCH_ACAND").map(|m| m == "lite").unwrap_or(false);
+            let lite = match std::env::var("SEARCH_ACAND").ok().as_deref() {
+                Some("lite") => true,
+                Some("full") => false,
+                _ => self.def_lite(),
+            };
             let cap = step + look;
             // Candidate move-sets. "lite" keeps only producer + commitment-level
             // perturbations + no-op (fast); "full" also adds the other variants'
