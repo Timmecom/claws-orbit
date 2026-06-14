@@ -5,6 +5,7 @@ pub mod greedy_expand;
 pub mod penguin;
 pub mod pressure;
 pub mod producer;
+pub mod search_producer;
 pub mod v2_ported;
 
 use std::cmp::Ordering;
@@ -60,6 +61,7 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
             Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
         }
         "producer_apex" => Box::new(producer::Producer::new(producer::ProducerVariant::Apex)),
+        "search_producer" => Box::new(search_producer::SearchProducer::default()),
         "producer_economist" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Economist))
         }

@@ -1,0 +1,166 @@
+//! SearchProducer — a slow, search-based rule agent (no NN).
+//!
+//! Idea: producer is a strong but *greedy* 1-ply planner. We wrap it in
+//! rollout-based policy improvement. Each (periodic) decision we consider a
+//! small toolbox of producer policies, and for each we roll the game forward
+//! from the LIVE state — our seat playing that policy, opponents modelled by a
+//! reference policy — to a lookahead horizon, then score the resulting position
+//! (ships + weighted production, with elimination heavily penalised). We commit
+//! to the policy with the best projected position and play its move.
+//!
+//! Re-selecting from the *live* state each cadence is the key: by mid-game the
+//! real opponents' behaviour is baked into the state, so the rollout estimate is
+//! far better than a pre-game board-only pick. Searching is expensive (many full
+//! rollouts per turn) so this is a "slow" agent — its role is to (a) prove the
+//! 4p game can be dominated and (b) be a teacher we distil a fast policy from.
+//!
+//! Knobs (env vars, for tuning without rebuilds):
+//!   SEARCH_CADENCE  re-search every N steps (default 4)
+//!   SEARCH_LOOK     rollout lookahead in steps (default 90)
+//!   SEARCH_CUTOFF   stop searching after this step; then play the last pick (default 120)
+//!   SEARCH_KPROD    production weight in the position score (default 30)
+//!   SEARCH_OPP      opponent model policy in rollouts (default "producer")
+use crate::env::{OrbitEnv, StepCaches, ACTION_DIM, EPISODE_STEPS, MAX_ACTIONS};
+use crate::rule_agents::{canonicalize_action_angle, get_rule_agent, RuleAgent};
+
+/// Toolbox of policies the search selects among (diverse, all strong-ish).
+const CANDIDATES: &[&str] = &[
+    "producer",
+    "producer_swarm",
+    "producer_conservative",
+    "producer_landgrab",
+    "producer_aggressive_economist",
+];
+
+fn env_usize(key: &str, default: usize) -> usize {
+    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+fn env_f64(key: &str, default: f64) -> f64 {
+    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+
+pub struct SearchProducer {
+    cached: Option<usize>, // index into CANDIDATES
+    last_search: i64,
+    last_step: Option<usize>,
+}
+
+impl Default for SearchProducer {
+    fn default() -> Self {
+        Self { cached: None, last_search: -1, last_step: None }
+    }
+}
+
+/// One full rollout from a cloned state; returns my_seat's position margin.
+fn rollout_margin(
+    env: &OrbitEnv,
+    my_seat: usize,
+    policy: &str,
+    opp: &str,
+    cap_step: usize,
+    kprod: f64,
+) -> f64 {
+    let n = env.num_agents;
+    let mut sim = env.clone();
+    let mut agents: Vec<Box<dyn RuleAgent>> = (0..n)
+        .map(|s| if s == my_seat { get_rule_agent(policy) } else { get_rule_agent(opp) })
+        .collect();
+    let cap = cap_step.min(EPISODE_STEPS);
+    let mut moves: Vec<(usize, f64, f64)> = Vec::with_capacity(MAX_ACTIONS);
+    let mut bufs: Vec<[f64; ACTION_DIM]> = vec![[0.0; ACTION_DIM]; n];
+    while !sim.done && sim.step_count < cap {
+        let base = sim.compute_step_caches();
+        for buf in bufs.iter_mut() {
+            for a in 0..MAX_ACTIONS {
+                buf[a * 3] = -1.0;
+                buf[a * 3 + 1] = 0.0;
+                buf[a * 3 + 2] = 0.0;
+            }
+        }
+        for p in 0..n {
+            agents[p].act_into(&sim, p as i32, &base, &mut moves);
+            for (slot, (src, ang, sh)) in moves.iter().copied().take(MAX_ACTIONS).enumerate() {
+                bufs[p][slot * 3] = src as f64;
+                bufs[p][slot * 3 + 1] = canonicalize_action_angle(&sim, p, ang);
+                bufs[p][slot * 3 + 2] = sh;
+            }
+            sim.append_v3_comet_evacuations(p, &mut bufs[p]);
+        }
+        let refs: Vec<&[f64]> = bufs.iter().map(|b| b.as_slice()).collect();
+        sim.step(&refs);
+    }
+    // Position score: ships (planets + fleets) + kprod * owned production.
+    let mut strength = vec![0.0f64; n];
+    let mut alive = vec![false; n];
+    for p in &sim.planets {
+        if p.owner >= 0 && (p.owner as usize) < n {
+            let o = p.owner as usize;
+            strength[o] += p.ships + kprod * p.production;
+            alive[o] = true;
+        }
+    }
+    for f in &sim.fleets {
+        if f.owner >= 0 && (f.owner as usize) < n {
+            strength[f.owner as usize] += f.ships;
+            alive[f.owner as usize] = true;
+        }
+    }
+    let mine = strength[my_seat] + if alive[my_seat] { 0.0 } else { -1.0e9 };
+    let best_opp = (0..n)
+        .filter(|&s| s != my_seat)
+        .map(|s| strength[s])
+        .fold(f64::MIN, f64::max);
+    mine - best_opp
+}
+
+impl RuleAgent for SearchProducer {
+    fn act(
+        &mut self,
+        env: &OrbitEnv,
+        player_id: i32,
+        caches: &StepCaches,
+    ) -> Vec<(usize, f64, f64)> {
+        if player_id < 0 || player_id as usize >= env.num_agents {
+            return Vec::new();
+        }
+        if env.step_count == 0 || self.last_step.is_some_and(|l| env.step_count < l) {
+            self.cached = None;
+            self.last_search = -1;
+        }
+        self.last_step = Some(env.step_count);
+        let player = player_id as usize;
+        let step = env.step_count;
+
+        let cadence = env_usize("SEARCH_CADENCE", 4).max(1);
+        let look = env_usize("SEARCH_LOOK", 90).max(1);
+        let cutoff = env_usize("SEARCH_CUTOFF", 120);
+        let kprod = env_f64("SEARCH_KPROD", 30.0);
+        let opp = std::env::var("SEARCH_OPP").unwrap_or_else(|_| "producer".to_string());
+
+        let need_search = step < cutoff
+            && (self.cached.is_none() || (step as i64 - self.last_search) >= cadence as i64);
+        if need_search {
+            let cap = step + look;
+            let mut best_i = 0usize;
+            let mut best_v = f64::MIN;
+            for (i, &c) in CANDIDATES.iter().enumerate() {
+                let v = rollout_margin(env, player, c, &opp, cap, kprod);
+                if v > best_v {
+                    best_v = v;
+                    best_i = i;
+                }
+            }
+            self.cached = Some(best_i);
+            self.last_search = step as i64;
+        }
+        let chosen = CANDIDATES[self.cached.unwrap_or(0)];
+        // Play the chosen policy's actual move for this turn.
+        get_rule_agent(chosen).act(env, player_id, caches)
+    }
+
+    fn reset(&mut self) {
+        self.cached = None;
+        self.last_search = -1;
+        self.last_step = None;
+    }
+}
