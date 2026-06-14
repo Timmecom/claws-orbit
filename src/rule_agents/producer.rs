@@ -62,6 +62,11 @@ pub enum ProducerVariant {
     /// Apex: economist economy (cheap neutrals, dear attacks) + explicit
     /// anti-leader pressure. Built to dominate the 4p free-for-all.
     Apex,
+    /// Adaptive: a single fast policy that picks its config at runtime from
+    /// cheap state (game phase, own lead, board richness). Distils the
+    /// SearchProducer teacher's switching tilts (early economy, balance
+    /// mid-game, protect when ahead, gamble when behind) without any rollout.
+    Adaptive,
     /// Split-ROI economist — the pure FFA policy: grab every profitable
     /// neutral (low neutral bar) but only attack enemies when it's a steal
     /// (high enemy bar). Best-of-both: Swarm economy + Conservative restraint.
@@ -72,6 +77,53 @@ pub enum ProducerVariant {
     /// Aggressive economist: same split at max tempo + short horizon — fastest
     /// possible neutral land-grab with a mid enemy bar.
     AggressiveEconomist,
+}
+
+fn adapt_env_f64(key: &str, default: f64) -> f64 {
+    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+
+/// Resolve the Adaptive variant's config from cheap live state. Distils the
+/// SearchProducer teacher's switching tilts into a single fast policy:
+///   * early game  -> aggressive economy (grab production fast),
+///   * behind late -> swarm tempo (gamble to catch up),
+///   * ahead  late -> conservative (protect the lead),
+///   * otherwise   -> landgrab economy (cheap expansion).
+/// Thresholds are env-tunable (ADAPT_EARLY, ADAPT_LEAD) for fast iteration.
+fn adaptive_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
+    let n = env.num_agents.min(4);
+    let mut strength = [0.0f64; 4];
+    for p in &env.planets {
+        if p.owner >= 0 && (p.owner as usize) < n {
+            strength[p.owner as usize] += p.ships + 8.0 * p.production;
+        }
+    }
+    for f in &env.fleets {
+        if f.owner >= 0 && (f.owner as usize) < n {
+            strength[f.owner as usize] += f.ships;
+        }
+    }
+    let me = strength[player];
+    let best_opp = (0..n)
+        .filter(|&s| s != player)
+        .map(|s| strength[s])
+        .fold(0.0, f64::max);
+    let rel_lead = (me - best_opp) / (me + best_opp + 1.0);
+    let step = env.step_count as f64;
+
+    let early = adapt_env_f64("ADAPT_EARLY", 40.0);
+    let lead_thr = adapt_env_f64("ADAPT_LEAD", 0.05);
+
+    let variant = if step < early {
+        ProducerVariant::AggressiveEconomist
+    } else if rel_lead > lead_thr {
+        ProducerVariant::Conservative
+    } else if rel_lead < -lead_thr {
+        ProducerVariant::Swarm
+    } else {
+        ProducerVariant::Landgrab
+    };
+    ProducerConfig::for_variant_players(variant, env.num_agents)
 }
 
 impl ProducerConfig {
@@ -106,7 +158,9 @@ impl ProducerConfig {
     fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
         let mut config = Self::balanced(player_count);
         match variant {
-            ProducerVariant::Balanced => {}
+            // Adaptive resolves its config at runtime (see adaptive_config);
+            // the static form is just the balanced baseline.
+            ProducerVariant::Balanced | ProducerVariant::Adaptive => {}
             ProducerVariant::Blitz => {
                 config.horizon = if player_count >= 4 { 9 } else { 11 };
                 config.max_sources_per_lane = if player_count >= 4 { 7 } else { 16 };
@@ -312,7 +366,11 @@ impl RuleAgent for Producer {
         self.last_step = Some(env.step_count);
         self.reconcile_pending(env);
         let player = player_id as usize;
-        let config = ProducerConfig::for_variant_players(self.variant, env.num_agents);
+        let config = if matches!(self.variant, ProducerVariant::Adaptive) {
+            adaptive_config(env, player)
+        } else {
+            ProducerConfig::for_variant_players(self.variant, env.num_agents)
+        };
         let h = config.horizon;
         let p_count = env.planets.len();
         if p_count == 0 || caches.mine[player].is_empty() {
