@@ -221,13 +221,25 @@ impl RuleAgent for SearchProducer {
             if step >= cutoff {
                 return get_rule_agent("producer").act(env, player_id, caches);
             }
+            // Speed: only search every SEARCH_ACADENCE turns; play producer (the
+            // assumed rollout continuation) on the turns in between.
+            let acad = env_usize("SEARCH_ACADENCE", 1).max(1);
+            if self.last_search >= 0 && (step as i64 - self.last_search) < acad as i64 {
+                return get_rule_agent("producer").act(env, player_id, caches);
+            }
+            self.last_search = step as i64;
+            let lite = std::env::var("SEARCH_ACAND").map(|m| m == "lite").unwrap_or(false);
             let cap = step + look;
-            // Candidate move-sets: each variant's suggestion this turn + no-op,
-            // plus commitment-level perturbations of producer's own plan (the
-            // teacher's edge is mostly *how much* to commit each turn).
-            let mut cands: Vec<Vec<(usize, f64, f64)>> =
-                CANDIDATES.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
-            let base = cands[0].clone(); // producer's plan
+            // Candidate move-sets. "lite" keeps only producer + commitment-level
+            // perturbations + no-op (fast); "full" also adds the other variants'
+            // plans. The teacher's edge is mostly *how much* to commit, captured
+            // by the perturbations, so lite is much faster for little quality loss.
+            let base = get_rule_agent("producer").act(env, player_id, caches);
+            let mut cands: Vec<Vec<(usize, f64, f64)>> = if lite {
+                vec![base.clone()]
+            } else {
+                CANDIDATES.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect()
+            };
             if !base.is_empty() {
                 // half commitment
                 cands.push(
