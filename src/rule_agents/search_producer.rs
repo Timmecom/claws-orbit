@@ -222,9 +222,32 @@ impl RuleAgent for SearchProducer {
                 return get_rule_agent("producer").act(env, player_id, caches);
             }
             let cap = step + look;
-            // Candidate move-sets: each variant's suggestion this turn + no-op.
+            // Candidate move-sets: each variant's suggestion this turn + no-op,
+            // plus commitment-level perturbations of producer's own plan (the
+            // teacher's edge is mostly *how much* to commit each turn).
             let mut cands: Vec<Vec<(usize, f64, f64)>> =
                 CANDIDATES.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            let base = cands[0].clone(); // producer's plan
+            if !base.is_empty() {
+                // half commitment
+                cands.push(
+                    base.iter().map(|&(s, a, sh)| (s, a, (sh * 0.5).floor().max(1.0))).collect(),
+                );
+                // top wave only (focus)
+                cands.push(vec![base[0]]);
+                // drop the largest wave (hold back the biggest commitment)
+                if base.len() > 1 {
+                    let big = base
+                        .iter()
+                        .enumerate()
+                        .max_by(|a, b| a.1 .2.total_cmp(&b.1 .2))
+                        .map(|(i, _)| i)
+                        .unwrap_or(0);
+                    cands.push(
+                        base.iter().enumerate().filter(|(i, _)| *i != big).map(|(_, &m)| m).collect(),
+                    );
+                }
+            }
             cands.push(Vec::new()); // bank / no-op
             let mut best_j = 0usize;
             let mut best_v = f64::MIN;
