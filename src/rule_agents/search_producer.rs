@@ -340,6 +340,14 @@ impl RuleAgent for SearchProducer {
             let set: &[&str] = if lite { LITE_CANDIDATES } else { CANDIDATES };
             let mut cands: Vec<Vec<(usize, f64, f64)>> =
                 set.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            // SEARCH_XCAND="a,b,c": append extra candidate styles' plans (additive,
+            // default empty). Lets the search adopt a board-merchant style (e.g.
+            // swarm/landgrab on many-planet boards) it would otherwise never consider.
+            if let Ok(extra) = std::env::var("SEARCH_XCAND") {
+                for name in extra.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    cands.push(get_rule_agent(name).act(env, player_id, caches));
+                }
+            }
             let base = cands[0].clone(); // producer's plan
             if !base.is_empty() {
                 // half commitment
