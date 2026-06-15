@@ -66,3 +66,6 @@ test_agents_v1/analyze_solvers.py
 
 # Background agent isolated worktrees
 .claude/worktrees/
+
+# transient experiment progress logs (regenerable)
+board_analysis/*_progress.tsv
