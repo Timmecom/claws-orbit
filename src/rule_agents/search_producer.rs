@@ -33,13 +33,19 @@ const CANDIDATES: &[&str] = &[
     "producer_aggressive_economist",
 ];
 
-/// Lite candidate base set: producer + the two strongest 4p variants. Candidate
-/// breadth drives quality, so lite keeps these (plus commitment perturbations +
-/// no-op) rather than producer alone, for a small speed cost.
+/// Lite candidate base set: producer + the strongest 4p economy variants PLUS
+/// the board-merchant styles (swarm/landgrab/fortress). The merchants each
+/// dominate a board axis the economy plans misplay — adding their plans as
+/// candidates lets the search switch styles per board (e.g. swarm/landgrab on
+/// many-planet boards), which fixed the bulk of lite's measured blind-spot
+/// losses for a modest per-turn cost (paired with the shorter look-40 horizon).
 const LITE_CANDIDATES: &[&str] = &[
     "producer",
     "producer_conservative",
     "producer_aggressive_economist",
+    "producer_swarm",
+    "producer_landgrab",
+    "producer_fortress",
 ];
 
 fn env_usize(key: &str, default: usize) -> usize {
@@ -72,7 +78,7 @@ impl SearchProducer {
     fn def_look(&self) -> usize {
         match self.mode {
             SearchMode::Full => 90,
-            SearchMode::Lite => 50,
+            SearchMode::Lite => 40,
         }
     }
     fn def_lite(&self) -> bool {
