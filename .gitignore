@@ -69,3 +69,5 @@ test_agents_v1/analyze_solvers.py
 
 # transient experiment progress logs (regenerable)
 board_analysis/*_progress.tsv
+board_analysis/*.tsv
+board_analysis/*.tsv.bak
