@@ -21,6 +21,7 @@
 //!   SEARCH_KPROD    production weight in the position score (default 30)
 //!   SEARCH_OPP      opponent model policy in rollouts (default "producer")
 use crate::env::{OrbitEnv, StepCaches, ACTION_DIM, EPISODE_STEPS, MAX_ACTIONS};
+use crate::eval::{advanced_eval, AdvancedEvalConfig};
 use crate::rule_agents::{canonicalize_action_angle, get_rule_agent, RuleAgent};
 
 /// Toolbox of policies the search selects among (diverse, all strong-ish).
@@ -187,6 +188,49 @@ fn position_margin(sim: &OrbitEnv, my_seat: usize, kprod: f64) -> f64 {
     mine - best_opp
 }
 
+/// Leaf score using the rich heuristic position evaluator (`advanced_eval`).
+///
+/// `advanced_eval` returns a per-seat `value_01` in [0,1] (how good the position
+/// is for that seat, already measured *relative* to the others via its internal
+/// margin terms). We mirror `position_margin`'s "my advantage" shape but with the
+/// richer signal: leaf = my_value - max(other seats' value). The `value_01` is a
+/// monotone sigmoid of the underlying linear score; for ranking candidate moves a
+/// monotone transform is fine. Works for 2p and 4p (advanced_eval caps n at 4).
+///
+/// `advanced_eval(env, None, None, ..)` is fully self-contained: it ignores the
+/// `board_spec` arg and falls back to `env.compute_step_caches()` when no v3 cache
+/// is supplied, so no BoardSpec plumbing is needed here.
+fn advanced_eval_margin(sim: &OrbitEnv, my_seat: usize) -> f64 {
+    let n = sim.num_agents.min(4);
+    if my_seat >= n {
+        return 0.0;
+    }
+    let cfg = AdvancedEvalConfig::default();
+    let mine = advanced_eval(sim, None, None, my_seat, cfg).value_01;
+    let best_opp = (0..n)
+        .filter(|&s| s != my_seat)
+        .map(|s| advanced_eval(sim, None, None, s, cfg).value_01)
+        .fold(f64::MIN, f64::max);
+    let best_opp = if best_opp == f64::MIN { 0.0 } else { best_opp };
+    mine - best_opp
+}
+
+/// Which leaf evaluator the action-mode rollout scores the horizon state with.
+#[derive(Clone, Copy, PartialEq)]
+enum LeafEval {
+    /// Crude my-vs-best-opponent ships + weighted production (the default).
+    Margin,
+    /// Rich heuristic `advanced_eval` value, my-vs-best-opponent.
+    Heu,
+}
+
+fn leaf_score(sim: &OrbitEnv, my_seat: usize, kprod: f64, leaf: LeafEval) -> f64 {
+    match leaf {
+        LeafEval::Margin => position_margin(sim, my_seat, kprod),
+        LeafEval::Heu => advanced_eval_margin(sim, my_seat),
+    }
+}
+
 /// Action-level rollout: play `first_moves` for my seat THIS step, then base
 /// policy (producer) for everyone afterwards; opponents use `opp` throughout.
 /// Returns my position margin at the horizon. This evaluates a concrete move
@@ -199,6 +243,7 @@ fn rollout_action_margin(
     base: &str,
     cap_step: usize,
     kprod: f64,
+    leaf: LeafEval,
 ) -> f64 {
     let n = env.num_agents;
     let mut sim = env.clone();
@@ -223,7 +268,7 @@ fn rollout_action_margin(
         sim.step(&refs);
         first = false;
     }
-    position_margin(&sim, my_seat, kprod)
+    leaf_score(&sim, my_seat, kprod, leaf)
 }
 
 impl RuleAgent for SearchProducer {
@@ -245,7 +290,21 @@ impl RuleAgent for SearchProducer {
         let step = env.step_count;
 
         let cadence = env_usize("SEARCH_CADENCE", 4).max(1);
-        let look = env_usize("SEARCH_LOOK", self.def_look()).max(1);
+        // Leaf evaluator for action-mode rollouts. `margin` (default) keeps the
+        // crude ships+production margin at the horizon; `heu` scores the leaf with
+        // the rich `advanced_eval` heuristic, which lets the rollout be MUCH
+        // shorter (a few steps) for the same/stronger signal.
+        let leaf = match std::env::var("SEARCH_LEAF").ok().as_deref() {
+            Some("heu") => LeafEval::Heu,
+            _ => LeafEval::Margin,
+        };
+        // The heuristic leaf is informative after only a few producer steps, so it
+        // uses a short default lookahead; the margin leaf needs a long rollout.
+        let def_look = match leaf {
+            LeafEval::Heu => 6,
+            LeafEval::Margin => self.def_look(),
+        };
+        let look = env_usize("SEARCH_LOOK", def_look).max(1);
         let cutoff = env_usize("SEARCH_CUTOFF", 120);
         let kprod = env_f64("SEARCH_KPROD", 30.0);
         let opp = std::env::var("SEARCH_OPP").unwrap_or_else(|_| "producer".to_string());
@@ -306,7 +365,7 @@ impl RuleAgent for SearchProducer {
             let mut best_j = 0usize;
             let mut best_v = f64::MIN;
             for (j, mv) in cands.iter().enumerate() {
-                let v = rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod);
+                let v = rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod, leaf);
                 if v > best_v {
                     best_v = v;
                     best_j = j;
