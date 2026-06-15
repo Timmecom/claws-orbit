@@ -347,12 +347,16 @@ impl RuleAgent for SearchProducer {
             let set: &[&str] = if lite { LITE_CANDIDATES } else { CANDIDATES };
             let mut cands: Vec<Vec<(usize, f64, f64)>> =
                 set.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            // `labels[j]` names the style of `cands[j]` (for SEARCH_LOG distillation
+            // targets); kept in lockstep with every push below.
+            let mut labels: Vec<String> = set.iter().map(|s| s.to_string()).collect();
             // SEARCH_XCAND="a,b,c": append extra candidate styles' plans (additive,
             // default empty). Lets the search adopt a board-merchant style (e.g.
             // swarm/landgrab on many-planet boards) it would otherwise never consider.
             if let Ok(extra) = std::env::var("SEARCH_XCAND") {
                 for name in extra.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
                     cands.push(get_rule_agent(name).act(env, player_id, caches));
+                    labels.push(name.to_string());
                 }
             }
             let base = cands[0].clone(); // producer's plan
@@ -361,8 +365,10 @@ impl RuleAgent for SearchProducer {
                 cands.push(
                     base.iter().map(|&(s, a, sh)| (s, a, (sh * 0.5).floor().max(1.0))).collect(),
                 );
+                labels.push("half_commit".to_string());
                 // top wave only (focus)
                 cands.push(vec![base[0]]);
+                labels.push("top_wave".to_string());
                 // drop the largest wave (hold back the biggest commitment)
                 if base.len() > 1 {
                     let big = base
@@ -374,9 +380,11 @@ impl RuleAgent for SearchProducer {
                     cands.push(
                         base.iter().enumerate().filter(|(i, _)| *i != big).map(|(_, &m)| m).collect(),
                     );
+                    labels.push("drop_big".to_string());
                 }
             }
             cands.push(Vec::new()); // bank / no-op
+            labels.push("noop".to_string());
             let mut best_j = 0usize;
             let mut best_v = f64::MIN;
             for (j, mv) in cands.iter().enumerate() {
@@ -391,25 +399,36 @@ impl RuleAgent for SearchProducer {
                 let mut strength = vec![0.0f64; n];
                 let mut myp = 0u32;
                 let mut neutrals = 0u32;
+                let mut total_prod = 0.0f64;
+                let mut my_ships = 0.0f64;
+                let mut my_prod = 0.0f64;
                 for p in &env.planets {
+                    total_prod += p.production;
                     if p.owner < 0 {
                         neutrals += 1;
                     } else if (p.owner as usize) < n {
                         strength[p.owner as usize] += p.ships + 8.0 * p.production;
                         if p.owner as usize == player {
                             myp += 1;
+                            my_ships += p.ships;
+                            my_prod += p.production;
                         }
                     }
                 }
                 let me = strength[player];
                 let best_opp = (0..n).filter(|&s| s != player).map(|s| strength[s]).fold(0.0, f64::max);
                 let rel = (me - best_opp) / (me + best_opp + 1.0);
-                let name = if best_j < CANDIDATES.len() { CANDIDATES[best_j] } else { "noop" };
+                let name = labels.get(best_j).map(|s| s.as_str()).unwrap_or("?");
                 let nlaunch = cands.get(best_j).map(|m| m.len()).unwrap_or(0);
+                // One training row per decision: cheap state features -> chosen style.
+                // num_planets/total_prod are the board-type axes that drive the
+                // teacher's style switching (see merchant-gauntlet analysis).
                 eprintln!(
-                    "[apick] step={} seat={} chosen={} nlaunch={} rel_lead={:.3} \
-                     my_planets={} neutrals={} my_str={:.0}",
-                    step, player, name, nlaunch, rel, myp, neutrals, me
+                    "[apick] step={} seat={} nplayers={} chosen={} nlaunch={} rel_lead={:.3} \
+                     my_planets={} neutrals={} num_planets={} total_prod={:.0} \
+                     my_ships={:.0} my_prod={:.0} my_str={:.0}",
+                    step, player, n, name, nlaunch, rel, myp, neutrals,
+                    env.planets.len(), total_prod, my_ships, my_prod, me
                 );
             }
             return cands.swap_remove(best_j);
