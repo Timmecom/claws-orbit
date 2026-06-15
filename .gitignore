@@ -63,3 +63,6 @@ train_crash*.log
 # bleed_03h lead-solver investigation/analysis scripts
 test_agents_v1/miss_probe.py
 test_agents_v1/analyze_solvers.py
+
+# Background agent isolated worktrees
+.claude/worktrees/
