@@ -60,7 +60,13 @@ def main() -> None:
     ap.add_argument("--chunk", type=int, default=80, help="max new games this run")
     ap.add_argument("--boards", type=int, default=40)
     ap.add_argument("--cand", default="search_producer_lite")
+    ap.add_argument("--opponents", default=None,
+                    help="comma-separated subset to focus on (default: full pool)")
     args = ap.parse_args()
+
+    global OPPONENTS
+    if args.opponents:
+        OPPONENTS = args.opponents.split(",")
 
     buckets, np_med, tp_med = board_buckets(args.boards)
     # all jobs: (board, opponent, seat_order) — order 0: cand seat0; order 1: cand seat1
