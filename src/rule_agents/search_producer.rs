@@ -31,6 +31,7 @@ const CANDIDATES: &[&str] = &[
     "producer_conservative",
     "producer_landgrab",
     "producer_aggressive_economist",
+    "producer_fortress",
 ];
 
 /// Lite candidate base set: producer + the strongest 4p economy variants PLUS
