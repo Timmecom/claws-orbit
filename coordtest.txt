@@ -1,0 +1,2 @@
+[coord-dbg] h=18 max_tick=19 sources=[0, 1] targets=[2] min_launch=4
+[coord-dbg] t=2 owner=1 ships=35 single_capable=false buckets(k,n,sum)=[(4, 1, 30.0)]
