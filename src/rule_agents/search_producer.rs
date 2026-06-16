@@ -55,6 +55,17 @@ const LITE_CANDIDATES: &[&str] = &[
     "producer_fortress",
 ];
 
+/// Phalanx preset candidate set: identical to LITE_CANDIDATES but with
+/// `producer_phalanx` (coordinated combined strikes) as the base candidate.
+const PHALANX_CANDIDATES: &[&str] = &[
+    "producer_phalanx",
+    "producer_conservative",
+    "producer_aggressive_economist",
+    "producer_swarm",
+    "producer_landgrab",
+    "producer_fortress",
+];
+
 fn env_usize(key: &str, default: usize) -> usize {
     std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
 }
@@ -76,6 +87,10 @@ pub struct SearchProducer {
 pub enum SearchMode {
     Full,
     Lite,
+    /// Like Lite, but the base candidate is `producer_phalanx` (coordinated
+    /// multi-source combined strikes). The search's rollout vets each plan, so a
+    /// combined strike is only played when it actually projects better.
+    Phalanx,
 }
 
 impl SearchProducer {
@@ -85,11 +100,11 @@ impl SearchProducer {
     fn def_look(&self) -> usize {
         match self.mode {
             SearchMode::Full => 90,
-            SearchMode::Lite => 40,
+            SearchMode::Lite | SearchMode::Phalanx => 40,
         }
     }
     fn def_lite(&self) -> bool {
-        self.mode == SearchMode::Lite
+        matches!(self.mode, SearchMode::Lite | SearchMode::Phalanx)
     }
 }
 
@@ -350,7 +365,11 @@ impl RuleAgent for SearchProducer {
             // perturbations + no-op (fast); "full" also adds the other variants'
             // plans. The teacher's edge is mostly *how much* to commit, captured
             // by the perturbations, so lite is much faster for little quality loss.
-            let set: &[&str] = if lite { LITE_CANDIDATES } else { CANDIDATES };
+            let set: &[&str] = match self.mode {
+                SearchMode::Phalanx => PHALANX_CANDIDATES,
+                _ if lite => LITE_CANDIDATES,
+                _ => CANDIDATES,
+            };
             let mut cands: Vec<Vec<(usize, f64, f64)>> =
                 set.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
             // `labels[j]` names the style of `cands[j]` (for SEARCH_LOG distillation

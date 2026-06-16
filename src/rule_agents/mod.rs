@@ -6,6 +6,7 @@ pub mod penguin;
 pub mod pressure;
 pub mod producer;
 pub mod producer_coordinated;
+pub mod producer_phalanx;
 pub mod search_producer;
 pub mod v2_ported;
 
@@ -58,6 +59,7 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         )),
         "producer_wide" => Box::new(producer::Producer::new(producer::ProducerVariant::Wide)),
         "producer_coordinated" => Box::new(producer_coordinated::ProducerCoordinated::new(producer::ProducerVariant::default())),
+        "producer_phalanx" => Box::new(producer_phalanx::ProducerPhalanx::new(producer::ProducerVariant::default())),
         "producer_vulture" => Box::new(producer::Producer::new(producer::ProducerVariant::Vulture)),
         "producer_landgrab" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
@@ -66,6 +68,9 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         "search_producer" => Box::new(search_producer::SearchProducer::default()),
         "search_producer_full" => {
             Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Full))
+        }
+        "search_producer_phalanx" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Phalanx))
         }
         "search_producer_lite" => {
             Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Lite))
