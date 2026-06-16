@@ -23,7 +23,6 @@
 use crate::env::{OrbitEnv, StepCaches, ACTION_DIM, EPISODE_STEPS, MAX_ACTIONS};
 use crate::eval::{advanced_eval, AdvancedEvalConfig};
 use crate::rule_agents::{canonicalize_action_angle, get_rule_agent, RuleAgent};
-use rayon::prelude::*;
 
 /// Toolbox of policies the search selects among (diverse, all strong-ish).
 const CANDIDATES: &[&str] = &[
@@ -362,11 +361,16 @@ impl RuleAgent for SearchProducer {
             }
             let base = cands[0].clone(); // producer's plan
             if !base.is_empty() {
-                // half commitment
-                cands.push(
-                    base.iter().map(|&(s, a, sh)| (s, a, (sh * 0.5).floor().max(1.0))).collect(),
-                );
-                labels.push("half_commit".to_string());
+                // NOTE: we deliberately do NOT offer a "half commitment" candidate
+                // (every wave scaled to 0.5x ships). producer only ever emits waves
+                // that meet `capture_floor` (defenders-at-arrival + 1); halving the
+                // ships drops each wave BELOW that floor, so the fleet arrives too
+                // weak to capture and is simply absorbed — the classic "drooling"
+                // failure (send 7 at a planet that needs 13, then dribble more later).
+                // It is doubly bad because fleet speed grows with size, so the
+                // half-wave is also slower. The legitimate "commit less" options are
+                // to send FEWER whole waves (top_wave / drop_big) or to bank (noop),
+                // none of which create sub-capture fleets.
                 // top wave only (focus)
                 cands.push(vec![base[0]]);
                 labels.push("top_wave".to_string());
@@ -386,19 +390,10 @@ impl RuleAgent for SearchProducer {
             }
             cands.push(Vec::new()); // bank / no-op
             labels.push("noop".to_string());
-            // Candidate rollouts are independent — each clones the live state and
-            // simulates to the horizon with no shared mutable state — so score them
-            // in parallel across the rayon pool. We collect the scores first, then
-            // take the argmax with the SAME strict first-wins tie-break as the old
-            // sequential scan, so the chosen move is deterministic and identical to
-            // the single-threaded result; parallelism only buys wall-clock headroom.
-            let vals: Vec<f64> = cands
-                .par_iter()
-                .map(|mv| rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod, leaf))
-                .collect();
             let mut best_j = 0usize;
             let mut best_v = f64::MIN;
-            for (j, &v) in vals.iter().enumerate() {
+            for (j, mv) in cands.iter().enumerate() {
+                let v = rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod, leaf);
                 if v > best_v {
                     best_v = v;
                     best_j = j;
