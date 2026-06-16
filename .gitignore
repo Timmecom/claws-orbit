@@ -73,3 +73,5 @@ board_analysis/*.tsv
 board_analysis/*.tsv.bak
 board_analysis/*_dataset.tsv
 board_analysis/*_progress.txt
+board_analysis/config_ab_run.log
+board_analysis/config_ab_progress.tsv

@@ -23,6 +23,7 @@
 use crate::env::{OrbitEnv, StepCaches, ACTION_DIM, EPISODE_STEPS, MAX_ACTIONS};
 use crate::eval::{advanced_eval, AdvancedEvalConfig};
 use crate::rule_agents::{canonicalize_action_angle, get_rule_agent, RuleAgent};
+use rayon::prelude::*;
 
 /// Toolbox of policies the search selects among (diverse, all strong-ish).
 const CANDIDATES: &[&str] = &[
@@ -385,10 +386,19 @@ impl RuleAgent for SearchProducer {
             }
             cands.push(Vec::new()); // bank / no-op
             labels.push("noop".to_string());
+            // Candidate rollouts are independent — each clones the live state and
+            // simulates to the horizon with no shared mutable state — so score them
+            // in parallel across the rayon pool. We collect the scores first, then
+            // take the argmax with the SAME strict first-wins tie-break as the old
+            // sequential scan, so the chosen move is deterministic and identical to
+            // the single-threaded result; parallelism only buys wall-clock headroom.
+            let vals: Vec<f64> = cands
+                .par_iter()
+                .map(|mv| rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod, leaf))
+                .collect();
             let mut best_j = 0usize;
             let mut best_v = f64::MIN;
-            for (j, mv) in cands.iter().enumerate() {
-                let v = rollout_action_margin(env, player, mv, &opp, "producer", cap, kprod, leaf);
+            for (j, &v) in vals.iter().enumerate() {
                 if v > best_v {
                     best_v = v;
                     best_j = j;
