@@ -12,11 +12,11 @@ const LAUNCH_SURFACE_OFFSET: f64 = 0.1;
 const TARGET_HIT_SURFACE_OFFSET: f64 = 0.0;
 
 #[derive(Clone, Copy)]
-struct ProducerConfig {
-    horizon: usize,
+pub(crate) struct ProducerConfig {
+    pub(crate) horizon: usize,
     max_sources_per_lane: usize,
-    max_offensive_targets: usize,
-    max_defensive_targets: usize,
+    pub(crate) max_offensive_targets: usize,
+    pub(crate) max_defensive_targets: usize,
     max_waves_per_turn: usize,
     roi_threshold: f64,
     /// Optional separate ROI bar for capturing *neutral* planets. When `None`
@@ -26,7 +26,7 @@ struct ProducerConfig {
     /// `roi_threshold` — letting a variant "expand cheaply, attack only when
     /// very profitable", the FFA-optimal split.
     neutral_roi_threshold: Option<f64>,
-    min_ships_to_launch: f64,
+    pub(crate) min_ships_to_launch: f64,
     /// FFA anti-leader pressure. 0.0 (every pre-existing variant) weights each
     /// opponent's value-delta equally in score_candidate, so behaviour is
     /// unchanged. When > 0, opponents are weighted by their relative strength,
@@ -90,7 +90,7 @@ fn adapt_env_f64(key: &str, default: f64) -> f64 {
 ///   * ahead  late -> conservative (protect the lead),
 ///   * otherwise   -> landgrab economy (cheap expansion).
 /// Thresholds are env-tunable (ADAPT_EARLY, ADAPT_LEAD) for fast iteration.
-fn adaptive_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
+pub(crate) fn adaptive_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
     let n = env.num_agents.min(4);
     let mut strength = [0.0f64; 4];
     for p in &env.planets {
@@ -155,7 +155,7 @@ impl ProducerConfig {
         config
     }
 
-    fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
+    pub(crate) fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
         let mut config = Self::balanced(player_count);
         match variant {
             // Adaptive resolves its config at runtime (see adaptive_config);
@@ -298,9 +298,9 @@ impl ProducerConfig {
 }
 
 #[derive(Clone)]
-struct GarrisonStatus {
-    owner: Vec<Vec<i32>>,
-    ships: Vec<Vec<f64>>,
+pub(crate) struct GarrisonStatus {
+    pub(crate) owner: Vec<Vec<i32>>,
+    pub(crate) ships: Vec<Vec<f64>>,
     pre_owner: Vec<Vec<i32>>,
     pre_ships: Vec<Vec<f64>>,
     arrivals: Vec<Vec<[f64; 4]>>,
@@ -441,7 +441,7 @@ impl Producer {
     }
 }
 
-fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
+pub(crate) fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
     let mut positions = vec![vec![(0.0, 0.0); env.planets.len()]; h + 1];
     for k in 0..=h {
         for (i, p) in env.planets.iter().enumerate() {
@@ -455,7 +455,7 @@ fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
     positions
 }
 
-fn estimate_existing_arrivals(
+pub(crate) fn estimate_existing_arrivals(
     env: &OrbitEnv,
     player: usize,
     positions: &[Vec<(f64, f64)>],
@@ -505,7 +505,7 @@ fn estimate_existing_arrivals(
     arrivals
 }
 
-fn build_garrison_status(
+pub(crate) fn build_garrison_status(
     env: &OrbitEnv,
     alive: &[Vec<bool>],
     arrivals: &[Vec<[f64; 4]>],
@@ -638,7 +638,7 @@ fn plan_lite_waves(
     greedy_select(env, player, candidates, targets.len(), config)
 }
 
-fn build_target_shortlist(
+pub(crate) fn build_target_shortlist(
     env: &OrbitEnv,
     player: usize,
     _caches: &StepCaches,
@@ -850,7 +850,7 @@ fn plan_regroup(
     entries
 }
 
-fn candidate_indices(
+pub(crate) fn candidate_indices(
     env: &OrbitEnv,
     player: usize,
     mask: &[bool],
@@ -1016,7 +1016,7 @@ fn flow_terms_planet(env: &OrbitEnv, status: &GarrisonStatus, pi: usize) -> ([f6
     (produced, combat_lost)
 }
 
-fn safe_drain(
+pub(crate) fn safe_drain(
     status: &GarrisonStatus,
     source_idx: usize,
     source_ships: f64,
@@ -1033,7 +1033,7 @@ fn safe_drain(
     min_slack.min(source_ships).max(0.0)
 }
 
-fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: usize) -> f64 {
+pub(crate) fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: usize) -> f64 {
     if status.owner[target_idx][k] == player as i32 {
         1.0
     } else {
@@ -1079,7 +1079,7 @@ fn min_future_dist(positions: &[Vec<(f64, f64)>], a: usize, b: usize, h: usize) 
         .fold(f64::INFINITY, f64::min)
 }
 
-fn intercept_angle(
+pub(crate) fn intercept_angle(
     env: &OrbitEnv,
     player: usize,
     source_idx: usize,

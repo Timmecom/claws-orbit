@@ -26,7 +26,7 @@ use crate::rule_agents::{canonicalize_action_angle, get_rule_agent, RuleAgent};
 
 /// Toolbox of policies the search selects among (diverse, all strong-ish).
 const CANDIDATES: &[&str] = &[
-    "producer",
+    "producer_coordinated",
     "producer_swarm",
     "producer_conservative",
     "producer_landgrab",
@@ -41,7 +41,13 @@ const CANDIDATES: &[&str] = &[
 /// many-planet boards), which fixed the bulk of lite's measured blind-spot
 /// losses for a modest per-turn cost (paired with the shorter look-40 horizon).
 const LITE_CANDIDATES: &[&str] = &[
-    "producer",
+    // `producer_coordinated` is a strict superset of `producer`: identical plan
+    // plus, when available, coordinated multi-source strikes that crack a
+    // heavily-defended target no single planet could take alone (combined waves
+    // timed to co-arrive). Against takeable targets it is byte-for-byte producer,
+    // so this is a pure capability add — it only differs when a defended target
+    // makes a combined strike both possible and safe (margin-checked, re-timed).
+    "producer_coordinated",
     "producer_conservative",
     "producer_aggressive_economist",
     "producer_swarm",
