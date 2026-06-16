@@ -19,11 +19,11 @@ use std::collections::HashMap;
 
 use crate::env::{OrbitEnv, StepCaches};
 use crate::rule_agents::producer::{
-    adaptive_config, build_garrison_status, build_positions, build_target_shortlist, capture_floor,
-    estimate_existing_arrivals, intercept_angle, safe_drain, Producer, ProducerConfig,
-    ProducerVariant,
+    adaptive_config, build_garrison_status, build_positions, build_target_shortlist,
+    capture_floor, cheap_enemy_pressure, estimate_existing_arrivals, intercept_angle, safe_drain,
+    Producer, ProducerConfig, ProducerVariant,
 };
-use crate::rule_agents::RuleAgent;
+use crate::rule_agents::{fleet_speed, RuleAgent};
 
 /// Combined spare must clear the floor by this factor before committing.
 const SAFETY: f64 = 1.15;
@@ -31,6 +31,12 @@ const SAFETY: f64 = 1.15;
 const MAX_COMMIT: f64 = 1.30;
 const MIN_SOURCES: usize = 2;
 const MAX_SOURCES: usize = 3;
+/// A strike is abandoned if any attacking planet, after sending its share, would
+/// be left with fewer ships than this fraction of the enemy pressure that can
+/// reach it — i.e. it would be too weak to survive the counter-attack. This is
+/// what keeps the (otherwise net-negative) combined strike from trading an
+/// enemy capture for the loss of the now-stripped attackers.
+const GUARD_FACTOR: f64 = 0.85;
 
 pub struct ProducerPhalanx {
     variant: ProducerVariant,
@@ -93,6 +99,9 @@ impl RuleAgent for ProducerPhalanx {
             for &s in &sources {
                 spare[s] = safe_drain(&status, s, env.planets[s].ships, h, player).max(0.0);
             }
+            // Per-planet enemy pressure (force that can reach it within horizon),
+            // used to veto strikes that would strip an attacker below survivable.
+            let pressure = cheap_enemy_pressure(env, player, &positions, h as f64);
 
             for &t in &targets {
                 if t >= status.owner.len() || env.planets[t].owner == player as i32 {
@@ -177,6 +186,27 @@ impl RuleAgent for ProducerPhalanx {
                     }
                 }
                 if !ok || verified.len() < MIN_SOURCES {
+                    continue;
+                }
+
+                // Vulnerability guard: abandon the strike if any attacker would be
+                // left too weak to survive the enemy pressure that can reach it.
+                // Without this the strike trades an enemy capture for losing the
+                // stripped attackers against a strong opponent (the measured 0-6-4
+                // regression vs lite). The struck target `t` is being captured, so
+                // it won't counter-attack — subtract its own contribution to each
+                // attacker's pressure before testing.
+                let tp = &env.planets[t];
+                let t_reach = (fleet_speed(tp.ships.max(1.0)) * h as f64).max(1e-6);
+                let unsafe_strike = verified.iter().any(|&(s, _angle, give)| {
+                    let sp = &env.planets[s];
+                    let dts = ((tp.x - sp.x).powi(2) + (tp.y - sp.y).powi(2)).sqrt();
+                    let t_contrib = tp.ships * (1.0 - dts / t_reach).max(0.0);
+                    let adj_pressure = (pressure[s] - t_contrib).max(0.0);
+                    let remaining = (sp.ships - give).max(0.0);
+                    remaining < GUARD_FACTOR * adj_pressure
+                });
+                if unsafe_strike {
                     continue;
                 }
 

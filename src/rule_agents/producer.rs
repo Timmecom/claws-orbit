@@ -1041,7 +1041,7 @@ pub(crate) fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize
     }
 }
 
-fn cheap_enemy_pressure(
+pub(crate) fn cheap_enemy_pressure(
     env: &OrbitEnv,
     player: usize,
     positions: &[Vec<(f64, f64)>],
