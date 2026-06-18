@@ -39,6 +39,13 @@ pub(crate) struct ProducerConfig {
     max_regroup_sources_per_lane: usize,
     max_regroup_targets_per_source: usize,
     regroup_time_penalty_weight: f64,
+    /// Warden "don't capture what you can't hold": when true, a capture is
+    /// skipped if its target could be retaken immediately (post-capture holding
+    /// force < `hold_guard` * the enemy pressure that can still reach it).
+    /// Default false, so every pre-existing variant is byte-for-byte unaffected.
+    require_holdable: bool,
+    /// Holding-force safety factor used when `require_holdable` is set.
+    hold_guard: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,6 +84,12 @@ pub enum ProducerVariant {
     /// Aggressive economist: same split at max tempo + short horizon — fastest
     /// possible neutral land-grab with a mid enemy bar.
     AggressiveEconomist,
+    /// Warden: the FFA "don't lose a planet" doctrine. Phase-switched at runtime
+    /// (see warden_config): TURTLE early/contested (defensive economist, only
+    /// capture what is safely holdable, anti-leader), then STRIKE once the
+    /// position is secure AND a mobile ship surplus has banked (aggressive
+    /// economist, still holdable-only). Built for 4-player.
+    Warden,
 }
 
 fn adapt_env_f64(key: &str, default: f64) -> f64 {
@@ -126,6 +139,57 @@ pub(crate) fn adaptive_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
     ProducerConfig::for_variant_players(variant, env.num_agents)
 }
 
+/// Resolve the Warden variant's config from cheap live state — the 4-player
+/// "don't lose a planet" doctrine, in two phases:
+///   * TURTLE (default): defensive economist + anti-leader, capturing only what
+///     is safely holdable. The point is to never get punished for losing a
+///     planet you paid to take.
+///   * STRIKE: once every owned planet is secure (its garrison covers the enemy
+///     pressure that can reach it) AND a real mobile surplus has banked, flip to
+///     aggressive-economist tempo to expand fast — still holdable-only, so the
+///     land grab does not hand planets back.
+/// The "moment" to strike is therefore derived, not timed: security + surplus.
+/// Thresholds are env-tunable (WARDEN_SECURE, WARDEN_STRIKE, WARDEN_HOLD).
+pub(crate) fn warden_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
+    let n = env.num_agents.min(4);
+    let h = ProducerConfig::balanced(env.num_agents).horizon;
+    let positions = build_positions(env, h);
+    let pressure = cheap_enemy_pressure(env, player, &positions, h as f64);
+
+    let secure_guard = adapt_env_f64("WARDEN_SECURE", 1.0);
+    let mut secure = true;
+    let mut surplus = 0.0;
+    let mut my_prod = 0.0;
+    for (i, p) in env.planets.iter().enumerate() {
+        if p.owner == player as i32 {
+            my_prod += p.production;
+            if p.ships < pressure[i] * secure_guard {
+                secure = false; // a planet is at risk — stay home and defend
+            }
+            surplus += (p.ships - pressure[i]).max(0.0);
+        }
+    }
+
+    // The moment: secure AND enough banked mobile force to wage expansion
+    // (absolute floor, scaled by our own economy so richer boards demand more).
+    let strike_floor = adapt_env_f64("WARDEN_STRIKE", 25.0).max(1.0);
+    let strike = secure && surplus >= strike_floor.max(my_prod * 4.0);
+
+    let base = if strike {
+        ProducerVariant::AggressiveEconomist
+    } else {
+        ProducerVariant::DefensiveEconomist
+    };
+    let mut config = ProducerConfig::for_variant_players(base, env.num_agents);
+    config.require_holdable = true;
+    config.hold_guard = adapt_env_f64("WARDEN_HOLD", 1.0);
+    if n >= 3 {
+        // Free-for-all: never feed whoever is ahead.
+        config.leader_aversion = config.leader_aversion.max(0.35);
+    }
+    config
+}
+
 impl ProducerConfig {
     fn balanced(player_count: usize) -> Self {
         let mut config = Self {
@@ -144,6 +208,8 @@ impl ProducerConfig {
             max_regroup_sources_per_lane: 6,
             max_regroup_targets_per_source: 7,
             regroup_time_penalty_weight: 1e-3,
+            require_holdable: false,
+            hold_guard: 1.0,
         };
         if player_count >= 4 {
             config.horizon = 13;
@@ -158,9 +224,9 @@ impl ProducerConfig {
     pub(crate) fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
         let mut config = Self::balanced(player_count);
         match variant {
-            // Adaptive resolves its config at runtime (see adaptive_config);
-            // the static form is just the balanced baseline.
-            ProducerVariant::Balanced | ProducerVariant::Adaptive => {}
+            // Adaptive and Warden resolve their config at runtime (see
+            // adaptive_config / warden_config); the static form is the baseline.
+            ProducerVariant::Balanced | ProducerVariant::Adaptive | ProducerVariant::Warden => {}
             ProducerVariant::Blitz => {
                 config.horizon = if player_count >= 4 { 9 } else { 11 };
                 config.max_sources_per_lane = if player_count >= 4 { 7 } else { 16 };
@@ -366,10 +432,10 @@ impl RuleAgent for Producer {
         self.last_step = Some(env.step_count);
         self.reconcile_pending(env);
         let player = player_id as usize;
-        let config = if matches!(self.variant, ProducerVariant::Adaptive) {
-            adaptive_config(env, player)
-        } else {
-            ProducerConfig::for_variant_players(self.variant, env.num_agents)
+        let config = match self.variant {
+            ProducerVariant::Adaptive => adaptive_config(env, player),
+            ProducerVariant::Warden => warden_config(env, player),
+            _ => ProducerConfig::for_variant_players(self.variant, env.num_agents),
         };
         let h = config.horizon;
         let p_count = env.planets.len();
@@ -587,6 +653,15 @@ fn plan_lite_waves(
         return Vec::new();
     }
 
+    // Warden "don't capture what you can't hold": enemy reach to each planet,
+    // used below to reject captures of targets that would be immediately
+    // retaken. Gated by `require_holdable` so other variants pay nothing.
+    let hold_pressure = if config.require_holdable {
+        Some(cheap_enemy_pressure(env, player, positions, config.horizon as f64))
+    } else {
+        None
+    };
+
     let mut candidates = Vec::with_capacity(sources.len() * targets.len());
     for (target_short, &target_idx) in targets.iter().enumerate() {
         let target_is_mine = env.planets[target_idx].owner == player as i32;
@@ -620,6 +695,19 @@ fn plan_lite_waves(
             let floor = capture_floor(status, target_idx, k_arr, player);
             if ships < floor {
                 continue;
+            }
+            // Holdability: the force we keep on the target right after capture
+            // (arrivals minus the defenders consumed) plus a few ticks of its own
+            // production must cover the enemy pressure that can still reach it,
+            // or we are paying to capture a planet we will promptly lose.
+            if let Some(ref pr) = hold_pressure {
+                if !target_is_mine {
+                    let hold_force =
+                        (ships - floor + 1.0).max(0.0) + env.planets[target_idx].production * 3.0;
+                    if hold_force < pr[target_idx] * config.hold_guard {
+                        continue;
+                    }
+                }
             }
             let score = score_candidate(
                 env, status, source_idx, target_idx, ships, eta, player, config.leader_aversion,

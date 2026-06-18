@@ -60,6 +60,7 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         "producer_wide" => Box::new(producer::Producer::new(producer::ProducerVariant::Wide)),
         "producer_coordinated" => Box::new(producer_coordinated::ProducerCoordinated::new(producer::ProducerVariant::default())),
         "producer_phalanx" => Box::new(producer_phalanx::ProducerPhalanx::new(producer::ProducerVariant::default())),
+        "producer_warden" => Box::new(producer::Producer::new(producer::ProducerVariant::Warden)),
         "producer_vulture" => Box::new(producer::Producer::new(producer::ProducerVariant::Vulture)),
         "producer_landgrab" => {
             Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
