@@ -5,6 +5,9 @@ pub mod greedy_expand;
 pub mod penguin;
 pub mod pressure;
 pub mod producer;
+pub mod producer_coordinated;
+pub mod producer_phalanx;
+pub mod search_producer;
 pub mod v2_ported;
 
 use std::cmp::Ordering;
@@ -55,6 +58,37 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
             producer::ProducerVariant::Conservative,
         )),
         "producer_wide" => Box::new(producer::Producer::new(producer::ProducerVariant::Wide)),
+        "producer_coordinated" => Box::new(producer_coordinated::ProducerCoordinated::new(producer::ProducerVariant::default())),
+        "producer_phalanx" => Box::new(producer_phalanx::ProducerPhalanx::new(producer::ProducerVariant::default())),
+        "producer_warden" => Box::new(producer::Producer::new(producer::ProducerVariant::Warden)),
+        "producer_vulture" => Box::new(producer::Producer::new(producer::ProducerVariant::Vulture)),
+        "producer_landgrab" => {
+            Box::new(producer::Producer::new(producer::ProducerVariant::Landgrab))
+        }
+        "producer_apex" => Box::new(producer::Producer::new(producer::ProducerVariant::Apex)),
+        "search_producer" => Box::new(search_producer::SearchProducer::default()),
+        "search_producer_full" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Full))
+        }
+        "search_producer_lite_warden" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::LiteWarden))
+        }
+        "search_producer_phalanx" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Phalanx))
+        }
+        "search_producer_lite" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Lite))
+        }
+        "producer_adaptive" => Box::new(producer::Producer::new(producer::ProducerVariant::Adaptive)),
+        "producer_economist" => {
+            Box::new(producer::Producer::new(producer::ProducerVariant::Economist))
+        }
+        "producer_defensive_economist" => Box::new(producer::Producer::new(
+            producer::ProducerVariant::DefensiveEconomist,
+        )),
+        "producer_aggressive_economist" => Box::new(producer::Producer::new(
+            producer::ProducerVariant::AggressiveEconomist,
+        )),
         "greedy_expand" => Box::new(greedy_expand::GreedyExpand),
         // V2-ported rule agents
         "noop" => Box::new(v2_ported::Noop),

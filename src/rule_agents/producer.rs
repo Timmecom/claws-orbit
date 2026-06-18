@@ -12,20 +12,40 @@ const LAUNCH_SURFACE_OFFSET: f64 = 0.1;
 const TARGET_HIT_SURFACE_OFFSET: f64 = 0.0;
 
 #[derive(Clone, Copy)]
-struct ProducerConfig {
-    horizon: usize,
+pub(crate) struct ProducerConfig {
+    pub(crate) horizon: usize,
     max_sources_per_lane: usize,
-    max_offensive_targets: usize,
-    max_defensive_targets: usize,
+    pub(crate) max_offensive_targets: usize,
+    pub(crate) max_defensive_targets: usize,
     max_waves_per_turn: usize,
     roi_threshold: f64,
-    min_ships_to_launch: f64,
+    /// Optional separate ROI bar for capturing *neutral* planets. When `None`
+    /// (every pre-existing variant) neutral targets use `roi_threshold` like
+    /// everything else, so baselines are byte-for-byte unchanged. When `Some`,
+    /// neutral expansion uses this bar while enemy/defense targets keep
+    /// `roi_threshold` — letting a variant "expand cheaply, attack only when
+    /// very profitable", the FFA-optimal split.
+    neutral_roi_threshold: Option<f64>,
+    pub(crate) min_ships_to_launch: f64,
+    /// FFA anti-leader pressure. 0.0 (every pre-existing variant) weights each
+    /// opponent's value-delta equally in score_candidate, so behaviour is
+    /// unchanged. When > 0, opponents are weighted by their relative strength,
+    /// so the planner prefers moves that deny/attack whoever is ahead and
+    /// avoids moves that feed them — the canonical way to win a free-for-all.
+    leader_aversion: f64,
     enable_regroup: bool,
     max_regroup_time: f64,
     regroup_pressure_delta_min: f64,
     max_regroup_sources_per_lane: usize,
     max_regroup_targets_per_source: usize,
     regroup_time_penalty_weight: f64,
+    /// Warden "don't capture what you can't hold": when true, a capture is
+    /// skipped if its target could be retaken immediately (post-capture holding
+    /// force < `hold_guard` * the enemy pressure that can still reach it).
+    /// Default false, so every pre-existing variant is byte-for-byte unaffected.
+    require_holdable: bool,
+    /// Holding-force safety factor used when `require_holdable` is set.
+    hold_guard: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,6 +58,136 @@ pub enum ProducerVariant {
     Fortress,
     Conservative,
     Wide,
+    // --- 4p-focused additions (FFA: attacking is a negative externality) ---
+    /// Sharpened Conservative: keep the turtle/banking core but relax just
+    /// enough to recover the cheap neutral expansion and finishing-kills the
+    /// over-passive Conservative leaves on the table.
+    Vulture,
+    /// Sharpened Swarm: keep the flood tempo for expansion but stop bleeding
+    /// tiny fleets into contested fights that only feed the other two players.
+    Landgrab,
+    /// Apex: economist economy (cheap neutrals, dear attacks) + explicit
+    /// anti-leader pressure. Built to dominate the 4p free-for-all.
+    Apex,
+    /// Adaptive: a single fast policy that picks its config at runtime from
+    /// cheap state (game phase, own lead, board richness). Distils the
+    /// SearchProducer teacher's switching tilts (early economy, balance
+    /// mid-game, protect when ahead, gamble when behind) without any rollout.
+    Adaptive,
+    /// Split-ROI economist — the pure FFA policy: grab every profitable
+    /// neutral (low neutral bar) but only attack enemies when it's a steal
+    /// (high enemy bar). Best-of-both: Swarm economy + Conservative restraint.
+    Economist,
+    /// Defensive economist: same split, tilted to survive a focus-fire — more
+    /// defense, longer horizon, readier regroup, larger banked reserves.
+    DefensiveEconomist,
+    /// Aggressive economist: same split at max tempo + short horizon — fastest
+    /// possible neutral land-grab with a mid enemy bar.
+    AggressiveEconomist,
+    /// Warden: the FFA "don't lose a planet" doctrine. Phase-switched at runtime
+    /// (see warden_config): TURTLE early/contested (defensive economist, only
+    /// capture what is safely holdable, anti-leader), then STRIKE once the
+    /// position is secure AND a mobile ship surplus has banked (aggressive
+    /// economist, still holdable-only). Built for 4-player.
+    Warden,
+}
+
+fn adapt_env_f64(key: &str, default: f64) -> f64 {
+    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+
+/// Resolve the Adaptive variant's config from cheap live state. Distils the
+/// SearchProducer teacher's switching tilts into a single fast policy:
+///   * early game  -> aggressive economy (grab production fast),
+///   * behind late -> swarm tempo (gamble to catch up),
+///   * ahead  late -> conservative (protect the lead),
+///   * otherwise   -> landgrab economy (cheap expansion).
+/// Thresholds are env-tunable (ADAPT_EARLY, ADAPT_LEAD) for fast iteration.
+pub(crate) fn adaptive_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
+    let n = env.num_agents.min(4);
+    let mut strength = [0.0f64; 4];
+    for p in &env.planets {
+        if p.owner >= 0 && (p.owner as usize) < n {
+            strength[p.owner as usize] += p.ships + 8.0 * p.production;
+        }
+    }
+    for f in &env.fleets {
+        if f.owner >= 0 && (f.owner as usize) < n {
+            strength[f.owner as usize] += f.ships;
+        }
+    }
+    let me = strength[player];
+    let best_opp = (0..n)
+        .filter(|&s| s != player)
+        .map(|s| strength[s])
+        .fold(0.0, f64::max);
+    let rel_lead = (me - best_opp) / (me + best_opp + 1.0);
+    let step = env.step_count as f64;
+
+    let early = adapt_env_f64("ADAPT_EARLY", 40.0);
+    let lead_thr = adapt_env_f64("ADAPT_LEAD", 0.05);
+
+    let variant = if step < early {
+        ProducerVariant::AggressiveEconomist
+    } else if rel_lead > lead_thr {
+        ProducerVariant::Conservative
+    } else if rel_lead < -lead_thr {
+        ProducerVariant::Swarm
+    } else {
+        ProducerVariant::Landgrab
+    };
+    ProducerConfig::for_variant_players(variant, env.num_agents)
+}
+
+/// Resolve the Warden variant's config from cheap live state — the 4-player
+/// "don't lose a planet" doctrine, in two phases:
+///   * TURTLE (default): defensive economist + anti-leader, capturing only what
+///     is safely holdable. The point is to never get punished for losing a
+///     planet you paid to take.
+///   * STRIKE: once every owned planet is secure (its garrison covers the enemy
+///     pressure that can reach it) AND a real mobile surplus has banked, flip to
+///     aggressive-economist tempo to expand fast — still holdable-only, so the
+///     land grab does not hand planets back.
+/// The "moment" to strike is therefore derived, not timed: security + surplus.
+/// Thresholds are env-tunable (WARDEN_SECURE, WARDEN_STRIKE, WARDEN_HOLD).
+pub(crate) fn warden_config(env: &OrbitEnv, player: usize) -> ProducerConfig {
+    let n = env.num_agents.min(4);
+    let h = ProducerConfig::balanced(env.num_agents).horizon;
+    let positions = build_positions(env, h);
+    let pressure = cheap_enemy_pressure(env, player, &positions, h as f64);
+
+    let secure_guard = adapt_env_f64("WARDEN_SECURE", 1.0);
+    let mut secure = true;
+    let mut surplus = 0.0;
+    let mut my_prod = 0.0;
+    for (i, p) in env.planets.iter().enumerate() {
+        if p.owner == player as i32 {
+            my_prod += p.production;
+            if p.ships < pressure[i] * secure_guard {
+                secure = false; // a planet is at risk — stay home and defend
+            }
+            surplus += (p.ships - pressure[i]).max(0.0);
+        }
+    }
+
+    // The moment: secure AND enough banked mobile force to wage expansion
+    // (absolute floor, scaled by our own economy so richer boards demand more).
+    let strike_floor = adapt_env_f64("WARDEN_STRIKE", 25.0).max(1.0);
+    let strike = secure && surplus >= strike_floor.max(my_prod * 4.0);
+
+    let base = if strike {
+        ProducerVariant::AggressiveEconomist
+    } else {
+        ProducerVariant::DefensiveEconomist
+    };
+    let mut config = ProducerConfig::for_variant_players(base, env.num_agents);
+    config.require_holdable = true;
+    config.hold_guard = adapt_env_f64("WARDEN_HOLD", 1.0);
+    if n >= 3 {
+        // Free-for-all: never feed whoever is ahead.
+        config.leader_aversion = config.leader_aversion.max(0.35);
+    }
+    config
 }
 
 impl ProducerConfig {
@@ -49,13 +199,17 @@ impl ProducerConfig {
             max_defensive_targets: 4,
             max_waves_per_turn: 6,
             roi_threshold: 1.5,
+            neutral_roi_threshold: None,
             min_ships_to_launch: 4.0,
+            leader_aversion: 0.0,
             enable_regroup: true,
             max_regroup_time: 7.0,
             regroup_pressure_delta_min: 0.25,
             max_regroup_sources_per_lane: 6,
             max_regroup_targets_per_source: 7,
             regroup_time_penalty_weight: 1e-3,
+            require_holdable: false,
+            hold_guard: 1.0,
         };
         if player_count >= 4 {
             config.horizon = 13;
@@ -67,10 +221,12 @@ impl ProducerConfig {
         config
     }
 
-    fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
+    pub(crate) fn for_variant_players(variant: ProducerVariant, player_count: usize) -> Self {
         let mut config = Self::balanced(player_count);
         match variant {
-            ProducerVariant::Balanced => {}
+            // Adaptive and Warden resolve their config at runtime (see
+            // adaptive_config / warden_config); the static form is the baseline.
+            ProducerVariant::Balanced | ProducerVariant::Adaptive | ProducerVariant::Warden => {}
             ProducerVariant::Blitz => {
                 config.horizon = if player_count >= 4 { 9 } else { 11 };
                 config.max_sources_per_lane = if player_count >= 4 { 7 } else { 16 };
@@ -128,15 +284,89 @@ impl ProducerConfig {
                 config.max_regroup_sources_per_lane = if player_count >= 4 { 8 } else { 10 };
                 config.max_regroup_targets_per_source = if player_count >= 4 { 10 } else { 10 };
             }
+            ProducerVariant::Vulture => {
+                config.horizon = if player_count >= 4 { 15 } else { 19 };
+                config.max_sources_per_lane = if player_count >= 4 { 6 } else { 10 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 10 };
+                config.max_defensive_targets = if player_count >= 4 { 3 } else { 5 };
+                config.max_waves_per_turn = 5;
+                config.roi_threshold = if player_count >= 4 { 1.9 } else { 2.0 };
+                config.min_ships_to_launch = 6.0;
+                config.regroup_pressure_delta_min = 0.3;
+            }
+            ProducerVariant::Landgrab => {
+                config.horizon = if player_count >= 4 { 12 } else { 16 };
+                config.max_sources_per_lane = if player_count >= 4 { 9 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 12 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 10;
+                config.roi_threshold = if player_count >= 4 { 1.15 } else { 1.1 };
+                config.min_ships_to_launch = 3.0;
+            }
+            ProducerVariant::Economist => {
+                config.horizon = if player_count >= 4 { 14 } else { 18 };
+                config.max_sources_per_lane = if player_count >= 4 { 8 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 10 } else { 14 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 8;
+                config.roi_threshold = 2.2; // high bar for enemy/defense targets
+                config.neutral_roi_threshold = Some(1.0); // grab profitable neutrals
+                config.min_ships_to_launch = 3.0;
+            }
+            ProducerVariant::DefensiveEconomist => {
+                config.horizon = if player_count >= 4 { 16 } else { 20 };
+                config.max_sources_per_lane = if player_count >= 4 { 7 } else { 12 };
+                config.max_offensive_targets = if player_count >= 4 { 8 } else { 12 };
+                config.max_defensive_targets = if player_count >= 4 { 4 } else { 6 };
+                config.max_waves_per_turn = 6;
+                config.roi_threshold = 2.4;
+                config.neutral_roi_threshold = Some(1.05);
+                config.min_ships_to_launch = 5.0;
+                config.regroup_pressure_delta_min = 0.18;
+                config.max_regroup_time = if player_count >= 4 { 8.0 } else { 10.0 };
+            }
+            ProducerVariant::Apex => {
+                config.horizon = if player_count >= 4 { 14 } else { 18 };
+                config.max_sources_per_lane = if player_count >= 4 { 9 } else { 14 };
+                config.max_offensive_targets = if player_count >= 4 { 10 } else { 14 };
+                config.max_defensive_targets = 3;
+                config.max_waves_per_turn = 9;
+                config.roi_threshold = 1.8; // dear enemy/defense bar
+                config.neutral_roi_threshold = Some(1.0); // cheap neutral land-grab
+                config.min_ships_to_launch = 3.0;
+                // TUNING HOOK: APEX_LA / APEX_NROI / APEX_EROI env overrides let
+                // us sweep without rebuilding; remove once the config is frozen.
+                config.leader_aversion = if player_count >= 4 {
+                    std::env::var("APEX_LA").ok().and_then(|s| s.parse().ok()).unwrap_or(0.7)
+                } else {
+                    0.0
+                };
+                if let Some(n) = std::env::var("APEX_NROI").ok().and_then(|s| s.parse().ok()) {
+                    config.neutral_roi_threshold = Some(n);
+                }
+                if let Some(e) = std::env::var("APEX_EROI").ok().and_then(|s| s.parse().ok()) {
+                    config.roi_threshold = e;
+                }
+            }
+            ProducerVariant::AggressiveEconomist => {
+                config.horizon = if player_count >= 4 { 11 } else { 15 };
+                config.max_sources_per_lane = if player_count >= 4 { 10 } else { 16 };
+                config.max_offensive_targets = if player_count >= 4 { 12 } else { 16 };
+                config.max_defensive_targets = 2;
+                config.max_waves_per_turn = 12;
+                config.roi_threshold = 1.8; // mid enemy bar
+                config.neutral_roi_threshold = Some(0.85);
+                config.min_ships_to_launch = 2.0;
+            }
         }
         config
     }
 }
 
 #[derive(Clone)]
-struct GarrisonStatus {
-    owner: Vec<Vec<i32>>,
-    ships: Vec<Vec<f64>>,
+pub(crate) struct GarrisonStatus {
+    pub(crate) owner: Vec<Vec<i32>>,
+    pub(crate) ships: Vec<Vec<f64>>,
     pre_owner: Vec<Vec<i32>>,
     pre_ships: Vec<Vec<f64>>,
     arrivals: Vec<Vec<[f64; 4]>>,
@@ -202,7 +432,11 @@ impl RuleAgent for Producer {
         self.last_step = Some(env.step_count);
         self.reconcile_pending(env);
         let player = player_id as usize;
-        let config = ProducerConfig::for_variant_players(self.variant, env.num_agents);
+        let config = match self.variant {
+            ProducerVariant::Adaptive => adaptive_config(env, player),
+            ProducerVariant::Warden => warden_config(env, player),
+            _ => ProducerConfig::for_variant_players(self.variant, env.num_agents),
+        };
         let h = config.horizon;
         let p_count = env.planets.len();
         if p_count == 0 || caches.mine[player].is_empty() {
@@ -273,7 +507,7 @@ impl Producer {
     }
 }
 
-fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
+pub(crate) fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
     let mut positions = vec![vec![(0.0, 0.0); env.planets.len()]; h + 1];
     for k in 0..=h {
         for (i, p) in env.planets.iter().enumerate() {
@@ -287,7 +521,7 @@ fn build_positions(env: &OrbitEnv, h: usize) -> Vec<Vec<(f64, f64)>> {
     positions
 }
 
-fn estimate_existing_arrivals(
+pub(crate) fn estimate_existing_arrivals(
     env: &OrbitEnv,
     player: usize,
     positions: &[Vec<(f64, f64)>],
@@ -337,7 +571,7 @@ fn estimate_existing_arrivals(
     arrivals
 }
 
-fn build_garrison_status(
+pub(crate) fn build_garrison_status(
     env: &OrbitEnv,
     alive: &[Vec<bool>],
     arrivals: &[Vec<[f64; 4]>],
@@ -419,6 +653,15 @@ fn plan_lite_waves(
         return Vec::new();
     }
 
+    // Warden "don't capture what you can't hold": enemy reach to each planet,
+    // used below to reject captures of targets that would be immediately
+    // retaken. Gated by `require_holdable` so other variants pay nothing.
+    let hold_pressure = if config.require_holdable {
+        Some(cheap_enemy_pressure(env, player, positions, config.horizon as f64))
+    } else {
+        None
+    };
+
     let mut candidates = Vec::with_capacity(sources.len() * targets.len());
     for (target_short, &target_idx) in targets.iter().enumerate() {
         let target_is_mine = env.planets[target_idx].owner == player as i32;
@@ -453,7 +696,22 @@ fn plan_lite_waves(
             if ships < floor {
                 continue;
             }
-            let score = score_candidate(env, status, source_idx, target_idx, ships, eta, player);
+            // Holdability: the force we keep on the target right after capture
+            // (arrivals minus the defenders consumed) plus a few ticks of its own
+            // production must cover the enemy pressure that can still reach it,
+            // or we are paying to capture a planet we will promptly lose.
+            if let Some(ref pr) = hold_pressure {
+                if !target_is_mine {
+                    let hold_force =
+                        (ships - floor + 1.0).max(0.0) + env.planets[target_idx].production * 3.0;
+                    if hold_force < pr[target_idx] * config.hold_guard {
+                        continue;
+                    }
+                }
+            }
+            let score = score_candidate(
+                env, status, source_idx, target_idx, ships, eta, player, config.leader_aversion,
+            );
             candidates.push(Candidate {
                 source_idx,
                 target_idx,
@@ -468,7 +726,7 @@ fn plan_lite_waves(
     greedy_select(env, player, candidates, targets.len(), config)
 }
 
-fn build_target_shortlist(
+pub(crate) fn build_target_shortlist(
     env: &OrbitEnv,
     player: usize,
     _caches: &StepCaches,
@@ -542,8 +800,16 @@ fn greedy_select(
     for _ in 0..config.max_waves_per_turn {
         let mut best: Option<&Candidate> = None;
         for cand in &candidates {
+            // Neutral expansion may use a separate (typically lower) ROI bar;
+            // enemy attacks and defense always use roi_threshold. When
+            // neutral_roi_threshold is None this is exactly roi_threshold, so
+            // pre-existing variants are unaffected.
+            let roi_bar = match config.neutral_roi_threshold {
+                Some(n) if !cand.is_defense && env.planets[cand.target_idx].owner < 0 => n,
+                _ => config.roi_threshold,
+            };
             if !cand.score.is_finite()
-                || cand.score <= config.roi_threshold
+                || cand.score <= roi_bar
                 || target_taken[cand.target_short]
                 || cand.ships > source_budget[cand.source_idx]
                 || used_src[cand.target_idx]
@@ -672,7 +938,7 @@ fn plan_regroup(
     entries
 }
 
-fn candidate_indices(
+pub(crate) fn candidate_indices(
     env: &OrbitEnv,
     player: usize,
     mask: &[bool],
@@ -703,6 +969,7 @@ fn score_candidate(
     ships: f64,
     eta: f64,
     player: usize,
+    leader_aversion: f64,
 ) -> f64 {
     let player_count = env.num_agents.min(4);
     let base_source = flow_terms_planet(env, status, source_idx);
@@ -734,10 +1001,35 @@ fn score_candidate(
         net_delta[a] = prod_delta - combat_delta;
     }
     let me = net_delta[player];
-    let opp: f64 = (0..player_count)
-        .filter(|&a| a != player)
-        .map(|a| net_delta[a])
-        .sum();
+    let opp: f64 = if leader_aversion > 0.0 {
+        // Weight each opponent's delta by their relative strength so denying /
+        // attacking the leader counts more and feeding them is penalised more.
+        let mut strength = [0.0f64; 4];
+        for p in &env.planets {
+            if p.owner >= 0 && (p.owner as usize) < 4 {
+                strength[p.owner as usize] += p.ships + 4.0 * p.production;
+            }
+        }
+        let n_opp = (player_count - 1).max(1) as f64;
+        let mean_opp: f64 =
+            (0..player_count).filter(|&a| a != player).map(|a| strength[a]).sum::<f64>() / n_opp;
+        (0..player_count)
+            .filter(|&a| a != player)
+            .map(|a| {
+                let w = if mean_opp > 0.0 {
+                    1.0 + leader_aversion * (strength[a] / mean_opp - 1.0)
+                } else {
+                    1.0
+                };
+                w * net_delta[a]
+            })
+            .sum()
+    } else {
+        (0..player_count)
+            .filter(|&a| a != player)
+            .map(|a| net_delta[a])
+            .sum()
+    };
     me - opp
 }
 
@@ -812,7 +1104,7 @@ fn flow_terms_planet(env: &OrbitEnv, status: &GarrisonStatus, pi: usize) -> ([f6
     (produced, combat_lost)
 }
 
-fn safe_drain(
+pub(crate) fn safe_drain(
     status: &GarrisonStatus,
     source_idx: usize,
     source_ships: f64,
@@ -829,7 +1121,7 @@ fn safe_drain(
     min_slack.min(source_ships).max(0.0)
 }
 
-fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: usize) -> f64 {
+pub(crate) fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: usize) -> f64 {
     if status.owner[target_idx][k] == player as i32 {
         1.0
     } else {
@@ -837,7 +1129,7 @@ fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: u
     }
 }
 
-fn cheap_enemy_pressure(
+pub(crate) fn cheap_enemy_pressure(
     env: &OrbitEnv,
     player: usize,
     positions: &[Vec<(f64, f64)>],
@@ -875,7 +1167,7 @@ fn min_future_dist(positions: &[Vec<(f64, f64)>], a: usize, b: usize, h: usize) 
         .fold(f64::INFINITY, f64::min)
 }
 
-fn intercept_angle(
+pub(crate) fn intercept_angle(
     env: &OrbitEnv,
     player: usize,
     source_idx: usize,
