@@ -76,3 +76,4 @@ board_analysis/*_progress.txt
 board_analysis/config_ab_run.log
 board_analysis/config_ab_progress.tsv
 coordtest.txt
+warden_ab.log

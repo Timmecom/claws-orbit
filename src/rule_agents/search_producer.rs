@@ -66,6 +66,18 @@ const PHALANX_CANDIDATES: &[&str] = &[
     "producer_fortress",
 ];
 
+/// Lite preset plus the 4p don't-lose doctrine (`producer_warden`) as an extra
+/// candidate the rollout may adopt when it projects best.
+const LITE_WARDEN_CANDIDATES: &[&str] = &[
+    "producer_coordinated",
+    "producer_conservative",
+    "producer_aggressive_economist",
+    "producer_swarm",
+    "producer_landgrab",
+    "producer_fortress",
+    "producer_warden",
+];
+
 fn env_usize(key: &str, default: usize) -> usize {
     std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
 }
@@ -91,6 +103,10 @@ pub enum SearchMode {
     /// multi-source combined strikes). The search's rollout vets each plan, so a
     /// combined strike is only played when it actually projects better.
     Phalanx,
+    /// Lite plus `producer_warden` (the 4p don't-lose-a-planet doctrine) as an
+    /// extra candidate, so the rollout can adopt the warden plan when it projects
+    /// best (expected mainly in 4-player). 2p falls back to the same lite plans.
+    LiteWarden,
 }
 
 impl SearchProducer {
@@ -100,11 +116,14 @@ impl SearchProducer {
     fn def_look(&self) -> usize {
         match self.mode {
             SearchMode::Full => 90,
-            SearchMode::Lite | SearchMode::Phalanx => 40,
+            SearchMode::Lite | SearchMode::Phalanx | SearchMode::LiteWarden => 40,
         }
     }
     fn def_lite(&self) -> bool {
-        matches!(self.mode, SearchMode::Lite | SearchMode::Phalanx)
+        matches!(
+            self.mode,
+            SearchMode::Lite | SearchMode::Phalanx | SearchMode::LiteWarden
+        )
     }
 }
 
@@ -367,6 +386,7 @@ impl RuleAgent for SearchProducer {
             // by the perturbations, so lite is much faster for little quality loss.
             let set: &[&str] = match self.mode {
                 SearchMode::Phalanx => PHALANX_CANDIDATES,
+                SearchMode::LiteWarden => LITE_WARDEN_CANDIDATES,
                 _ if lite => LITE_CANDIDATES,
                 _ => CANDIDATES,
             };

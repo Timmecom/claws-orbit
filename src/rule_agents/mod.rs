@@ -70,6 +70,9 @@ pub fn get_rule_agent(name: &str) -> Box<dyn RuleAgent> {
         "search_producer_full" => {
             Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Full))
         }
+        "search_producer_lite_warden" => {
+            Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::LiteWarden))
+        }
         "search_producer_phalanx" => {
             Box::new(search_producer::SearchProducer::new(search_producer::SearchMode::Phalanx))
         }
