@@ -63,6 +63,7 @@ V3_BOARDSPEC_FEATS = int(orbit_wars_rs.V3_BOARDSPEC_FEATS)
 V3_EXPANSION_FEATS = int(orbit_wars_rs.V3_EXPANSION_FEATS)
 V3_MAX_EXPANSION_CANDIDATES = int(orbit_wars_rs.V3_MAX_EXPANSION_CANDIDATES)
 V3_TARGET_MASK_BLOCK = int(orbit_wars_rs.V3_TARGET_MASK_BLOCK)
+V3_USE_START_AWARE_BOARD_SPEC = bool(orbit_wars_rs.V3_USE_START_AWARE_BOARD_SPEC)
 V3_INVALID_PENALTY = float(orbit_wars_rs.V3_INVALID_PENALTY)
 V3_REWARD_CLIP = float(orbit_wars_rs.V3_REWARD_CLIP)
 
@@ -408,6 +409,10 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         v3_fast_math: bool = False,
         v3_1: bool = False,
         v3_core_only_obs: bool = False,
+        episode_horizon_min: int | None = None,
+        episode_horizon_max: int | None = None,
+        episode_horizon_full_prob: float = 0.0,
+        episode_horizon_seed: int | None = None,
     ):
         obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
         if v3_1:
@@ -428,6 +433,23 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self.v3_fast_math = bool(v3_fast_math)
         self._v3_1 = bool(v3_1)
         self.v3_core_only_obs = bool(v3_core_only_obs)
+        if episode_horizon_min is None and episode_horizon_max is not None:
+            episode_horizon_min = episode_horizon_max
+        if episode_horizon_max is None and episode_horizon_min is not None:
+            episode_horizon_max = episode_horizon_min
+        if episode_horizon_min is not None:
+            if not (1 <= episode_horizon_min <= episode_horizon_max <= 500):
+                raise ValueError("episode horizons must satisfy 1 <= min <= max <= 500")
+        if not (0.0 <= episode_horizon_full_prob <= 1.0):
+            raise ValueError("episode_horizon_full_prob must be in [0, 1]")
+        self._episode_horizon_min = episode_horizon_min
+        self._episode_horizon_max = episode_horizon_max
+        self._episode_horizon_full_prob = float(episode_horizon_full_prob)
+        self._episode_horizon_rng = np.random.default_rng(
+            seed + 120 if episode_horizon_seed is None else episode_horizon_seed
+        )
+        self._episode_steps = np.zeros(num_envs, dtype=np.int64)
+        self._episode_horizons = np.full(num_envs, 500, dtype=np.int64)
         if self.learner_seat_mode not in {"fixed_0", "random_0_1"}:
             raise ValueError("learner_seat_mode must be 'fixed_0' or 'random_0_1'")
         if self.learner_seat_mode == "random_0_1" and self.num_players != 4:
@@ -484,6 +506,66 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._update_opponent_seats()
         if hasattr(self.opponent_fn, "configure_rust_pool"):
             self.opponent_fn.configure_rust_pool(self.env)
+        self._sample_episode_horizons(np.ones(num_envs, dtype=bool))
+
+    def _sample_episode_horizons(self, mask: np.ndarray) -> None:
+        indices = np.flatnonzero(mask)
+        if indices.size == 0:
+            return
+        if self._episode_horizon_min is None:
+            self._episode_horizons[indices] = 500
+            return
+        sampled = self._episode_horizon_rng.integers(
+            self._episode_horizon_min,
+            self._episode_horizon_max + 1,
+            size=indices.size,
+        )
+        if self._episode_horizon_full_prob > 0.0:
+            full = self._episode_horizon_rng.random(indices.size) < self._episode_horizon_full_prob
+            sampled[full] = 500
+        self._episode_horizons[indices] = sampled
+
+    def _apply_episode_horizons(self, obs, rewards, dones, infos):
+        dones = np.asarray(dones, dtype=bool).copy()
+        natural_done = dones.copy()
+        self._episode_steps += 1
+        forced = (~natural_done) & (self._episode_steps >= self._episode_horizons)
+        if np.any(forced):
+            forced_indices = np.flatnonzero(forced)
+            terminal_obs = np.asarray(obs, dtype=np.float32)[forced_indices].copy()
+            reset_result = self.env.reset_indices_seated(
+                forced_indices.tolist(),
+                self._reset_learner_indices,
+                self._cached_needs_v2,
+            )
+            obs = np.asarray(obs, dtype=np.float32).copy()
+            reset_obs = self._learner_obs(reset_result["obs"])
+            obs[forced_indices] = reset_obs[forced_indices]
+            if self._cached_needs_opp_obs:
+                self._opp_obs = np.asarray(reset_result["opp_obs"], dtype=np.float32)
+            if self._cached_needs_v2:
+                self._opp_obs_v2 = np.asarray(reset_result["opp_obs_v2"], dtype=np.float32)
+            for row, i in enumerate(forced_indices):
+                infos[i]["terminal_observation"] = terminal_obs[row]
+                infos[i]["TimeLimit.truncated"] = True
+                infos[i]["is_success"] = False
+                infos[i]["invalid_action_rate"] = 0.0
+                infos[i]["no_op_rate"] = 0.0
+                infos[i]["launches_per_step"] = 0.0
+                infos[i]["planet_captures"] = 0.0
+                infos[i]["planet_losses"] = 0.0
+                infos[i]["curriculum_start"] = bool(self._state_curriculum_loaded_mask[i])
+                infos[i]["mode"] = "2p" if self.num_players == 2 else "4p"
+                self._state_curriculum_loaded_mask[i] = False
+            dones[forced_indices] = True
+            self._learner_indices = self._learner_indices.copy()
+            self._learner_indices[forced_indices] = self._reset_learner_indices[forced_indices]
+            self._update_opponent_seats()
+            self._notify_episode_end(forced)
+        ended = natural_done | forced
+        self._episode_steps[ended] = 0
+        self._sample_episode_horizons(ended)
+        return obs, rewards, dones, infos
 
     def _learner_obs(self, obs: np.ndarray) -> np.ndarray:
         obs = np.asarray(obs, dtype=np.float32)
@@ -543,6 +625,8 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._ep_launches.fill(0)
         self._ep_captures.fill(0)
         self._ep_losses.fill(0)
+        self._episode_steps.fill(0)
+        self._sample_episode_horizons(np.ones(self.num_envs, dtype=bool))
         return self._learner_obs(result["obs"])
 
     def configure_state_curriculum(
@@ -769,7 +853,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return obs, rewards, dones, infos
+            return self._apply_episode_horizons(obs, rewards, dones, infos)
 
         if self.num_players > 1 and self.opponent_fn in (None, "rust_random"):
             result = self.env.step_compile_train_seated_with_random_opponents(
@@ -786,7 +870,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return obs, rewards, dones, infos
+            return self._apply_episode_horizons(obs, rewards, dones, infos)
         
         if self.num_players > 1 and self.opponent_fn == "direct_noop":
             result = self.env.step_compile_train_seated_with_noop_opponents(
@@ -803,7 +887,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return obs, rewards, dones, infos
+            return self._apply_episode_horizons(obs, rewards, dones, infos)
 
         if self.num_players > 1:
             if self._prepared_opp_actions is not None:
@@ -863,7 +947,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                         self._finish_step_seats(dones)
                         infos = self._build_infos(obs, rewards, dones, result)
                         self._notify_episode_end(dones)
-                        return obs, rewards, dones, infos
+                        return self._apply_episode_horizons(obs, rewards, dones, infos)
             if _USE_SPLIT_ACTIONS:
                 need_v2 = self._cached_needs_v2
                 result = self.env.step_compile_train_seated_split_actions(
@@ -885,7 +969,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 self._finish_step_seats(dones)
                 infos = self._build_infos(obs, rewards, dones, result)
                 self._notify_episode_end(dones)
-                return obs, rewards, dones, infos
+                return self._apply_episode_horizons(obs, rewards, dones, infos)
             self._update_opponent_seats()
             self._nn_buf.fill(0.0)
             self._nn_buf[self._env_indices, self._learner_indices] = self._pending_actions
@@ -912,7 +996,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._finish_step_seats(dones)
         infos = self._build_infos(obs, rewards, dones, result)
         self._notify_episode_end(dones)
-        return obs, rewards, dones, infos
+        return self._apply_episode_horizons(obs, rewards, dones, infos)
 
     def _notify_episode_end(self, dones: np.ndarray) -> None:
         if self.num_players > 1 and hasattr(self.opponent_fn, "on_episode_end"):

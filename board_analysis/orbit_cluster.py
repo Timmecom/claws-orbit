@@ -38,6 +38,11 @@ AXIS_FEATURES = {
         "near8_mean_ships",
         "near8_mean_prod",
         "near8_value",
+        "home_production",
+        "home_near10_total_prod",
+        "home_near15_total_prod",
+        "home_near10_value",
+        "home_near15_value",
     ],
     "orbit": [
         "angular_velocity",
@@ -48,6 +53,10 @@ AXIS_FEATURES = {
         "mean_orbital_radius_rotating",
         "mean_tangential_speed",
         "min_static_rot_clearance",
+        "home_is_rotating",
+        "home_orbital_radius",
+        "home_tangential_speed",
+        "home_nearest_orbit_band_clearance",
     ],
     "spatial": [
         "nearest_neutral_dist",
@@ -58,6 +67,16 @@ AXIS_FEATURES = {
         "sun_blocked_frac",
         "accessible_neutral_count",
         "planet_density_mean_nearest",
+        "home_edge_min_dist",
+        "home_edge_max_dist",
+        "home_edge_axis_imbalance",
+        "home_near10_planet_count",
+        "home_near15_planet_count",
+        "home_near10_neutral_count",
+        "home_near15_neutral_count",
+        "home_near15_total_prod",
+        "home_near15_total_ships",
+        "home_near15_value",
     ],
     "comet": [
         "comet_spawn_count",
@@ -255,6 +274,55 @@ def extract_base_features(seed, num_agents=2):
             # Gap between circular orbital bands, excluding planet radii.
             static_rot_clearances.append(abs(rr - sr) - rp[4] - sp[4])
 
+    home_x, home_y = planet_xy(home0)
+    home_left_dist = home_x
+    home_right_dist = BOARD_SIZE - home_x
+    home_top_dist = home_y
+    home_bottom_dist = BOARD_SIZE - home_y
+    home_edge_dists = [
+        home_left_dist,
+        home_right_dist,
+        home_top_dist,
+        home_bottom_dist,
+    ]
+    home_edge_min_dist = min(home_edge_dists)
+    home_edge_max_dist = max(home_edge_dists)
+    home_edge_axis_imbalance = abs(
+        min(home_left_dist, home_right_dist) - min(home_top_dist, home_bottom_dist)
+    )
+
+    home_orbital_radius = orbital_radius(home0)
+    home_is_rotating = 1.0 if is_rotating(home0) else 0.0
+    home_tangential_speed = angular_velocity * home_orbital_radius if home_is_rotating else 0.0
+    home_nearest_orbit_band_clearance = 0.0
+    home_clearances = []
+    for p in planets:
+        if p[0] == home0[0]:
+            continue
+        home_clearances.append(abs(home_orbital_radius - orbital_radius(p)) - home0[4] - p[4])
+    if home_clearances:
+        home_nearest_orbit_band_clearance = float(np.min(home_clearances))
+
+    neighbors10 = []
+    neighbors15 = []
+    neutral_neighbors10 = []
+    neutral_neighbors15 = []
+    for d, p in nearest_planets(home0, [p for p in planets if p[0] != home0[0]], len(planets)):
+        if d <= 10.0:
+            neighbors10.append((d, p))
+            if p[1] == -1:
+                neutral_neighbors10.append((d, p))
+        if d <= 15.0:
+            neighbors15.append((d, p))
+            if p[1] == -1:
+                neutral_neighbors15.append((d, p))
+
+    def local_value(rows):
+        return safe_mean(
+            [p[6] / ((p[5] + 1.0) * (d + 1.0)) for d, p in rows],
+            default=0.0,
+        )
+
     total_prod = float(np.sum(prods))
     neutral_prod = float(np.sum(neutral_prods))
     total_neutral_ships = float(np.sum(neutral_ships))
@@ -278,6 +346,11 @@ def extract_base_features(seed, num_agents=2):
         "near8_mean_ships": safe_mean([p[5] for _, p in near8]),
         "near8_mean_prod": safe_mean([p[6] for _, p in near8]),
         "near8_value": safe_mean(near8_value_terms),
+        "home_production": float(home0[6]),
+        "home_near10_total_prod": float(sum(p[6] for _, p in neutral_neighbors10)),
+        "home_near15_total_prod": float(sum(p[6] for _, p in neutral_neighbors15)),
+        "home_near10_value": local_value(neutral_neighbors10),
+        "home_near15_value": local_value(neutral_neighbors15),
 
         # Orbit axis
         "angular_velocity": float(angular_velocity),
@@ -290,6 +363,10 @@ def extract_base_features(seed, num_agents=2):
         "min_static_rot_clearance": (
             float(np.min(static_rot_clearances)) if static_rot_clearances else 0.0
         ),
+        "home_is_rotating": float(home_is_rotating),
+        "home_orbital_radius": float(home_orbital_radius),
+        "home_tangential_speed": float(home_tangential_speed),
+        "home_nearest_orbit_band_clearance": float(home_nearest_orbit_band_clearance),
 
         # Spatial axis
         "nearest_neutral_dist": float(nearest_dists[0]) if nearest_dists else 0.0,
@@ -300,6 +377,14 @@ def extract_base_features(seed, num_agents=2):
         "sun_blocked_frac": safe_mean(blocked_flags),
         "accessible_neutral_count": float(sum(1 for b in blocked_flags if b == 0.0)),
         "planet_density_mean_nearest": mean_nearest_neighbor_distance(planets),
+        "home_edge_min_dist": float(home_edge_min_dist),
+        "home_edge_max_dist": float(home_edge_max_dist),
+        "home_edge_axis_imbalance": float(home_edge_axis_imbalance),
+        "home_near10_planet_count": float(len(neighbors10)),
+        "home_near15_planet_count": float(len(neighbors15)),
+        "home_near10_neutral_count": float(len(neutral_neighbors10)),
+        "home_near15_neutral_count": float(len(neutral_neighbors15)),
+        "home_near15_total_ships": float(sum(p[5] for _, p in neutral_neighbors15)),
     }
 
     return features, board

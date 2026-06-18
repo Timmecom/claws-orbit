@@ -77,7 +77,8 @@ def _to_gpu_batch(np_batch, device):
 
 
 def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
-                 n_workers=None, prefetch=None, winners_only=False, max_step=500):
+                 n_workers=None, prefetch=None, winners_only=False, max_step=500,
+                 num_players="both"):
     """Stream mini-batches from shards, routing episodes to train/val by
     ``episode_id % 10``. Loads one shard at a time (scales to large corpora).
 
@@ -90,6 +91,9 @@ def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
     ``max_step`` caps how far into a game we clone: only transitions whose
     (0-indexed pre-action) ``step < max_step`` are kept, so ``max_step=250``
     trains on steps 0..249. The default 500 keeps every step (games run to ~499).
+
+    ``num_players`` can be ``"both"``, ``"2"``, or ``"4"``. Mode-specific
+    filtering requires shards extracted with ``num_agents`` metadata.
 
     The per-batch CPU prep (fancy-index of the float16 rows) is parallelized
     across ``n_workers`` threads and prefetched, but batches are YIELDED IN THE
@@ -124,6 +128,14 @@ def iter_batches(shards, batch_size, device, val_mod, want_val, shuffle, seed=0,
                 sel = sel & (data["reward"] > 0)
             if max_step is not None:
                 sel = sel & (data["step"] < max_step)
+            if num_players != "both":
+                if "num_agents" not in data.files:
+                    raise ValueError(
+                        f"{shards[si]} has no num_agents array; re-extract shards "
+                        "with offline.extract_transitions before using "
+                        f"--num-players {num_players}."
+                    )
+                sel = sel & (data["num_agents"] == int(num_players))
             idx = np.nonzero(sel)[0]
             if idx.size == 0:
                 continue
@@ -222,6 +234,7 @@ def run_epoch(policy, shards, args, device, train: bool, optimizer=None, seed=0,
             shards, args.batch_size, device,
             val_mod=args.val_mod, want_val=not train, shuffle=train, seed=seed,
             winners_only=args.winners_only, max_step=args.max_step,
+            num_players=args.num_players,
         ):
             total, logs = compute_losses(
                 policy, obs, launch, target, mask, tmask, reward, args.value_coef
@@ -267,6 +280,10 @@ def main() -> None:
                          "works on already-extracted winners+losers shards without "
                          "re-extracting. Implies the value head sees a constant +1 "
                          "label, so --value-coef is forced to 0 (warn).")
+    ap.add_argument("--num-players", choices=("both", "2", "4"), default="both",
+                    help="Clone a specific player-count mode from shards that "
+                         "include num_agents metadata. Default 'both' keeps all "
+                         "2-player and 4-player rows.")
     ap.add_argument("--max-step", type=int, default=500,
                     help="Cap the per-game step used for training: keep only "
                          "transitions with step < MAX_STEP (0-indexed pre-action "
@@ -295,6 +312,8 @@ def main() -> None:
 
     if args.max_step < 500:
         print(f"max-step: training on steps 0..{args.max_step - 1} only (step < {args.max_step}).")
+    if args.num_players != "both":
+        print(f"num-players: cloning only {args.num_players}-player rows.")
     if args.winners_only:
         print("winners-only: cloning only seats with reward > 0 (losers dropped).")
         if args.value_coef > 0:
@@ -384,6 +403,7 @@ def main() -> None:
                      "val_launch_loss": va["launch_loss"],
                      "val_target_loss": va["target_loss"],
                      "winners_only": bool(args.winners_only),
+                     "num_players": args.num_players,
                      "max_step": int(args.max_step),
                      "v3_1": True},
                     fh, indent=2,

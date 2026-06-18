@@ -50,7 +50,7 @@ torch.backends.cudnn.benchmark = True
 torch.set_float32_matmul_precision("high")
 
 from sb4 import PPO
-from sb4.common.callbacks import CallbackList, CheckpointCallback
+from sb4.common.callbacks import BaseCallback, CallbackList, CheckpointCallback
 from sb4.common.vec_env import VecMonitor, VecNormalize
 
 from mixed_vec_env import MixedNumPlayersVecEnv
@@ -103,21 +103,89 @@ TRANSFORMER_KWARGS = dict(
 )
 
 
+class FixedSchedule:
+    def __init__(self, value: float):
+        self.value = float(value)
+
+    def __call__(self, progress_remaining: float) -> float:
+        return self.value
+
+
+class LinearAnnealingSchedule:
+    def __init__(self, initial_value: float, final_value: float):
+        self.initial_value = float(initial_value)
+        self.final_value = float(final_value)
+
+    def __call__(self, progress_remaining: float) -> float:
+        progress = min(max(float(progress_remaining), 0.0), 1.0)
+        return self.final_value + (self.initial_value - self.final_value) * progress
+
+
 class CosineAnnealingSchedule:
-    def __init__(self, initial_lr: float, min_lr: float):
-        self.initial_lr = float(initial_lr)
-        self.min_lr = float(min_lr)
+    def __init__(self, initial_value: float, final_value: float):
+        self.initial_value = float(initial_value)
+        self.final_value = float(final_value)
 
     def __call__(self, progress_remaining: float) -> float:
         progress = min(max(float(progress_remaining), 0.0), 1.0)
         cosine = 0.5 * (1.0 - math.cos(math.pi * progress))
-        return self.min_lr + (self.initial_lr - self.min_lr) * cosine
+        return self.final_value + (self.initial_value - self.final_value) * cosine
 
 
-def build_learning_rate(args: argparse.Namespace) -> float | CosineAnnealingSchedule:
-    if args.lr_schedule == "cosine":
-        return CosineAnnealingSchedule(args.learning_rate, args.min_learning_rate)
-    return args.learning_rate
+class CyclicCosineSchedule:
+    def __init__(self, initial_value: float, final_value: float, cycles: int):
+        self.initial_value = float(initial_value)
+        self.final_value = float(final_value)
+        self.cycles = int(cycles)
+
+    def __call__(self, progress_remaining: float) -> float:
+        elapsed = 1.0 - min(max(float(progress_remaining), 0.0), 1.0)
+        midpoint = 0.5 * (self.initial_value + self.final_value)
+        amplitude = 0.5 * (self.initial_value - self.final_value)
+        return midpoint + amplitude * math.cos(2.0 * math.pi * self.cycles * elapsed)
+
+
+def build_scalar_schedule(method: str, initial_value: float, final_value: float, cycles: int = 1):
+    if method in ("fixed", "flat"):
+        return FixedSchedule(initial_value)
+    if method == "linear":
+        return LinearAnnealingSchedule(initial_value, final_value)
+    if method == "cosine":
+        return CosineAnnealingSchedule(initial_value, final_value)
+    if method in ("cosine_cycle", "cyclic_cosine"):
+        return CyclicCosineSchedule(initial_value, final_value, cycles)
+    raise ValueError(f"Unknown schedule method {method!r}")
+
+
+def build_learning_rate(args: argparse.Namespace):
+    return build_scalar_schedule(args.lr_schedule, args.learning_rate, args.min_learning_rate)
+
+
+def build_entropy_schedule(args: argparse.Namespace, sched: dict[str, Any]):
+    if args.ent_coef_override is not None:
+        return FixedSchedule(float(args.ent_coef_override))
+    method, ent_coef, final_ent_coef, ent_cycles = resolve_entropy_config(args, sched)
+    return build_scalar_schedule(method, ent_coef, final_ent_coef, ent_cycles)
+
+
+def describe_scalar_schedule(method: str, initial_value: float, final_value: float, cycles: int = 1) -> str:
+    if method in ("fixed", "flat"):
+        return f"fixed {initial_value:g}"
+    if method in ("cosine_cycle", "cyclic_cosine"):
+        return f"{method} {initial_value:g} <-> {final_value:g} cycles={cycles}"
+    return f"{method} {initial_value:g} -> {final_value:g}"
+
+
+def resolve_entropy_config(args: argparse.Namespace, sched: dict[str, Any]) -> tuple[str, float, float, int]:
+    method = str(sched["ent_schedule"] if sched.get("ent_schedule") is not None else args.ent_schedule)
+    ent_coef = float(sched["ent_coef"] if sched.get("ent_coef") is not None else args.ent_coef)
+    final_ent_coef = float(
+        sched["final_ent_coef"]
+        if sched.get("final_ent_coef") is not None
+        else args.final_ent_coef
+    )
+    ent_cycles = int(sched["ent_cycles"] if sched.get("ent_cycles") is not None else args.ent_cycles)
+    return method, ent_coef, final_ent_coef, ent_cycles
 
 
 V2_OPPS = [
@@ -189,8 +257,6 @@ LEGENDARY_OPPS = [
 LEGENDARY_OPPS2 = [
             "rust_rule:bleed_03h",
             "rust_rule:penguin",
-            "rust_rule:penguin",
-            "rust_rule:penguin",
             "rust_rule:producer",
             "rust_rule:producer_swarm",
             "rust_rule:producer_conservative",
@@ -218,7 +284,7 @@ PHASES: list[dict[str, Any]] = [
 
         STARTING FROM 18M - GEN 6
         """,
-        "name": "Grinding Phase Vb",
+        "name": "Grinding Phase I",
         "gen_count": 1, # Promoted 14M ckpt
         "opponents": [
             {
@@ -250,12 +316,12 @@ PHASES: list[dict[str, Any]] = [
             }
         ],
         "num_players": "both",
-        "p_2p": 0.85,
+        "p_2p": 0.65,
         "log_std_init": None,
-        "beta": 0.15,
-        "ent_coef": 0.0008,
+        "beta": 0.1,
+        "ent_coef": 0.0015,
         "mix_opponents_per_episode": True,
-        "target_kl": 0.0015,
+        "target_kl": 0.002,
         # "anti_drizzle_lambda": 0.001,
         # "consolidation_coef": 0.1
     },
@@ -265,7 +331,7 @@ PHASES: list[dict[str, Any]] = [
 
         STARTING FROM 18M - GEN 6
         """,
-        "name": "Grinding Phase Vb",
+        "name": "Grinding Phase II",
         "gen_count": 1, # Promoted 14M ckpt
         "opponents": [
             {
@@ -274,7 +340,7 @@ PHASES: list[dict[str, Any]] = [
                 "v2_weight": -0.1,
                 "promoted_models": [
                     "/rl/checkpoints/v3/stoke_testing_2_25.zip",
-                    
+
                     "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
                     "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
 
@@ -284,6 +350,10 @@ PHASES: list[dict[str, Any]] = [
                     "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
 
 
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
+
+
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
                     "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
@@ -291,9 +361,67 @@ PHASES: list[dict[str, Any]] = [
                     "/checkpoints_for_training/off1_isaiah0.zip",
                 ],
                 "promoted_weight": 0.2,
-                "rust_rules": LEGENDARY_OPPS3,
-                "rust_rule_weight": 0.7,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
                 "latest_weight": 0.1,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.75,
+        "log_std_init": None,
+        "beta": 0.09,
+        "ent_coef": 0.0014,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0019,
+        # "anti_drizzle_lambda": 0.004,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        FOCUSING ON PRODUCER
+
+        STARTING FROM 12M - GEN 1
+        """,
+        "name": "Grinding Phase III",
+        "gen_count": 1, # Promoted 12M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_55.zip",
+
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
+
+
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_22000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_4000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_22000000_steps.zip",
+
+
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.4,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.2,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
@@ -301,10 +429,76 @@ PHASES: list[dict[str, Any]] = [
         "num_players": "both",
         "p_2p": 0.85,
         "log_std_init": None,
-        "beta": 0.15,
-        "ent_coef": 0.0008,
+        "beta": 0.08,
+        "ent_coef": 0.0013,
         "mix_opponents_per_episode": True,
-        "target_kl": 0.0015,
+        "target_kl": 0.0018,
+        # "anti_drizzle_lambda": 0.004,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        FOCUSING ON PRODUCER
+
+        STARTING FROM 12M - GEN 1
+        """,
+        "name": "Grinding Phase IV",
+        "gen_count": 1, # Promoted 12M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_55.zip",
+
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
+
+
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_22000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_4000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_22000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_12000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_6000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_14000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_16000000_steps.zip",
+
+
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.4,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.4,
+                "latest_weight": 0.2,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.9,
+        "log_std_init": None,
+        "beta": 0.08,
+        "ent_coef": 0.0013,
+        "ent_schedule": "cosine_cycle",
+        "final_ent_coef": 0.0002,
+        "ent_cycles": 5,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0018,
         # "anti_drizzle_lambda": 0.004,
         # "consolidation_coef": 0.1
     },
@@ -715,7 +909,7 @@ PHASES: list[dict[str, Any]] = [
     #     "target_kl": 0.005,
     # },
     # {
-    #     "name": "Bootstrapping Phase III", 
+    #     "name": "Bootstrapping Phase III",
     #     "gen_count": 5, # 51-55
     #     "opponents": [
     #         {
@@ -1344,7 +1538,7 @@ PHASES: list[dict[str, Any]] = [
 
 
 
-    
+
     # {
     #     "name": "V4.3 self pool",
     #     "gen_count": 6, # 100 - 105
@@ -1531,6 +1725,29 @@ class MetadataCheckpointCallback(CheckpointCallback):
             write_checkpoint_metadata(model_path, self.metadata_factory(self.num_timesteps, "periodic"))
             if self.verbose >= 2:
                 print(f"Saving model checkpoint to {model_path}")
+        return True
+
+
+class EntropyScheduleCallback(BaseCallback):
+    def __init__(self, ent_schedule, verbose: int = 0):
+        super().__init__(verbose=verbose)
+        self.ent_schedule = ent_schedule
+
+    def _apply(self) -> None:
+        total_timesteps = max(int(getattr(self.model, "_total_timesteps", 0)), 1)
+        progress_remaining = 1.0 - float(self.model.num_timesteps) / float(total_timesteps)
+        value = float(self.ent_schedule(progress_remaining))
+        self.model.ent_coef = value
+        self.logger.record("train/ent_coef", value)
+
+    def _on_training_start(self) -> None:
+        self._apply()
+
+    def _on_rollout_end(self) -> None:
+        self._apply()
+
+    def _on_step(self) -> bool:
+        self._apply()
         return True
 
 
@@ -2004,7 +2221,24 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for phase_idx, phase in enumerate(phases):
         opponents = phase["opponents"]
         std_val = phase.get("log_std_init")
-        ent_coef = phase.get("ent_coef", 0.0)
+        ent_coef = phase.get("ent_coef")
+        ent_schedule = phase.get("ent_schedule")
+        final_ent_coef = phase.get("final_ent_coef", phase.get("min_ent_coef"))
+        ent_cycles = phase.get("ent_cycles")
+        if ent_schedule is not None and ent_schedule not in {"fixed", "flat", "linear", "cosine", "cosine_cycle", "cyclic_cosine"}:
+            raise ValueError(f"Unknown ent_schedule {ent_schedule!r} in phase {phase['name']!r}")
+        if ent_coef is not None and float(ent_coef) < 0.0:
+            raise ValueError(f"ent_coef must be >= 0 in phase {phase['name']!r}")
+        if final_ent_coef is not None and float(final_ent_coef) < 0.0:
+            raise ValueError(f"final_ent_coef must be >= 0 in phase {phase['name']!r}")
+        if ent_cycles is not None and int(ent_cycles) <= 0:
+            raise ValueError(f"ent_cycles must be > 0 in phase {phase['name']!r}")
+        if (
+            ent_coef is not None
+            and final_ent_coef is not None
+            and float(final_ent_coef) > float(ent_coef)
+        ):
+            raise ValueError(f"final_ent_coef must be <= ent_coef in phase {phase['name']!r}")
         target_kl = phase.get("target_kl")
         num_players = phase.get("num_players", 2)
         if num_players not in (2, 4, "both"):
@@ -2066,6 +2300,9 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "apply_std_init": (std_val is not None),
                     "log_std_init": std_val,
                     "ent_coef": ent_coef,
+                    "ent_schedule": ent_schedule,
+                    "final_ent_coef": final_ent_coef,
+                    "ent_cycles": ent_cycles,
                     "target_kl": target_kl,
                     "single_gen_run": True,
                     "merged_gen_count": gen_count,
@@ -2108,6 +2345,9 @@ def build_gen_schedule(phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "apply_std_init": (local_gen == 0 and std_val is not None),
                         "log_std_init": std_val,
                         "ent_coef": ent_coef,
+                        "ent_schedule": ent_schedule,
+                        "final_ent_coef": final_ent_coef,
+                        "ent_cycles": ent_cycles,
                         "target_kl": target_kl,
                         "single_gen_run": False,
                         "merged_gen_count": 1,
@@ -2491,7 +2731,7 @@ def resolve_gen_opponent(
             promoted_sample_k=promoted_sample_k,
             promoted_sample_seed=promoted_sample_seed,
         )
-     
+
     if opponent_spec == "self":
         return checkpoint_opponent(latest_model_path, deterministic=False) if latest_model_path else "rust_random"
     if isinstance(opponent_spec, dict) and opponent_spec.get("type") == "self_pool":
@@ -2649,7 +2889,12 @@ def build_checkpoint_metadata(
     obs_mode: str = "full",
     anti_drizzle_lambda: float = 0.0,
     consolidation_coef: float = 0.0,
+    ent_coef: float | None = None,
+    ent_schedule: str | None = None,
+    final_ent_coef: float | None = None,
+    ent_cycles: int | None = None,
     state_curriculum: dict[str, Any] | None = None,
+    episode_horizon: dict[str, Any] | None = None,
 ) -> dict:
     return {
         "run_name": run_name,
@@ -2664,11 +2909,16 @@ def build_checkpoint_metadata(
         "checkpoint_kind": str(checkpoint_kind),
         "anti_drizzle_lambda": float(anti_drizzle_lambda),
         "consolidation_coef": float(consolidation_coef),
+        "ent_coef": None if ent_coef is None else float(ent_coef),
+        "ent_schedule": None if ent_schedule is None else str(ent_schedule),
+        "final_ent_coef": None if final_ent_coef is None else float(final_ent_coef),
+        "ent_cycles": None if ent_cycles is None else int(ent_cycles),
         "recommended_policy_mode": "stochastic",
         "source": "python_version/train_v3.py",
         "space_version": "v3.1" if V3_1 else "v3",
         "obs_mode": str(obs_mode),
         "state_curriculum": state_curriculum or {"enabled": False},
+        "episode_horizon": episode_horizon or {"enabled": False},
     }
 
 
@@ -2677,23 +2927,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="V3 self-play curriculum over Rust OrbitWars.")
     parser.add_argument("--run-name", type=str, default="v3__")
     parser.add_argument("--total-timesteps", type=int, default=STEPS_PER_GEN)
-    parser.add_argument("--num-envs", type=int, default=128)
+    parser.add_argument("--num-envs", type=int, default=144)
     parser.add_argument("--load-model", type=str, default=None)
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=512)
-    parser.add_argument("--batch-size", type=int, default=4096)
-    parser.add_argument("--learning-rate", type=float, default=1e-5)
+    parser.add_argument("--batch-size", type=int, default=3072)
+    parser.add_argument("--learning-rate", type=float, default=8e-6)
     parser.add_argument(
         "--lr-schedule",
-        choices=("flat", "cosine"),
+        choices=("fixed", "flat", "linear", "cosine"),
         # default="flat",
         default="cosine",
-        help="Learning-rate schedule applied over each generation. Default: flat.",
+        help="Learning-rate schedule applied over each generation. 'flat' is an alias for 'fixed'. Default: cosine.",
     )
     parser.add_argument(
         "--min-learning-rate",
         type=float,
-        default=5e-6,
+        default=2e-6,
         help="Final learning rate for --lr-schedule cosine. Default: 5e-6.",
     )
     parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])
@@ -2723,6 +2973,32 @@ def main() -> None:
     parser.add_argument("--n-epochs", type=int, default=3)
     parser.add_argument("--clip-range", type=float, default=0.2)
     parser.add_argument("--vf-coef", type=float, default=0.5)
+    parser.add_argument(
+        "--ent-coef",
+        type=float,
+        default=0.0,
+        help="Default entropy coefficient for phases that do not set ent_coef. Default: 0.0.",
+    )
+    parser.add_argument(
+        "--ent-schedule",
+        choices=("fixed", "flat", "linear", "cosine", "cosine_cycle", "cyclic_cosine"),
+        default="fixed",
+        help="Default entropy schedule for phases that do not set ent_schedule. 'flat' is an alias for 'fixed'. Default: fixed.",
+    )
+    parser.add_argument(
+        "--final-ent-coef",
+        "--min-ent-coef",
+        dest="final_ent_coef",
+        type=float,
+        default=0.0,
+        help="Final entropy coefficient for linear/cosine entropy schedules. Default: 0.0.",
+    )
+    parser.add_argument(
+        "--ent-cycles",
+        type=int,
+        default=5,
+        help="Cycle count for cyclic entropy schedules. Default: 5.",
+    )
     parser.add_argument(
         "--shaping-beta-override",
         type=float,
@@ -2784,6 +3060,36 @@ def main() -> None:
     parser.add_argument("--state-buffer-load-path", type=str, default=None)
     parser.add_argument("--state-buffer-save-path", type=str, default=None)
     parser.add_argument(
+        "--episode-horizon",
+        type=int,
+        default=None,
+        help="Fixed training episode horizon. Episodes are time-limit truncated at this step; default is the full 500-step game.",
+    )
+    parser.add_argument(
+        "--episode-horizon-min",
+        type=int,
+        default=None,
+        help="Minimum sampled training horizon. Use with --episode-horizon-max for a uniform per-episode range.",
+    )
+    parser.add_argument(
+        "--episode-horizon-max",
+        type=int,
+        default=None,
+        help="Maximum sampled training horizon. Use with --episode-horizon-min for a uniform per-episode range.",
+    )
+    parser.add_argument(
+        "--episode-horizon-full-prob",
+        type=float,
+        default=0.0,
+        help="Probability that an episode uses the normal 500-step horizon instead of the configured fixed/ranged horizon.",
+    )
+    parser.add_argument(
+        "--episode-horizon-seed",
+        type=int,
+        default=20260614,
+        help="Seed for per-episode horizon and full-game sampling.",
+    )
+    parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
@@ -2805,6 +3111,14 @@ def main() -> None:
         raise ValueError("--learning-rate must be > 0")
     if not (0.0 <= args.min_learning_rate <= args.learning_rate):
         raise ValueError("--min-learning-rate must be in [0, --learning-rate]")
+    if args.ent_coef < 0.0:
+        raise ValueError("--ent-coef must be >= 0")
+    if args.final_ent_coef < 0.0:
+        raise ValueError("--final-ent-coef/--min-ent-coef must be >= 0")
+    if args.final_ent_coef > args.ent_coef and args.ent_schedule not in ("fixed", "flat"):
+        raise ValueError("--final-ent-coef/--min-ent-coef must be <= --ent-coef for entropy annealing")
+    if args.ent_cycles <= 0:
+        raise ValueError("--ent-cycles must be > 0")
     if args.promoted_sample_k < 0:
         raise ValueError("--promoted-sample-k must be >= 0; use 0 to keep all promoted models")
     if args.shaping_beta_override is not None and not (0.0 <= args.shaping_beta_override <= 1.0):
@@ -2815,6 +3129,20 @@ def main() -> None:
         raise ValueError("--anti-drizzle-lambda-override must be >= 0")
     if args.consolidation_coef_override is not None and args.consolidation_coef_override < 0.0:
         raise ValueError("--consolidation-coef-override must be >= 0")
+    for sched in gen_schedule:
+        if args.ent_coef_override is not None:
+            continue
+        ent_method, ent_start, ent_final, ent_cycles = resolve_entropy_config(args, sched)
+        if ent_method not in ("fixed", "flat", "linear", "cosine", "cosine_cycle", "cyclic_cosine"):
+            raise ValueError(f"Unknown entropy schedule {ent_method!r}")
+        if ent_start < 0.0 or ent_final < 0.0:
+            raise ValueError("Effective entropy coefficients must be >= 0")
+        if ent_method not in ("fixed", "flat") and ent_final > ent_start:
+            raise ValueError(
+                f"Entropy schedule for phase {sched['phase_name']!r} has final_ent_coef > ent_coef"
+            )
+        if ent_cycles <= 0:
+            raise ValueError(f"Entropy schedule for phase {sched['phase_name']!r} has ent_cycles <= 0")
     if args.state_buffer_size <= 0:
         raise ValueError("--state-buffer-size must be > 0")
     if not (0.0 <= args.state_curriculum_frac <= 1.0):
@@ -2825,6 +3153,20 @@ def main() -> None:
         raise ValueError("--state-min-step must be >= 0")
     if args.state_max_step is not None and args.state_max_step < args.state_min_step:
         raise ValueError("--state-max-step must be >= --state-min-step")
+    if args.episode_horizon is not None and (
+        args.episode_horizon_min is not None or args.episode_horizon_max is not None
+    ):
+        raise ValueError("--episode-horizon cannot be combined with --episode-horizon-min/max")
+    if (args.episode_horizon_min is None) != (args.episode_horizon_max is None):
+        raise ValueError("--episode-horizon-min and --episode-horizon-max must be provided together")
+    horizon_min = args.episode_horizon if args.episode_horizon is not None else args.episode_horizon_min
+    horizon_max = args.episode_horizon if args.episode_horizon is not None else args.episode_horizon_max
+    if horizon_min is not None and not (1 <= horizon_min <= horizon_max <= 500):
+        raise ValueError("episode horizons must satisfy 1 <= min <= max <= 500")
+    if not (0.0 <= args.episode_horizon_full_prob <= 1.0):
+        raise ValueError("--episode-horizon-full-prob must be in [0, 1]")
+    if horizon_min is None and args.episode_horizon_full_prob != 0.0:
+        raise ValueError("--episode-horizon-full-prob requires a fixed or ranged horizon")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_fused_adam = bool(args.fused_adam and device.type == "cuda")
@@ -2841,13 +3183,17 @@ def main() -> None:
     print(f"  Envs           : {args.num_envs}")
     print(f"  n_steps        : {auto_n_steps}  (rollout = {args.num_envs * auto_n_steps:,})")
     print(f"  batch_size     : {args.batch_size}")
-    if args.lr_schedule == "cosine":
+    if args.lr_schedule in ("linear", "cosine"):
         print(
-            f"  learning rate  : cosine {args.learning_rate:g} -> "
+            f"  learning rate  : {args.lr_schedule} {args.learning_rate:g} -> "
             f"{args.min_learning_rate:g} per generation"
         )
     else:
-        print(f"  learning rate  : flat {args.learning_rate:g}")
+        print(f"  learning rate  : fixed {args.learning_rate:g}")
+    print(
+        "  entropy default: "
+        f"{describe_scalar_schedule(args.ent_schedule, args.ent_coef, args.final_ent_coef, args.ent_cycles)}"
+    )
     print(
         f"  transformer    : d_model={args.d_model} nhead={args.nhead} "
         f"layers={args.num_layers} dropout={args.dropout} "
@@ -2887,6 +3233,25 @@ def main() -> None:
         "load_path": args.state_buffer_load_path,
         "save_path": args.state_buffer_save_path,
     }
+    episode_horizon_config = {
+        "enabled": horizon_min is not None,
+        "min": horizon_min,
+        "max": horizon_max,
+        "full_game_probability": float(args.episode_horizon_full_prob),
+        "seed": int(args.episode_horizon_seed),
+    }
+    if horizon_min is None:
+        print("  episode horizon : full game (500)")
+    elif horizon_min == horizon_max:
+        print(
+            f"  episode horizon : fixed {horizon_min}; "
+            f"full-game probability={args.episode_horizon_full_prob:.3f}"
+        )
+    else:
+        print(
+            f"  episode horizon : uniform [{horizon_min}, {horizon_max}]; "
+            f"full-game probability={args.episode_horizon_full_prob:.3f}"
+        )
     print(
         "  state curriculum: "
         f"{'on' if args.state_curriculum else 'off'} "
@@ -2907,7 +3272,10 @@ def main() -> None:
             f"    {gen_label} | {sched['phase_name']:<28} "
             f"opp={sched['opponent_label']!r:<24} mode={sched['opponent_mode']:<10} "
             f"seat={sched['learner_seat_mode']:<10} p={sched['num_players']} "
-            f"ent={sched['ent_coef']} kl={sched['target_kl']}"
+            f"ent={sched['ent_coef']} ent_schedule={sched['ent_schedule'] or args.ent_schedule} "
+            f"ent_final={sched['final_ent_coef'] if sched['final_ent_coef'] is not None else args.final_ent_coef} "
+            f"ent_cycles={sched['ent_cycles'] if sched['ent_cycles'] is not None else args.ent_cycles} "
+            f"kl={sched['target_kl']}"
             f"{'  MERGED' if sched['single_gen_run'] else ''}{mark}"
         )
     print("=" * 68)
@@ -2957,8 +3325,18 @@ def main() -> None:
             else float(sched["beta"])
         )
         print(f"  beta        : {effective_beta:.4f}" + ("  (override)" if args.shaping_beta_override is not None else ""))
-        ent_coef = args.ent_coef_override if args.ent_coef_override is not None else sched["ent_coef"]
-        print(f"  ent_coef    : {ent_coef}" + ("  (override)" if args.ent_coef_override is not None else ""))
+        ent_schedule = build_entropy_schedule(args, sched)
+        ent_method, ent_start, ent_final, ent_cycles = resolve_entropy_config(args, sched)
+        if args.ent_coef_override is not None:
+            ent_method = "fixed"
+            ent_start = float(args.ent_coef_override)
+            ent_final = ent_start
+            ent_cycles = 1
+        ent_coef = float(ent_schedule(1.0))
+        print(
+            f"  ent_coef    : {describe_scalar_schedule(ent_method, ent_start, ent_final, ent_cycles)}"
+            + ("  (override)" if args.ent_coef_override is not None else "")
+        )
         print(f"  target_kl   : {sched['target_kl']}")
         print("=" * 68)
 
@@ -3000,6 +3378,10 @@ def main() -> None:
                     minimal_infos=not _FULL_INFOS,
                     v3_1=V3_1,
                     v3_core_only_obs=args.v3_core_only_obs,
+                    episode_horizon_min=horizon_min,
+                    episode_horizon_max=horizon_max,
+                    episode_horizon_full_prob=args.episode_horizon_full_prob,
+                    episode_horizon_seed=args.episode_horizon_seed + seed,
                 )
 
             vec = MixedNumPlayersVecEnv(
@@ -3032,6 +3414,10 @@ def main() -> None:
                 minimal_infos=not _FULL_INFOS,
                 v3_1=V3_1,
                 v3_core_only_obs=args.v3_core_only_obs,
+                episode_horizon_min=horizon_min,
+                episode_horizon_max=horizon_max,
+                episode_horizon_full_prob=args.episode_horizon_full_prob,
+                episode_horizon_seed=args.episode_horizon_seed + seed_base,
             )
         log_cuda_memory(f"gen {gen} after pool build", device=device)
         env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)
@@ -3132,36 +3518,46 @@ def main() -> None:
             if latest_model_path:
                 print(f"  [load model] Initializing V3 policy from {latest_model_path}")
                 model = PPO(**ppo_kwargs)
-                old = PPO.load(
-                    latest_model_path,
-                    env=None,
-                    device=device,
-                    custom_objects=_load_custom_objects(ActivePolicyClass, args.learning_rate),
-                )
-                model.policy.load_state_dict(old.policy.state_dict())
-                if not args.fresh_optimizer_per_gen:
-                    model.policy.optimizer.load_state_dict(old.policy.optimizer.state_dict())
-                    model.policy.optimizer.defaults["fused"] = use_fused_adam
-                    for param_group in model.policy.optimizer.param_groups:
-                        param_group["fused"] = use_fused_adam
-                    print(
-                        "  [optimizer] Restored checkpoint Adam state "
-                        f"({len(model.policy.optimizer.state)} parameter tensors)"
+                if str(latest_model_path).lower().endswith(".pt"):
+                    policy_state = torch.load(
+                        latest_model_path,
+                        map_location=device,
+                        weights_only=True,
                     )
-                if resume_same_generation:
-                    loaded_timesteps = int(old.num_timesteps)
-                    if loaded_timesteps >= effective_timesteps:
-                        raise ValueError(
-                            f"checkpoint already has {loaded_timesteps:,} timesteps, "
-                            f"which is not below --total-timesteps {effective_timesteps:,}"
+                    model.policy.load_state_dict(policy_state, strict=True)
+                    print("  [load model] Loaded BC policy state_dict; PPO optimizer starts fresh")
+                    del policy_state
+                else:
+                    old = PPO.load(
+                        latest_model_path,
+                        env=None,
+                        device=device,
+                        custom_objects=_load_custom_objects(ActivePolicyClass, args.learning_rate),
+                    )
+                    model.policy.load_state_dict(old.policy.state_dict())
+                    if not args.fresh_optimizer_per_gen:
+                        model.policy.optimizer.load_state_dict(old.policy.optimizer.state_dict())
+                        model.policy.optimizer.defaults["fused"] = use_fused_adam
+                        for param_group in model.policy.optimizer.param_groups:
+                            param_group["fused"] = use_fused_adam
+                        print(
+                            "  [optimizer] Restored checkpoint Adam state "
+                            f"({len(model.policy.optimizer.state)} parameter tensors)"
                         )
-                    model.num_timesteps = loaded_timesteps
-                    model._n_updates = int(old._n_updates)
-                    print(
-                        f"  [resume] Continuing generation {gen} from "
-                        f"{loaded_timesteps:,}/{effective_timesteps:,} timesteps"
-                    )
-                del old
+                    if resume_same_generation:
+                        loaded_timesteps = int(old.num_timesteps)
+                        if loaded_timesteps >= effective_timesteps:
+                            raise ValueError(
+                                f"checkpoint already has {loaded_timesteps:,} timesteps, "
+                                f"which is not below --total-timesteps {effective_timesteps:,}"
+                            )
+                        model.num_timesteps = loaded_timesteps
+                        model._n_updates = int(old._n_updates)
+                        print(
+                            f"  [resume] Continuing generation {gen} from "
+                            f"{loaded_timesteps:,}/{effective_timesteps:,} timesteps"
+                        )
+                    del old
                 gc.collect()
             else:
                 model = PPO(**ppo_kwargs)
@@ -3182,7 +3578,7 @@ def main() -> None:
                 gc.collect()
             else:
                 model.set_env(env)
-                model.ent_coef = sched["ent_coef"]
+                model.ent_coef = ent_coef
                 model.target_kl = sched["target_kl"]
                 if sched["apply_std_init"]:
                     apply_std_override(model, sched["log_std_init"])
@@ -3199,7 +3595,15 @@ def main() -> None:
         save_vn = args.reuse_vecnormalize or args.reuse_vecnormalize_within_phase
 
         if merged:
-            def _meta_factory_for_vgen(vgen, sched=sched, ad=effective_anti_drizzle, cc=effective_consolidation):
+            def _meta_factory_for_vgen(
+                vgen,
+                sched=sched,
+                ad=effective_anti_drizzle,
+                cc=effective_consolidation,
+                ent_start=ent_start,
+                ent_method=ent_method,
+                ent_final=ent_final,
+            ):
                 def _factory(num_timesteps, checkpoint_kind):
                     return build_checkpoint_metadata(
                         run_name=args.run_name,
@@ -3215,7 +3619,11 @@ def main() -> None:
                         obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                         anti_drizzle_lambda=ad,
                         consolidation_coef=cc,
+                        ent_coef=ent_start,
+                        ent_schedule=ent_method,
+                        final_ent_coef=ent_final,
                         state_curriculum=state_curriculum_config,
+                        episode_horizon=episode_horizon_config,
                     )
                 return _factory
 
@@ -3232,7 +3640,7 @@ def main() -> None:
                 save_vecnormalize=save_vn,
             )
         else:
-            metadata_factory = lambda num_timesteps, checkpoint_kind, sched=sched, gen=gen, ad=effective_anti_drizzle, cc=effective_consolidation: build_checkpoint_metadata(
+            metadata_factory = lambda num_timesteps, checkpoint_kind, sched=sched, gen=gen, ad=effective_anti_drizzle, cc=effective_consolidation, ent_start=ent_start, ent_method=ent_method, ent_final=ent_final: build_checkpoint_metadata(
                 run_name=args.run_name,
                 generation=gen,
                 phase_index=sched["phase_idx"],
@@ -3246,7 +3654,11 @@ def main() -> None:
                 obs_mode="v2_core_only" if args.v3_core_only_obs else "full",
                 anti_drizzle_lambda=ad,
                 consolidation_coef=cc,
+                ent_coef=ent_start,
+                ent_schedule=ent_method,
+                final_ent_coef=ent_final,
                 state_curriculum=state_curriculum_config,
+                episode_horizon=episode_horizon_config,
             )
             checkpoint_cb = MetadataCheckpointCallback(
                 save_freq=max(args.total_timesteps // (args.num_envs * args.checkpoints_per_gen), 1),
@@ -3255,7 +3667,8 @@ def main() -> None:
                 metadata_factory=metadata_factory,
             )
 
-        callback = CallbackList([checkpoint_cb, mode_cb])
+        ent_cb = EntropyScheduleCallback(ent_schedule)
+        callback = CallbackList([checkpoint_cb, mode_cb, ent_cb])
 
         tb_tag = f"gen{gen}_{sched['phase_name']}".replace(" ", "_").replace("-", "_")
         if merged:

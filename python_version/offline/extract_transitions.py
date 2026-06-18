@@ -32,6 +32,7 @@ Each shard arrays (N = transitions in shard):
     episode_id   (N,) int64
     seat         (N,) int16
     step         (N,) int32
+    num_agents   (N,) int16      episode player count (2 or 4)
 """
 
 from __future__ import annotations
@@ -89,6 +90,7 @@ class _ShardWriter:
         self.episode_id: list[int] = []
         self.seat: list[int] = []
         self.step: list[int] = []
+        self.num_agents: list[int] = []
 
     def _reset_batch(self) -> None:
         self.batch_parts: dict[str, list[np.ndarray]] = {
@@ -102,10 +104,11 @@ class _ShardWriter:
             "episode_id": [],
             "seat": [],
             "step": [],
+            "num_agents": [],
         }
         self.batch_count = 0
 
-    def add(self, obs, launch, target, mask, tmask, reward, done, episode_id, seat, step):
+    def add(self, obs, launch, target, mask, tmask, reward, done, episode_id, seat, step, num_agents):
         if self.batch_count:
             self._flush_batch()
         self.obs.append(obs.astype(np.float16))
@@ -118,6 +121,7 @@ class _ShardWriter:
         self.episode_id.append(int(episode_id) if episode_id is not None else -1)
         self.seat.append(int(seat))
         self.step.append(int(step))
+        self.num_agents.append(int(num_agents))
         self.total += 1
         if len(self.obs) >= self.shard_size:
             self.flush()
@@ -139,6 +143,7 @@ class _ShardWriter:
             episode_id=np.asarray(self.episode_id, dtype=np.int64),
             seat=np.asarray(self.seat, dtype=np.int16),
             step=np.asarray(self.step, dtype=np.int32),
+            num_agents=np.asarray(self.num_agents, dtype=np.int16),
         )
         if self.compress:
             np.savez_compressed(path, **arrays)
@@ -169,6 +174,7 @@ class _ShardWriter:
             "episode_id": np.asarray(arrays["episode_id"][start:end], dtype=np.int64),
             "seat": np.asarray(arrays["seat"][start:end], dtype=np.int16),
             "step": np.asarray(arrays["step"][start:end], dtype=np.int32),
+            "num_agents": np.asarray(arrays["num_agents"][start:end], dtype=np.int16),
         }
 
     def _append_batch_slice(self, arrays: dict, start: int, end: int) -> None:
@@ -284,6 +290,9 @@ def _process_files(files, by_file, args, name_prefix):
 
     for fpath in files:
         file_rows = by_file[fpath]
+        episode_num_agents = int(file_rows[0]["num_agents"])
+        if args.num_players != "both" and episode_num_agents != int(args.num_players):
+            continue
         # which seats to keep for this episode
         seat_keep: dict[int, dict] = {}
         for r in file_rows:
@@ -297,7 +306,6 @@ def _process_files(files, by_file, args, name_prefix):
         if not seat_keep:
             continue
 
-        episode_num_agents = int(file_rows[0]["num_agents"])
         episode_id = file_rows[0].get("episode_id")
 
         use_rust_episode = (
@@ -325,7 +333,12 @@ def _process_files(files, by_file, args, name_prefix):
                     args.ship_rel_tol,
                     1.0,
                 )
-                if int(batch.get("transitions", 0)) > 0:
+                transitions = int(batch.get("transitions", 0))
+                if transitions > 0:
+                    if "num_agents" not in batch:
+                        batch["num_agents"] = np.full(
+                            transitions, episode_num_agents, dtype=np.int16
+                        )
                     writer.add_batch(batch)
                 for key in (
                     "transitions",
@@ -485,6 +498,7 @@ def _process_files(files, by_file, args, name_prefix):
                     episode_id,
                     seat,
                     i - 1,  # pre-action step index (state row)
+                    episode_num_agents,
                 )
                 stats_int["transitions"] += 1
                 stats_int["recorded_moves"] += labels.n_recorded_moves
@@ -522,6 +536,9 @@ def main() -> None:
                          "cache is invalidated by replay mtime+size.")
     ap.add_argument("--winners-only", action="store_true",
                     help="Keep only seats that won (reward > 0).")
+    ap.add_argument("--num-players", choices=("both", "2", "4"), default="both",
+                    help="Filter episodes by player count before extraction. "
+                         "Default 'both' keeps 2-player and 4-player games.")
     ap.add_argument("--teams", default=None,
                     help="Comma-separated team allowlist (substring match).")
     ap.add_argument("--max-episodes", type=int, default=0,
@@ -608,6 +625,7 @@ def main() -> None:
         "labeler": args.labeler,
         "trace": args.trace,
         "episode_extractor": args.episode_extractor,
+        "num_players": args.num_players,
         "cache_dir": args.cache_dir,
         "compressed_shards": bool(args.compress_shards),
         "transitions": stats_int["transitions"],
