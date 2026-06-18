@@ -227,7 +227,7 @@ def get_monitor_files(path: str) -> list[str]:
     return glob(os.path.join(path, "*" + Monitor.EXT))
 
 
-def load_results(path: str) -> pandas.DataFrame:
+def load_results(path: str) -> Any:
     """
     Load all Monitor logs from a given directory path matching ``*monitor.csv``
 

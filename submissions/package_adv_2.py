@@ -41,6 +41,8 @@ def _render_main_adv_2(
     rollout_type: int,
     mcts_seed: int,
     opponent_agent: str,
+    rollout_agents: list,
+    rollout_aggregate: str,
     use_learned_value: bool,
     immediate_value_weight: float,
     candidate_rule_agents: list,
@@ -98,6 +100,8 @@ def _render_main_adv_2(
         "ROLLOUT_TYPE": rollout_type,
         "MCTS_SEED": mcts_seed,
         "OPPONENT_AGENT": opponent_agent,
+        "ROLLOUT_AGENT": list(rollout_agents),
+        "ROLLOUT_AGGREGATE": rollout_aggregate,
         "USE_LEARNED_VALUE": use_learned_value,
         "IMMEDIATE_VALUE_WEIGHT": immediate_value_weight,
         "CANDIDATE_RULE_AGENT": list(candidate_rule_agents),
@@ -159,6 +163,29 @@ def main() -> None:
     parser.add_argument("--rollout-type", type=int, default=0)
     parser.add_argument("--mcts-seed", type=int, default=42)
     parser.add_argument("--opponent-agent", type=str, default="bleed_03h")
+    parser.add_argument(
+        "--rollout-agent",
+        "--rollout-rule",
+        dest="rollout_agent",
+        action="append",
+        default=None,
+        metavar="AGENT",
+        help="Rule agent used for future rollout simulation. Repeat up to 3 times; "
+        "candidate scores are aggregated after all rollout systems are evaluated.",
+    )
+    parser.add_argument(
+        "--rollout-agents",
+        type=str,
+        default=None,
+        help="Comma-separated equivalent of repeating --rollout-agent.",
+    )
+    parser.add_argument(
+        "--rollout-aggregate",
+        "--rollout-agg",
+        choices=("min", "mean", "median", "max"),
+        default="min",
+        help="How to combine multiple rollout-system scores before applying --margin.",
+    )
     parser.add_argument("--use-learned-value", action="store_true")
     parser.add_argument("--immediate-value-weight", type=float, default=0.35)
     parser.add_argument(
@@ -188,6 +215,13 @@ def main() -> None:
     args = parser.parse_args()
 
     rule_agents = [name for name in (args.candidate_rule_agent or []) if name]
+    rollout_agents = []
+    if args.rollout_agents:
+        rollout_agents.extend(name.strip() for name in args.rollout_agents.split(","))
+    rollout_agents.extend(name for name in (args.rollout_agent or []) if name)
+    rollout_agents = [name for name in rollout_agents if name]
+    if not rollout_agents:
+        rollout_agents = [args.opponent_agent]
 
     ckpt = args.checkpoint_zip.resolve()
     if not ckpt.exists():
@@ -216,6 +250,8 @@ def main() -> None:
         raise SystemExit("--use-learned-value requires a checkpoint with metadata space_version='v3.2'")
     if args.selection_margin < 0.0:
         raise SystemExit("--selection-margin must be >= 0")
+    if len(rollout_agents) > 3:
+        raise SystemExit("--rollout-agent/--rollout-agents supports at most 3 agents")
 
     policy_4p = None
     policy_4p_kwargs: dict = {}
@@ -260,6 +296,8 @@ def main() -> None:
     print(f"[package_adv_2] rollouts         = {args.num_rollouts}")
     print(f"[package_adv_2] horizon          = {args.rollout_horizon}")
     print(f"[package_adv_2] opponent_agent   = {args.opponent_agent}")
+    print(f"[package_adv_2] rollout_agents   = {rollout_agents}")
+    print(f"[package_adv_2] rollout_agg      = {args.rollout_aggregate}")
     print(f"[package_adv_2] learned_value    = {args.use_learned_value}")
     print(f"[package_adv_2] evaluator        = {args.evaluator}")
     print(f"[package_adv_2] candidate_rules  = {rule_agents or 'none'}")
@@ -327,6 +365,8 @@ def main() -> None:
             rollout_type=args.rollout_type,
             mcts_seed=args.mcts_seed,
             opponent_agent=args.opponent_agent,
+            rollout_agents=rollout_agents,
+            rollout_aggregate=args.rollout_aggregate,
             use_learned_value=args.use_learned_value,
             immediate_value_weight=args.immediate_value_weight,
             candidate_rule_agents=rule_agents,

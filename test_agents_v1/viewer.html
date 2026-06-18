@@ -228,6 +228,39 @@ canvas {
     font-weight: 500;
 }
 
+.reward-row {
+    display: none;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+}
+
+.reward-pill {
+    min-width: 0;
+}
+
+.reward-pill .reward-label {
+    display: block;
+    color: #889;
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+.reward-pill .reward-value {
+    display: block;
+    margin-top: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: #e8ecff;
+    white-space: nowrap;
+}
+
+.reward-value.pos { color: #7ee3a1; }
+.reward-value.neg { color: #ff8585; }
+
 .score-bar {
     height: 3px;
     border-radius: 2px;
@@ -669,6 +702,32 @@ function setupScoreCards() {
                         <span class="prob-value" id="probHeu${i}">---</span>
                     </div>
                 </div>
+                <div class="reward-row" id="rewardRow${i}">
+                    <div class="reward-pill">
+                        <span class="reward-label">Ship</span>
+                        <span class="reward-value" id="rewShip${i}">---</span>
+                    </div>
+                    <div class="reward-pill">
+                        <span class="reward-label">Prod</span>
+                        <span class="reward-value" id="rewProd${i}">---</span>
+                    </div>
+                    <div class="reward-pill">
+                        <span class="reward-label">Planet</span>
+                        <span class="reward-value" id="rewPlanet${i}">---</span>
+                    </div>
+                    <div class="reward-pill">
+                        <span class="reward-label">Phi</span>
+                        <span class="reward-value" id="rewPhi${i}">---</span>
+                    </div>
+                    <div class="reward-pill">
+                        <span class="reward-label">Step</span>
+                        <span class="reward-value" id="rewStep${i}">---</span>
+                    </div>
+                    <div class="reward-pill">
+                        <span class="reward-label">Cum</span>
+                        <span class="reward-value" id="rewCum${i}">---</span>
+                    </div>
+                </div>
             </div>
         `;
     }
@@ -721,6 +780,32 @@ function setupControls() {
 function updateScrubber() {
     document.getElementById('scrubber').value = currentFrame;
     document.getElementById('turnDisplay').textContent = `Turn ${currentFrame} / ${data.frames.length - 1}`;
+}
+
+function signedNumber(value, digits = 3) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '---';
+    const sign = n > 0 ? '+' : '';
+    return sign + n.toFixed(digits);
+}
+
+function setSignedText(id, value, digits = 3) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const n = Number(value);
+    el.textContent = signedNumber(value, digits);
+    el.classList.toggle('pos', Number.isFinite(n) && n > 0);
+    el.classList.toggle('neg', Number.isFinite(n) && n < 0);
+}
+
+function rewardRowsByPlayer(frame) {
+    const rows = new Map();
+    for (const row of frame.rewardBreakdown || []) {
+        if (!row) continue;
+        const player = Number(row.player);
+        if (Number.isInteger(player)) rows.set(player, row);
+    }
+    return rows;
 }
 
 function animate(timestamp) {
@@ -921,6 +1006,7 @@ function updateScoreboard(frame) {
 
     let totalShips = 0;
     for (const s of frame.scores) totalShips += s.ships;
+    const rewardRows = rewardRowsByPlayer(frame);
 
     for (const score of frame.scores) {
         const i = score.player;
@@ -956,6 +1042,20 @@ function updateScoreboard(frame) {
         const heuEl = document.getElementById(`probHeu${i}`);
         if (heuEl && probs && Number.isFinite(Number(probs.heu))) {
             heuEl.textContent = Number(probs.heu).toFixed(3);
+        }
+
+        const rewardRow = document.getElementById(`rewardRow${i}`);
+        const breakdown = rewardRows.get(i);
+        if (rewardRow) {
+            rewardRow.style.display = breakdown ? 'grid' : 'none';
+        }
+        if (breakdown) {
+            setSignedText(`rewShip${i}`, breakdown.shipMargin);
+            setSignedText(`rewProd${i}`, breakdown.prodMargin);
+            setSignedText(`rewPlanet${i}`, breakdown.planetMargin);
+            setSignedText(`rewPhi${i}`, breakdown.potential);
+            setSignedText(`rewStep${i}`, breakdown.reward);
+            setSignedText(`rewCum${i}`, breakdown.cumulativeReward);
         }
     }
 }

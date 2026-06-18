@@ -96,6 +96,8 @@ def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
         "h": int(raw.get("h", raw.get("rollout_horizon", 50))),
         "w": float(raw.get("w", raw.get("immediate_weight", 0.35))),
         "opp": str(raw.get("opp", raw.get("opponent", "bleed_03h"))),
+        "rollout_agents": str(raw.get("rollout_agents", raw.get("rollout_agent", ""))),
+        "rollout_agg": str(raw.get("rollout_agg", raw.get("rollout_aggregate", "min"))).lower(),
         "rollout_type": int(raw.get("rollout_type", 0)),
         "seed": int(raw.get("seed", 42)),
         "rule": str(raw.get("rule", raw.get("candidate_rule", raw.get("rule_candidate", "")))),
@@ -111,6 +113,16 @@ def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
         raise ValueError("v32search h must be >= 0")
     if params["eval"] not in {"policy", "nn", "heu"}:
         raise ValueError("v32search eval must be one of: policy, nn, heu")
+    if params["rollout_agg"] not in {"min", "mean", "median", "max"}:
+        raise ValueError("v32search rollout_agg must be one of: min, mean, median, max")
+    rollout_agents = [
+        name.strip()
+        for name in str(params["rollout_agents"]).split(",")
+        if name.strip()
+    ]
+    if len(rollout_agents) > 3:
+        raise ValueError("v32search rollout_agents supports at most 3 agents")
+    params["rollout_agents"] = ",".join(rollout_agents)
     if params["margin"] < 0.0:
         raise ValueError("v32search margin must be >= 0")
     params["w"] = min(max(float(params["w"]), 0.0), 1.0)
@@ -383,11 +395,13 @@ def label_for_spec(spec: str) -> str:
     if is_v32_search_spec(spec):
         path, params = parse_v32_search_spec(spec)
         rule_suffix = f"_rule-{params['rule']}" if params.get("rule") else ""
+        rollout_suffix = f"_roll-{params['rollout_agents']}" if params.get("rollout_agents") else ""
+        agg_suffix = f"_agg-{params['rollout_agg']}" if params.get("rollout_agg") != "min" else ""
         margin_suffix = f"_margin-{params['margin']:g}" if params["margin"] > 0.0 else ""
         dedup_suffix = "_dedup" if params.get("dedup") else ""
         return (
             f"{Path(path).stem}_v32search_{params['eval']}_k{params['k']}_h{params['h']}"
-            f"{rule_suffix}{margin_suffix}{dedup_suffix}"
+            f"{rule_suffix}{rollout_suffix}{agg_suffix}{margin_suffix}{dedup_suffix}"
         )
     if spec.startswith("rust_rule:"):
         return spec.split(":", 1)[1]
@@ -627,6 +641,8 @@ class V32SearchActor:
         rollout_type: int = 0,
         seed: int = 42,
         candidate_rule_agent: str = "",
+        rollout_agents: str = "",
+        rollout_aggregate: str = "min",
         selection_margin: float = 0.0,
         evaluator: str = "policy",
         value_path: str | None = None,
@@ -644,6 +660,8 @@ class V32SearchActor:
         self.rollout_type = int(rollout_type)
         self.seed = int(seed)
         self.candidate_rule_agent = str(candidate_rule_agent)
+        self.rollout_agents = str(rollout_agents)
+        self.rollout_aggregate = str(rollout_aggregate or "min").lower()
         self.selection_margin = float(selection_margin)
         self.dedup_candidates = bool(dedup_candidates)
         self.evaluator = str(evaluator).lower()
@@ -697,6 +715,19 @@ class V32SearchActor:
                 best_idx = idx
                 best_score = score
         return best_idx
+
+    @staticmethod
+    def _aggregate_rollout_scores(scores: np.ndarray, aggregate: str) -> np.ndarray:
+        values = np.asarray(scores, dtype=np.float32)
+        if values.ndim == 1:
+            return values
+        if aggregate in {"mean", "avg", "average"}:
+            return values.mean(axis=1)
+        if aggregate == "median":
+            return np.median(values, axis=1).astype(np.float32)
+        if aggregate in {"max", "maximum"}:
+            return values.max(axis=1)
+        return values.min(axis=1)
 
     def _policy_logits_as_v3(self, obs_batch: np.ndarray) -> np.ndarray:
         from orbit_env_v3 import (
@@ -803,6 +834,8 @@ class V32SearchActor:
                 seed=self.seed,
                 candidate_rule_agent=self.candidate_rule_agent,
                 dedup_candidates=self.dedup_candidates,
+                rollout_agent=self.rollout_agents,
+                rollout_aggregate=self.rollout_aggregate,
             )
         else:
             if self.dedup_candidates:
@@ -822,6 +855,8 @@ class V32SearchActor:
                     opponent_agent=self.opponent_agent,
                     seed=self.seed + int(env_idx),
                     candidate_rule_agent=self.candidate_rule_agent,
+                    rollout_agent=self.rollout_agents,
+                    rollout_aggregate=self.rollout_aggregate,
                 )
                 for local_i, env_idx in enumerate(env_indices)
             ]
@@ -834,52 +869,45 @@ class V32SearchActor:
             immediate_obs = np.asarray(payload["immediate_obs"], dtype=np.float32)
             rollout_obs = np.asarray(payload["rollout_obs"], dtype=np.float32)
             k = int(immediate_obs.shape[0])
+            rollout_count = int(payload.get("rollout_count", max(1, rollout_obs.shape[0] // max(k, 1))))
             candidate_payloads.append(payload)
             value_rows.append(immediate_obs)
             value_rows.append(rollout_obs)
-            spans.append((cursor, k))
-            cursor += 2 * k
+            spans.append((cursor, k, rollout_count))
+            cursor += k + k * rollout_count
 
         value_batch = np.concatenate(value_rows, axis=0) if value_rows else np.zeros((0, V3_OBS_DIM), dtype=np.float32)
         if self.evaluator in {"policy", "nn"}:
             probs = self._score_value_batch(value_batch)
         else:
-            immediate_eval_rows = []
-            rollout_eval_rows = []
-            for payload in candidate_payloads:
-                immediate_eval_rows.extend(list(payload["immediate_eval"]))
-                rollout_eval_rows.extend(list(payload["rollout_eval"]))
-            probs = np.concatenate(
-                [
-                    self._score_heuristic_rows(immediate_eval_rows),
-                    self._score_heuristic_rows(rollout_eval_rows),
-                ],
-                axis=0,
-            )
+            probs = None
 
         out = np.zeros((len(env_indices), V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
-        for local_i, (payload, (start, k)) in enumerate(zip(candidate_payloads, spans, strict=False)):
+        for local_i, (payload, (start, k, rollout_count)) in enumerate(zip(candidate_payloads, spans, strict=False)):
             if self.evaluator in {"policy", "nn"}:
                 immediate_values = probs[start:start + k].copy()
-                rollout_values = probs[start + k:start + 2 * k].copy()
+                rollout_values = probs[start + k:start + k + k * rollout_count].copy().reshape(k, rollout_count)
             else:
-                immediate_values = probs[start // 2:start // 2 + k].copy()
-                rollout_offset = cursor // 2
-                rollout_values = probs[rollout_offset + start // 2:rollout_offset + start // 2 + k].copy()
+                immediate_values = self._score_heuristic_rows(list(payload["immediate_eval"]))
+                rollout_values = self._score_heuristic_rows(list(payload["rollout_eval"])).reshape(k, rollout_count)
             immediate_terminal = np.asarray(payload["immediate_terminal"], dtype=bool)
-            rollout_terminal = np.asarray(payload["rollout_terminal"], dtype=bool)
+            rollout_terminal = np.asarray(payload["rollout_terminal"], dtype=bool).reshape(k, rollout_count)
             immediate_rewards = np.asarray(payload["immediate_rewards"], dtype=np.float32)
-            rollout_rewards = np.asarray(payload["rollout_rewards"], dtype=np.float32)
+            rollout_rewards = np.asarray(payload["rollout_rewards"], dtype=np.float32).reshape(k, rollout_count)
             for j in range(k):
                 if immediate_terminal[j]:
                     immediate_values[j] = self._terminal_reward_to_prob(float(immediate_rewards[j]))
-                if rollout_terminal[j]:
-                    rollout_values[j] = self._terminal_reward_to_prob(float(rollout_rewards[j]))
+                for rollout_idx in range(rollout_count):
+                    if rollout_terminal[j, rollout_idx]:
+                        rollout_values[j, rollout_idx] = self._terminal_reward_to_prob(
+                            float(rollout_rewards[j, rollout_idx])
+                        )
             if self.rollout_horizon == 0:
                 scores = immediate_values
             else:
                 w = self.immediate_weight
-                scores = w * immediate_values + (1.0 - w) * rollout_values
+                scores_by_rollout = w * immediate_values[:, None] + (1.0 - w) * rollout_values
+                scores = self._aggregate_rollout_scores(scores_by_rollout, self.rollout_aggregate)
             best_idx = self._select_sequentially(scores, self.selection_margin)
             actions = np.asarray(payload["candidate_actions"], dtype=np.float32).reshape(k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
             out[local_i] = actions[best_idx]
@@ -902,6 +930,8 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
             rollout_type=params["rollout_type"],
             seed=params["seed"],
             candidate_rule_agent=params["rule"],
+            rollout_agents=params["rollout_agents"],
+            rollout_aggregate=params["rollout_agg"],
             selection_margin=params["margin"],
             evaluator=params["eval"],
             value_path=params["value_path"],
@@ -1501,10 +1531,14 @@ def snapshot_env(
     role_map: list[str],
     competitor_labels: list[str],
     show_probs: bool = False,
+    show_rewards: bool = False,
 ) -> dict[str, Any]:
     planets_raw = env.debug_get_planets(idx)
     fleets_raw = env.debug_get_fleets(idx)
     rewards = env.debug_rewards(idx)
+    reward_breakdown = None
+    if show_rewards and hasattr(env, "debug_reward_breakdown"):
+        reward_breakdown = env.debug_reward_breakdown(idx)
 
     planets = [
         {
@@ -1541,7 +1575,7 @@ def snapshot_env(
         if prob_rows is not None:
             score["probs"] = prob_rows[seat]
 
-    return {
+    frame = {
         "step": int(env.debug_step_count(idx)),
         "done": bool(env.debug_done(idx)),
         "planets": planets,
@@ -1551,6 +1585,9 @@ def snapshot_env(
         "seatLabels": list(competitor_labels),
         "seatRoles": list(role_map),
     }
+    if reward_breakdown is not None:
+        frame["rewardBreakdown"] = reward_breakdown
+    return frame
 
 
 def build_roster(agent_specs: list[str], players: int, fill: str | None, game_index: int) -> tuple[list[str], list[str]]:
@@ -1615,6 +1652,22 @@ def make_replay_payload(
     seed: int,
     winner_seats: list[int],
 ) -> dict[str, Any]:
+    if any(frame.get("rewardBreakdown") for frame in frames):
+        cumulative_rewards = [0.0] * len(roster)
+        for frame in frames:
+            rows_by_player = {
+                int(row.get("player", -1)): row
+                for row in (frame.get("rewardBreakdown") or [])
+                if isinstance(row, dict)
+            }
+            frame_rewards = frame.get("rewards") or []
+            for seat in range(len(roster)):
+                reward = float(frame_rewards[seat]) if seat < len(frame_rewards) else 0.0
+                cumulative_rewards[seat] += reward
+                row = rows_by_player.get(seat)
+                if row is not None:
+                    row["cumulativeReward"] = cumulative_rewards[seat]
+
     return {
         "config": {
             "boardSize": float(orbit_wars_rs.BOARD_SIZE),
@@ -1698,6 +1751,7 @@ def _run_game_chunk(
     active_only_actions: bool = False,
     env_indices: Sequence[int] | None = None,
     show_probs: bool = False,
+    show_rewards: bool = False,
 ) -> list[dict[str, Any]]:
     if not game_specs:
         return []
@@ -1741,6 +1795,7 @@ def _run_game_chunk(
                 active_only_actions=active_only_actions,
                 env_indices=[int(env_indices_arr[idx]) for idx in run_indices],
                 show_probs=show_probs,
+                show_rewards=show_rewards,
             )
             for idx, result in zip(run_indices, run_results, strict=False):
                 results[idx] = result
@@ -1830,7 +1885,15 @@ def _run_game_chunk(
         env_idx = int(env_indices_arr[logical_idx])
         labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[logical_idx]]
         replay_frames[logical_idx] = [
-            snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
+            snapshot_env(
+                env,
+                env_idx,
+                num_players,
+                role_maps[logical_idx],
+                labels,
+                show_probs=show_probs,
+                show_rewards=show_rewards,
+            )
         ]
 
     done = np.zeros(num_envs, dtype=bool)
@@ -2021,7 +2084,15 @@ def _run_game_chunk(
             env_idx = int(env_indices_arr[logical_idx])
             labels = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device).label for spec in game_specs[logical_idx]]
             replay_frames[logical_idx].append(
-                snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
+                snapshot_env(
+                    env,
+                    env_idx,
+                    num_players,
+                    role_maps[logical_idx],
+                    labels,
+                    show_probs=show_probs,
+                    show_rewards=show_rewards,
+                )
             )
 
     if os.environ.get("PROFILE_GAME_CHUNK"):
@@ -2080,7 +2151,15 @@ def _run_game_chunk(
         env_idx = int(env_indices_arr[logical_idx])
         roster = [get_competitor(spec, competitor_cache, deterministic=deterministic, device=device) for spec in roster_specs]
         labels = [competitor.label for competitor in roster]
-        final_frame = snapshot_env(env, env_idx, num_players, role_maps[logical_idx], labels, show_probs=show_probs)
+        final_frame = snapshot_env(
+            env,
+            env_idx,
+            num_players,
+            role_maps[logical_idx],
+            labels,
+            show_probs=show_probs,
+            show_rewards=show_rewards,
+        )
         scores = final_frame["scores"]
         winner_seats = compute_winner_seats(scores)
         winner_roles = [role_maps[logical_idx][seat] for seat in winner_seats]
@@ -2121,6 +2200,7 @@ def run_single_game(
     replay_dir: Path | None = None,
     replay_name: str | None = None,
     show_probs: bool = False,
+    show_rewards: bool = False,
 ) -> dict[str, Any]:
     replay_names = [replay_name if record_replay else None]
     return _run_game_chunk(
@@ -2132,6 +2212,7 @@ def run_single_game(
         replay_dir=replay_dir,
         replay_names=replay_names,
         show_probs=show_probs,
+        show_rewards=show_rewards,
     )[0]
 
 
@@ -2149,6 +2230,7 @@ def run_series(
     parallel_envs: int = 64,
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
     show_probs: bool = False,
+    show_rewards: bool = False,
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
@@ -2177,6 +2259,7 @@ def run_series(
             replay_names=[item[3] for item in chunk],
             competitor_cache=competitor_cache,
             show_probs=show_probs,
+            show_rewards=show_rewards,
         )
         for (game_index, _, _, _), result in zip(chunk, chunk_results, strict=False):
             results[game_index] = result

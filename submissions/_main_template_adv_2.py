@@ -86,6 +86,9 @@ ROLLOUT_HORIZON = {{ROLLOUT_HORIZON}}
 ROLLOUT_TYPE = {{ROLLOUT_TYPE}}
 MCTS_SEED = {{MCTS_SEED}}
 OPPONENT_AGENT = {{OPPONENT_AGENT}}
+ROLLOUT_AGENT = {{ROLLOUT_AGENT}}
+ROLLOUT_AGENT_ARG = ",".join(ROLLOUT_AGENT)
+ROLLOUT_AGGREGATE = {{ROLLOUT_AGGREGATE}}
 USE_LEARNED_VALUE = {{USE_LEARNED_VALUE}}
 IMMEDIATE_VALUE_WEIGHT = {{IMMEDIATE_VALUE_WEIGHT}}
 CANDIDATE_RULE_AGENT = {{CANDIDATE_RULE_AGENT}}
@@ -444,6 +447,19 @@ def _select_sequentially(scores):
     return best_idx
 
 
+def _aggregate_rollout_scores(scores):
+    values = np.asarray(scores, dtype=np.float32)
+    if values.ndim == 1:
+        return values
+    if ROLLOUT_AGGREGATE in {"mean", "avg", "average"}:
+        return values.mean(axis=1)
+    if ROLLOUT_AGGREGATE == "median":
+        return np.median(values, axis=1).astype(np.float32)
+    if ROLLOUT_AGGREGATE in {"max", "maximum"}:
+        return values.max(axis=1)
+    return values.min(axis=1)
+
+
 def _value_search_action(model, player_id, logits_np, target_mask):
     if EVALUATOR not in {"nn", "heu"}:
         return None
@@ -461,10 +477,13 @@ def _value_search_action(model, player_id, logits_np, target_mask):
         opponent_agent=OPPONENT_AGENT,
         seed=MCTS_SEED,
         candidate_rule_agent=CANDIDATE_RULE_AGENT_ARG,
+        rollout_agent=ROLLOUT_AGENT_ARG,
+        rollout_aggregate=ROLLOUT_AGGREGATE,
     )
     immediate_obs = np.asarray(result["immediate_obs"], dtype=np.float32)
     rollout_obs = np.asarray(result["rollout_obs"], dtype=np.float32)
     k = immediate_obs.shape[0]
+    rollout_count = int(result.get("rollout_count", max(1, rollout_obs.shape[0] // max(k, 1))))
     if EVALUATOR == "nn":
         value_model = _load_value_model()
         obs_batch = np.concatenate([immediate_obs, rollout_obs], axis=0)
@@ -472,7 +491,7 @@ def _value_search_action(model, player_id, logits_np, target_mask):
             obs_tensor = torch.from_numpy(obs_batch)
             values = value_model.predict_win_proba(obs_tensor).detach().cpu().numpy().reshape(-1)
         immediate_values = values[:k].copy()
-        rollout_values = values[k:].copy()
+        rollout_values = values[k:].copy().reshape(k, rollout_count)
     else:
         immediate_values = np.asarray(
             [_heuristic_probability(row) for row in result["immediate_eval"]],
@@ -481,20 +500,22 @@ def _value_search_action(model, player_id, logits_np, target_mask):
         rollout_values = np.asarray(
             [_heuristic_probability(row) for row in result["rollout_eval"]],
             dtype=np.float32,
-        )
+        ).reshape(k, rollout_count)
 
     immediate_terminal = np.asarray(result["immediate_terminal"], dtype=bool)
-    rollout_terminal = np.asarray(result["rollout_terminal"], dtype=bool)
+    rollout_terminal = np.asarray(result["rollout_terminal"], dtype=bool).reshape(k, rollout_count)
     immediate_rewards = np.asarray(result["immediate_rewards"], dtype=np.float32)
-    rollout_rewards = np.asarray(result["rollout_rewards"], dtype=np.float32)
+    rollout_rewards = np.asarray(result["rollout_rewards"], dtype=np.float32).reshape(k, rollout_count)
     for i in range(k):
         if immediate_terminal[i]:
             immediate_values[i] = _terminal_reward_to_prob(immediate_rewards[i])
-        if rollout_terminal[i]:
-            rollout_values[i] = _terminal_reward_to_prob(rollout_rewards[i])
+        for j in range(rollout_count):
+            if rollout_terminal[i, j]:
+                rollout_values[i, j] = _terminal_reward_to_prob(rollout_rewards[i, j])
 
     w = float(IMMEDIATE_VALUE_WEIGHT)
-    scores = w * immediate_values + (1.0 - w) * rollout_values
+    scores_by_rollout = w * immediate_values[:, None] + (1.0 - w) * rollout_values
+    scores = _aggregate_rollout_scores(scores_by_rollout)
     best_idx = _select_sequentially(scores)
     return np.asarray(result["candidate_actions"], dtype=np.float32).reshape(k, MAX_PLANETS, 3)[best_idx]
 
@@ -532,6 +553,8 @@ def agent(obs):
                 opponent_agent=OPPONENT_AGENT,
                 seed=MCTS_SEED,
                 candidate_rule_agent=CANDIDATE_RULE_AGENT_ARG,
+                rollout_agent=ROLLOUT_AGENT_ARG,
+                rollout_aggregate=ROLLOUT_AGGREGATE,
             )
             best_action = np.asarray(result["best_action"], dtype=np.float32).reshape(MAX_PLANETS, 3)
         return [
