@@ -1051,7 +1051,7 @@ impl OrbitEnv {
             // was already incremented above, so steps_remaining reflects the
             // post-step clock. Losers always get the flat TERMINAL_LOSS.
             let steps_remaining = EPISODE_STEPS.saturating_sub(self.step_count) as f32;
-            let time_bonus = WIN_TIME_BONUS * (1. - steps_remaining / EPISODE_STEPS as f32);// Trying rewarding longer games
+            let time_bonus = WIN_TIME_BONUS * (1. - steps_remaining / EPISODE_STEPS as f32); // Trying rewarding longer games
             for i in 0..self.num_agents {
                 self.rewards[i] = if winner == Some(i) {
                     TERMINAL_WIN + time_bonus
@@ -1397,8 +1397,15 @@ impl OrbitEnv {
         let mut planet_pos: Vec<(f64, f64)> = Vec::with_capacity((h + 1) * n_planets);
         // Per-planet AABB over the full horizon path (t = 0..=INBOUND_HORIZON),
         // built in the same pass. Feeds the fleet broad-phase below.
-        let mut planet_aabb: Vec<(f64, f64, f64, f64)> =
-            vec![(f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY); n_planets];
+        let mut planet_aabb: Vec<(f64, f64, f64, f64)> = vec![
+            (
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY
+            );
+            n_planets
+        ];
         for t in 0..=INBOUND_HORIZON {
             for (pi, p) in self.planets.iter().enumerate() {
                 let (x, y) = self.predict_target_pos(p, t as f64);
@@ -2032,7 +2039,7 @@ impl OrbitEnv {
         let total_drizzle: f64 = drizzle[..n].iter().sum();
         let frag_margin = drizzle[me] / (1.0 + total_drizzle);
 
-        0.55 * ship_margin + 0.30 * prod_margin + 0.15 * planet_margin
+        0.35 * ship_margin + 0.45 * prod_margin + 0.20 * planet_margin// Oriiinally 55,30,15
             - self.drizzle_phi_coef * frag_margin
     }
 

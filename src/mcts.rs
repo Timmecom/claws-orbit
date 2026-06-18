@@ -16,6 +16,8 @@ pub struct MctsConfig {
     pub rollout_type: u8,
     pub seed: u64,
     pub opponent_agent: String,
+    pub rollout_agents: Vec<String>,
+    pub rollout_aggregate: String,
     pub candidate_rule_agent: String,
     /// Skip evaluating candidates whose action row is identical to an earlier
     /// one. Only valid when rollouts are deterministic: duplicates would get
@@ -40,6 +42,8 @@ pub struct CandidateObservationResult {
     pub rollout_terminal: Vec<bool>,
     pub immediate_rewards: Vec<f32>,
     pub rollout_rewards: Vec<f32>,
+    pub rollout_count: usize,
+    pub rollout_agents: Vec<String>,
 }
 
 struct PlanetDistribution {
@@ -509,10 +513,53 @@ fn score_state(env: &OrbitEnv, board_spec: &BoardSpec, player_id: i32) -> f32 {
     eval::advanced_score_state(env, &board_spec, player_id)
 }
 
-fn rollout(env: &mut OrbitEnv, player_id: i32, config: &MctsConfig, board_spec: &BoardSpec) -> f32 {
+fn effective_rollout_agents(config: &MctsConfig) -> Vec<String> {
+    let agents: Vec<String> = config
+        .rollout_agents
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .take(3)
+        .map(str::to_string)
+        .collect();
+    if agents.is_empty() {
+        vec![config.opponent_agent.clone()]
+    } else {
+        agents
+    }
+}
+
+fn aggregate_rollout_values(values: &[f32], aggregate: &str) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    match aggregate {
+        "mean" | "avg" | "average" => values.iter().sum::<f32>() / values.len() as f32,
+        "max" | "maximum" => values.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+        "median" => {
+            let mut sorted = values.to_vec();
+            sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let mid = sorted.len() / 2;
+            if sorted.len() % 2 == 0 {
+                (sorted[mid - 1] + sorted[mid]) * 0.5
+            } else {
+                sorted[mid]
+            }
+        }
+        _ => values.iter().copied().fold(f32::INFINITY, f32::min),
+    }
+}
+
+fn rollout(
+    env: &mut OrbitEnv,
+    player_id: i32,
+    config: &MctsConfig,
+    board_spec: &BoardSpec,
+    rollout_agent: &str,
+) -> f32 {
     let horizon = config.rollout_horizon;
 
-    let mut rule_agent = rule_agents::get_rule_agent(&config.opponent_agent);
+    let mut rule_agent = rule_agents::get_rule_agent(rollout_agent);
     let mut moves = Vec::with_capacity(MAX_ACTIONS);
 
     for _step in 0..horizon {
@@ -561,57 +608,68 @@ fn evaluate_candidate(
     config: &MctsConfig,
     num_agents: usize,
 ) -> f32 {
-    let mut total_value = 0.0f32;
+    let rollout_agents = effective_rollout_agents(config);
+    let mut per_agent_totals = vec![0.0f32; rollout_agents.len()];
 
     for rollout_idx in 0..config.num_rollouts {
-        let mut env_clone = env.clone();
+        for (agent_idx, rollout_agent) in rollout_agents.iter().enumerate() {
+            let mut env_clone = env.clone();
 
-        // Compile candidate action
-        let pre_caches = env_clone.compute_v3_step_caches_no_expansions(board_spec);
-        let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
-        for p in 0..num_agents {
-            for a in 0..MAX_ACTIONS {
-                action_bufs[p][a * 3] = -1.0;
+            let pre_caches = env_clone.compute_v3_step_caches_no_expansions(board_spec);
+            let mut action_bufs: [[f64; ACTION_DIM]; 4] = [[0.0; ACTION_DIM]; 4];
+            for p in 0..num_agents {
+                for a in 0..MAX_ACTIONS {
+                    action_bufs[p][a * 3] = -1.0;
+                }
             }
-        }
 
-        env_clone.compile_v3_action_row_with_caches(
-            player_id,
-            &candidate.action_row,
-            &mut action_bufs[player_id as usize],
-            &pre_caches,
-        );
-        env_clone
-            .append_v3_comet_evacuations(player_id as usize, &mut action_bufs[player_id as usize]);
+            env_clone.compile_v3_action_row_with_caches(
+                player_id,
+                &candidate.action_row,
+                &mut action_bufs[player_id as usize],
+                &pre_caches,
+            );
+            env_clone.append_v3_comet_evacuations(
+                player_id as usize,
+                &mut action_bufs[player_id as usize],
+            );
 
-        // Copy opponent actions
-        for p in 0..num_agents {
-            if p == player_id as usize {
-                continue;
+            for p in 0..num_agents {
+                if p == player_id as usize {
+                    continue;
+                }
+                action_bufs[p] = opponent_bufs[p];
             }
-            action_bufs[p] = opponent_bufs[p];
-        }
 
-        let mut action_refs: Vec<&[f64]> = Vec::with_capacity(num_agents);
-        for p in 0..num_agents {
-            action_refs.push(&action_bufs[p][..]);
-        }
-        env_clone.step(&action_refs);
+            let mut action_refs: Vec<&[f64]> = Vec::with_capacity(num_agents);
+            for p in 0..num_agents {
+                action_refs.push(&action_bufs[p][..]);
+            }
+            env_clone.step(&action_refs);
 
-        if env_clone.done {
-            total_value += env_clone.rewards[player_id as usize];
-        } else if config.rollout_horizon == 0 {
-            total_value += score_state(&env_clone, board_spec, player_id);
-        } else {
-            // Use a distinct seed per rollout to get diverse outcomes
-            use rand::SeedableRng;
-            env_clone.opp_rng =
-                ChaCha8Rng::seed_from_u64(config.seed.wrapping_add(rollout_idx as u64));
-            total_value += rollout(&mut env_clone, player_id, config, board_spec);
+            let value = if env_clone.done {
+                env_clone.rewards[player_id as usize]
+            } else if config.rollout_horizon == 0 {
+                score_state(&env_clone, board_spec, player_id)
+            } else {
+                use rand::SeedableRng;
+                env_clone.opp_rng = ChaCha8Rng::seed_from_u64(
+                    config
+                        .seed
+                        .wrapping_add(rollout_idx as u64)
+                        .wrapping_add((agent_idx as u64) * 100_000),
+                );
+                rollout(&mut env_clone, player_id, config, board_spec, rollout_agent)
+            };
+            per_agent_totals[agent_idx] += value;
         }
     }
 
-    total_value / config.num_rollouts as f32
+    let per_agent_values: Vec<f32> = per_agent_totals
+        .into_iter()
+        .map(|total| total / config.num_rollouts as f32)
+        .collect();
+    aggregate_rollout_values(&per_agent_values, &config.rollout_aggregate)
 }
 
 fn build_opponent_buffers(
@@ -667,17 +725,19 @@ pub fn candidate_observations(
     let k = candidates.len();
     let num_agents = env.num_agents;
     let opponent_bufs = build_opponent_buffers(env, board_spec, player_id, &config.opponent_agent);
+    let rollout_agents = effective_rollout_agents(config);
+    let rollout_count = rollout_agents.len();
 
     let rows: Vec<(
         Vec<f32>,
         Vec<f32>,
         Vec<f32>,
         eval::EvalBreakdown,
-        eval::EvalBreakdown,
+        Vec<eval::EvalBreakdown>,
         bool,
-        bool,
+        Vec<bool>,
         f32,
-        f32,
+        Vec<f32>,
     )> = candidates
         .par_iter()
         .enumerate()
@@ -726,34 +786,59 @@ pub fn candidate_observations(
                 eval::AdvancedEvalConfig::default(),
             );
 
-            if !env_clone.done && config.rollout_horizon > 0 {
-                env_clone.opp_rng =
-                    ChaCha8Rng::seed_from_u64(config.seed.wrapping_add((idx as u64) * 1000));
-                let rollout_config = MctsConfig {
-                    num_candidates: config.num_candidates,
-                    num_rollouts: 1,
-                    rollout_horizon: config.rollout_horizon,
-                    rollout_type: config.rollout_type,
-                    seed: config.seed.wrapping_add((idx as u64) * 1000),
-                    opponent_agent: config.opponent_agent.clone(),
-                    candidate_rule_agent: config.candidate_rule_agent.clone(),
-                    dedup_candidates: config.dedup_candidates,
-                };
-                let _ = rollout(&mut env_clone, player_id, &rollout_config, board_spec);
-            }
+            let immediate_env = env_clone.clone();
+            let mut rollout_obs = Vec::with_capacity(rollout_count * V3_OBS_DIM);
+            let mut rollout_eval = Vec::with_capacity(rollout_count);
+            let mut rollout_terminal = Vec::with_capacity(rollout_count);
+            let mut rollout_rewards = Vec::with_capacity(rollout_count);
 
-            let rollout_terminal = env_clone.done;
-            let rollout_reward = env_clone.rewards[player_id as usize];
-            let mut rollout_obs = vec![0.0f32; V3_OBS_DIM];
-            let rollout_caches = env_clone.compute_v3_step_caches(board_spec);
-            env_clone.write_v3_observation(player_id, &mut rollout_obs, &rollout_caches);
-            let rollout_eval = eval::advanced_eval(
-                &env_clone,
-                Some(board_spec),
-                Some(&rollout_caches),
-                player_id as usize,
-                eval::AdvancedEvalConfig::default(),
-            );
+            for (rollout_idx, rollout_agent) in rollout_agents.iter().enumerate() {
+                let mut rollout_env = immediate_env.clone();
+                if !rollout_env.done && config.rollout_horizon > 0 {
+                    rollout_env.opp_rng = ChaCha8Rng::seed_from_u64(
+                        config
+                            .seed
+                            .wrapping_add((idx as u64) * 1000)
+                            .wrapping_add((rollout_idx as u64) * 100_000),
+                    );
+                    let rollout_config = MctsConfig {
+                        num_candidates: config.num_candidates,
+                        num_rollouts: 1,
+                        rollout_horizon: config.rollout_horizon,
+                        rollout_type: config.rollout_type,
+                        seed: config
+                            .seed
+                            .wrapping_add((idx as u64) * 1000)
+                            .wrapping_add((rollout_idx as u64) * 100_000),
+                        opponent_agent: config.opponent_agent.clone(),
+                        rollout_agents: config.rollout_agents.clone(),
+                        rollout_aggregate: config.rollout_aggregate.clone(),
+                        candidate_rule_agent: config.candidate_rule_agent.clone(),
+                        dedup_candidates: config.dedup_candidates,
+                    };
+                    let _ = rollout(
+                        &mut rollout_env,
+                        player_id,
+                        &rollout_config,
+                        board_spec,
+                        rollout_agent,
+                    );
+                }
+
+                rollout_terminal.push(rollout_env.done);
+                rollout_rewards.push(rollout_env.rewards[player_id as usize]);
+                let mut one_rollout_obs = vec![0.0f32; V3_OBS_DIM];
+                let rollout_caches = rollout_env.compute_v3_step_caches(board_spec);
+                rollout_env.write_v3_observation(player_id, &mut one_rollout_obs, &rollout_caches);
+                rollout_obs.extend(one_rollout_obs);
+                rollout_eval.push(eval::advanced_eval(
+                    &rollout_env,
+                    Some(board_spec),
+                    Some(&rollout_caches),
+                    player_id as usize,
+                    eval::AdvancedEvalConfig::default(),
+                ));
+            }
 
             (
                 candidate.action_row.clone(),
@@ -764,20 +849,20 @@ pub fn candidate_observations(
                 immediate_terminal,
                 rollout_terminal,
                 immediate_reward,
-                rollout_reward,
+                rollout_rewards,
             )
         })
         .collect();
 
     let mut candidate_actions = Vec::with_capacity(k * V3_ACTION_DIM);
     let mut immediate_obs = Vec::with_capacity(k * V3_OBS_DIM);
-    let mut rollout_obs = Vec::with_capacity(k * V3_OBS_DIM);
+    let mut rollout_obs = Vec::with_capacity(k * rollout_count * V3_OBS_DIM);
     let mut immediate_eval = Vec::with_capacity(k);
-    let mut rollout_eval = Vec::with_capacity(k);
+    let mut rollout_eval = Vec::with_capacity(k * rollout_count);
     let mut immediate_terminal = Vec::with_capacity(k);
-    let mut rollout_terminal = Vec::with_capacity(k);
+    let mut rollout_terminal = Vec::with_capacity(k * rollout_count);
     let mut immediate_rewards = Vec::with_capacity(k);
-    let mut rollout_rewards = Vec::with_capacity(k);
+    let mut rollout_rewards = Vec::with_capacity(k * rollout_count);
     for (
         action,
         imm_obs,
@@ -794,11 +879,11 @@ pub fn candidate_observations(
         immediate_obs.extend(imm_obs);
         rollout_obs.extend(roll_obs);
         immediate_eval.push(imm_eval);
-        rollout_eval.push(roll_eval);
+        rollout_eval.extend(roll_eval);
         immediate_terminal.push(imm_done);
-        rollout_terminal.push(roll_done);
+        rollout_terminal.extend(roll_done);
         immediate_rewards.push(imm_reward);
-        rollout_rewards.push(roll_reward);
+        rollout_rewards.extend(roll_reward);
     }
 
     CandidateObservationResult {
@@ -811,6 +896,8 @@ pub fn candidate_observations(
         rollout_terminal,
         immediate_rewards,
         rollout_rewards,
+        rollout_count,
+        rollout_agents,
     }
 }
 
@@ -853,6 +940,8 @@ pub fn mcts_lookahead(
                     rollout_type: config.rollout_type,
                     seed: config.seed.wrapping_add((idx as u64) * 1000),
                     opponent_agent: config.opponent_agent.clone(),
+                    rollout_agents: config.rollout_agents.clone(),
+                    rollout_aggregate: config.rollout_aggregate.clone(),
                     candidate_rule_agent: config.candidate_rule_agent.clone(),
                     dedup_candidates: config.dedup_candidates,
                 },

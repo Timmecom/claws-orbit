@@ -408,7 +408,13 @@ impl Penguin {
                 .total_cmp(&frontier(b))
                 .then_with(|| cmp_planet_canonical(env, player, a, b))
         });
-        let k = if opening { 5 } else if env.num_agents == 2 { 2 } else { 1 };
+        let k = if opening {
+            5
+        } else if env.num_agents == 2 {
+            2
+        } else {
+            1
+        };
         for src_idx in sources {
             let src = &env.planets[src_idx];
             if spent.get(&src.id).copied().unwrap_or(0.0) > 0.0 {
@@ -446,10 +452,8 @@ impl Penguin {
                 if raw / 6.0 > max_travel + 4.0 {
                     continue;
                 }
-                let (tx, ty) = env.predict_target_pos(
-                    target,
-                    (raw / fleet_speed(50.0)).ceil().max(1.0),
-                );
+                let (tx, ty) =
+                    env.predict_target_pos(target, (raw / fleet_speed(50.0)).ceil().max(1.0));
                 let effective = dist(src.x, src.y, tx, ty);
                 let static_bonus = if is_static(target) {
                     if env.num_agents == 2 {
@@ -461,12 +465,15 @@ impl Penguin {
                     0.0
                 };
                 let enemy_bonus = if target.owner >= 0 {
-                    18.0 + if self.recently_launched.contains(&target.id) { 3.0 } else { 0.0 }
+                    18.0 + if self.recently_launched.contains(&target.id) {
+                        3.0
+                    } else {
+                        0.0
+                    }
                 } else {
                     0.0
                 };
-                let weighted =
-                    effective - target.production * 4.86118 - static_bonus - enemy_bonus;
+                let weighted = effective - target.production * 4.86118 - static_bonus - enemy_bonus;
                 candidates.push((weighted, raw, target_idx));
             }
             candidates.sort_by(|a, b| {
@@ -536,9 +543,17 @@ impl Penguin {
         moves: &mut Vec<(usize, f64, f64)>,
     ) {
         let opening = env.step_count
-            < if env.num_agents == 2 { OPENING_2P } else { OPENING_4P };
+            < if env.num_agents == 2 {
+                OPENING_2P
+            } else {
+                OPENING_4P
+            };
         let max_travel = if opening {
-            if env.num_agents == 2 { MAX_TRAVEL_OPENING_2P } else { MAX_TRAVEL_OPENING_4P }
+            if env.num_agents == 2 {
+                MAX_TRAVEL_OPENING_2P
+            } else {
+                MAX_TRAVEL_OPENING_4P
+            }
         } else if env.num_agents == 2 {
             MAX_TRAVEL_MID_2P
         } else {
@@ -613,10 +628,14 @@ impl Penguin {
         actions.sort_by(|a, b| {
             cmp_desc_eps(a.score, b.score, 1e-9)
                 .then_with(|| a.raw_dist.total_cmp(&b.raw_dist))
-                .then_with(|| cmp_planet_canonical(env, player_id as usize, a.target_idx, b.target_idx))
+                .then_with(|| {
+                    cmp_planet_canonical(env, player_id as usize, a.target_idx, b.target_idx)
+                })
         });
         if env.num_agents == 2
-            && actions.first().is_none_or(|a| a.score < MELIS_SANITY_THETA_2P)
+            && actions
+                .first()
+                .is_none_or(|a| a.score < MELIS_SANITY_THETA_2P)
         {
             return;
         }
@@ -755,8 +774,7 @@ fn incoming_by_planet(env: &OrbitEnv) -> HashMap<usize, Vec<Incoming>> {
                 continue;
             }
             let orbital = !p.is_comet
-                && dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius
-                    < ROTATION_RADIUS_LIMIT;
+                && dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius < ROTATION_RADIUS_LIMIT;
             if orbital {
                 continue;
             }
@@ -793,8 +811,8 @@ fn incoming_by_planet(env: &OrbitEnv) -> HashMap<usize, Vec<Incoming>> {
                 if p.id == fleet.from_planet_id || p.is_comet {
                     continue;
                 }
-                let orbital = dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius
-                    < ROTATION_RADIUS_LIMIT;
+                let orbital =
+                    dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius < ROTATION_RADIUS_LIMIT;
                 if !orbital {
                     continue;
                 }
@@ -802,8 +820,7 @@ fn incoming_by_planet(env: &OrbitEnv) -> HashMap<usize, Vec<Incoming>> {
                 let dsq = (fx - px) * (fx - px) + (fy - py) * (fy - py);
                 if dsq < p.radius * p.radius
                     && best.is_none_or(|(_, old_turns, old_dsq)| {
-                        (turn as f64) < old_turns
-                            || ((turn as f64) == old_turns && dsq < old_dsq)
+                        (turn as f64) < old_turns || ((turn as f64) == old_turns && dsq < old_dsq)
                     })
                 {
                     best = Some((idx, turn as f64, dsq));
@@ -930,13 +947,11 @@ fn try_coalition_expand(
         if source_ships + partner_ships < required {
             continue;
         }
-        let Some((source_angle, source_eta)) =
-            aim(env, source_idx, target_idx, source_ships)
+        let Some((source_angle, source_eta)) = aim(env, source_idx, target_idx, source_ships)
         else {
             continue;
         };
-        let Some((partner_angle, partner_eta)) =
-            aim(env, partner_idx, target_idx, partner_ships)
+        let Some((partner_angle, partner_eta)) = aim(env, partner_idx, target_idx, partner_ships)
         else {
             continue;
         };
@@ -1165,8 +1180,7 @@ fn melis_evaluate(
                     .iter()
                     .filter(|p| p.id != src.id && snapshot.get(&p.id).is_some_and(|s| s.0 != owner))
                     .min_by(|a, b| {
-                        dist(src.x, src.y, a.x, a.y)
-                            .total_cmp(&dist(src.x, src.y, b.x, b.y))
+                        dist(src.x, src.y, a.x, a.y).total_cmp(&dist(src.x, src.y, b.x, b.y))
                     });
                 let Some(target) = target else { continue };
                 let fraction = if owner == player_id { 0.10 } else { 0.20 };
@@ -1236,7 +1250,9 @@ fn forward_score(env: &OrbitEnv, state: &HashMap<usize, (i32, f64)>, player_id: 
     let mut planets = vec![0.0; env.num_agents];
     let mut production = vec![0.0; env.num_agents];
     for p in &env.planets {
-        let Some(&(owner, count)) = state.get(&p.id) else { continue };
+        let Some(&(owner, count)) = state.get(&p.id) else {
+            continue;
+        };
         if owner >= 0 && (owner as usize) < env.num_agents {
             let idx = owner as usize;
             ships[idx] += count;
@@ -1334,8 +1350,7 @@ fn build_hammer(
         .filter(|&idx| {
             let p = &env.planets[idx];
             let avail = remaining_available(p.id, available, spent);
-            avail >= HAMMER_MIN_CONTRIBUTION
-                && (avail >= stockpile || promoted.contains(&p.id))
+            avail >= HAMMER_MIN_CONTRIBUTION && (avail >= stockpile || promoted.contains(&p.id))
         })
         .collect();
     let mut best: Option<(f64, HammerPlan)> = None;
@@ -1405,7 +1420,8 @@ fn aim(env: &OrbitEnv, source_idx: usize, target_idx: usize, ships: f64) -> Opti
     let mut estimate = estimate_arrival(src, target.x, target.y, target.radius, ships);
     if estimate.is_none() {
         for future in (2..10).step_by(2) {
-            let (tx, ty) = env.predict_target_pos(target, (future as f64 + predict_offset).max(0.0));
+            let (tx, ty) =
+                env.predict_target_pos(target, (future as f64 + predict_offset).max(0.0));
             estimate = estimate_arrival(src, tx, ty, target.radius, ships);
             if estimate.is_some() {
                 break;
@@ -1421,10 +1437,7 @@ fn aim(env: &OrbitEnv, source_idx: usize, target_idx: usize, ships: f64) -> Opti
     for _ in 0..6 {
         let (tx, ty) = env.predict_target_pos(target, (turns as f64 + predict_offset).max(0.0));
         let (next_angle, next_turns) = estimate_arrival(src, tx, ty, target.radius, ships)?;
-        if (tx - old_x).abs() < 0.6
-            && (ty - old_y).abs() < 0.6
-            && next_turns.abs_diff(turns) <= 2
-        {
+        if (tx - old_x).abs() < 0.6 && (ty - old_y).abs() < 0.6 && next_turns.abs_diff(turns) <= 2 {
             return Some((next_angle, next_turns));
         }
         angle = next_angle;

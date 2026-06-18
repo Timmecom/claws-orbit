@@ -44,6 +44,7 @@ pub const V3_SHAPING_SCALE: f32 = 0.2;
 pub const V3_SHAPING_GAMMA: f32 = 1.0;
 pub const V3_INVALID_PENALTY: f32 = 0.0001; // MAX of 0.005*f instead of 0.5*f where f can be greater than 1.
 pub const V3_REWARD_CLIP: f32 = 2.0;
+pub const V3_USE_START_AWARE_BOARD_SPEC: bool = false;
 const V3_COMET_EVAC_THRESHOLD: i64 = 8;
 const V3_CLUSTER_DISTANCE_CLIP: f64 = 25.0;
 const EXACT_COST_D: usize = 140;
@@ -290,6 +291,8 @@ const SPATIAL_CENTERS: [[f64; 8]; 4] = [
         1.2766925284375408,
     ],
 ];
+
+include!("board_spec_start_constants.rs");
 
 #[derive(Clone, Debug)]
 pub struct BoardSpec {
@@ -905,7 +908,402 @@ impl OrbitEnv {
         ]
     }
 
+    fn board_spec_start_raw_for_player_v3(&self, player_id: usize) -> [f64; 10] {
+        let Some(home) = self.planets.iter().find(|p| p.owner == player_id as i32) else {
+            return [0.0; 10];
+        };
+        let home_orbital_radius = dist(home.init_x, home.init_y, CENTER, CENTER);
+        let home_is_rotating = (!home.is_comet
+            && home_orbital_radius + home.radius < ROTATION_RADIUS_LIMIT)
+            as u8 as f64;
+        let edge_min = home
+            .x
+            .min(BOARD_SIZE - home.x)
+            .min(home.y)
+            .min(BOARD_SIZE - home.y);
+        let edge_max = home
+            .x
+            .max(BOARD_SIZE - home.x)
+            .max(home.y)
+            .max(BOARD_SIZE - home.y);
+        let mut home_enemy_dist = self
+            .planets
+            .iter()
+            .filter(|p| p.owner >= 0 && p.owner != player_id as i32)
+            .map(|p| dist(home.x, home.y, p.x, p.y))
+            .fold(f64::INFINITY, f64::min);
+        if !home_enemy_dist.is_finite() {
+            home_enemy_dist = 0.0;
+        }
+
+        let mut near10_neutral_count = 0.0;
+        let mut near15_neutral_count = 0.0;
+        let mut near15_total_prod = 0.0;
+        let mut near15_value_sum = 0.0;
+        for p in self
+            .planets
+            .iter()
+            .filter(|p| p.id != home.id && p.owner < 0)
+        {
+            let d = dist(home.x, home.y, p.x, p.y);
+            if d <= 10.0 {
+                near10_neutral_count += 1.0;
+            }
+            if d <= 15.0 {
+                near15_neutral_count += 1.0;
+                near15_total_prod += p.production;
+                near15_value_sum += p.production / ((p.ships + 1.0) * (d + 1.0));
+            }
+        }
+        let near15_value = if near15_neutral_count > 0.0 {
+            near15_value_sum / near15_neutral_count
+        } else {
+            0.0
+        };
+
+        [
+            home.production,
+            home_is_rotating,
+            home_orbital_radius,
+            edge_min,
+            edge_max,
+            near10_neutral_count,
+            near15_neutral_count,
+            near15_total_prod,
+            near15_value,
+            home_enemy_dist,
+        ]
+    }
+
+    fn compute_board_spec_v3_start_aware(&self) -> BoardSpec {
+        let mut spec = BoardSpec::default();
+        let n = self.planets.len().max(1) as f64;
+        let num_groups = (self.planets.len() as f64) / 4.0;
+        let total_prod: f64 = self.planets.iter().map(|p| p.production).sum();
+        let total_neutral_ships: f64 = self
+            .planets
+            .iter()
+            .filter(|p| p.owner < 0)
+            .map(|p| p.ships)
+            .sum();
+        let neutral_prod: f64 = self
+            .planets
+            .iter()
+            .filter(|p| p.owner < 0)
+            .map(|p| p.production)
+            .sum();
+        let rotating_planets: Vec<_> = self
+            .planets
+            .iter()
+            .filter(|p| {
+                !p.is_comet
+                    && dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius < ROTATION_RADIUS_LIMIT
+            })
+            .collect();
+        let static_planets: Vec<_> = self
+            .planets
+            .iter()
+            .filter(|p| {
+                p.is_comet
+                    || dist(p.init_x, p.init_y, CENTER, CENTER) + p.radius >= ROTATION_RADIUS_LIMIT
+            })
+            .collect();
+        let rotating = rotating_planets.len() as f64;
+        let static_count = (n - rotating).max(0.0);
+
+        let mut prod_values: Vec<f64> =
+            self.planets.iter().map(|p| p.production.max(0.0)).collect();
+        prod_values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let prod_sum = prod_values.iter().sum::<f64>().max(1.0);
+        let mut gini_acc = 0.0;
+        for (i, v) in prod_values.iter().enumerate() {
+            gini_acc += (2.0 * (i as f64 + 1.0) - n - 1.0) * *v;
+        }
+        let prod_gini = (gini_acc / (n * prod_sum)).clamp(0.0, 1.0);
+
+        let home0 = self.planets.iter().find(|p| p.owner == 0);
+        let mut nearest_neutrals: Vec<(f64, usize)> = if let Some(h) = home0 {
+            self.planets
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner < 0)
+                .map(|(i, p)| (dist(h.x, h.y, p.x, p.y), i))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        nearest_neutrals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let home_neutral_dists: Vec<f64> = nearest_neutrals.iter().map(|(d, _)| *d).collect();
+        let nearest_neutral = home_neutral_dists.first().copied().unwrap_or(0.0);
+        let near8: Vec<_> = nearest_neutrals
+            .iter()
+            .take(8)
+            .map(|(_, i)| &self.planets[*i])
+            .collect();
+        let near8_mean_ships = if near8.is_empty() {
+            0.0
+        } else {
+            near8.iter().map(|p| p.ships).sum::<f64>() / near8.len() as f64
+        };
+        let near8_mean_prod = if near8.is_empty() {
+            0.0
+        } else {
+            near8.iter().map(|p| p.production).sum::<f64>() / near8.len() as f64
+        };
+        let near8_value = if nearest_neutrals.is_empty() {
+            0.0
+        } else {
+            nearest_neutrals
+                .iter()
+                .take(8)
+                .map(|(d, i)| {
+                    self.planets[*i].production / ((self.planets[*i].ships + 1.0) * (d + 1.0))
+                })
+                .sum::<f64>()
+                / nearest_neutrals.len().min(8).max(1) as f64
+        };
+        let high_prod_frac = self.planets.iter().filter(|p| p.production >= 4.0).count() as f64 / n;
+        let ship_prod_ratio = total_neutral_ships / neutral_prod.max(1.0);
+        let median_neutral_dist = median_sorted(&home_neutral_dists);
+        let near4_dist = nearest_neutrals
+            .iter()
+            .take(4)
+            .map(|(d, _)| *d)
+            .sum::<f64>()
+            / nearest_neutrals.len().min(4).max(1) as f64;
+        let near8_dist = nearest_neutrals
+            .iter()
+            .take(8)
+            .map(|(d, _)| *d)
+            .sum::<f64>()
+            / nearest_neutrals.len().min(8).max(1) as f64;
+        let (accessible_neutral_count, sun_blocked_frac) = if let Some(h) = home0 {
+            let neutrals: Vec<_> = self.planets.iter().filter(|p| p.owner < 0).collect();
+            let blocked = neutrals
+                .iter()
+                .filter(|p| crosses_sun(h.x, h.y, p.x, p.y))
+                .count() as f64;
+            let total = neutrals.len().max(1) as f64;
+            (neutrals.len() as f64 - blocked, blocked / total)
+        } else {
+            (0.0, 0.0)
+        };
+        let planet_density_mean_nearest = self
+            .planets
+            .iter()
+            .map(|p| {
+                self.planets
+                    .iter()
+                    .filter(|q| q.id != p.id)
+                    .map(|q| dist(p.x, p.y, q.x, q.y))
+                    .fold(150.0, f64::min)
+            })
+            .sum::<f64>()
+            / self.planets.len().max(1) as f64;
+        let orbiting_prod_share =
+            rotating_planets.iter().map(|p| p.production).sum::<f64>() / total_prod.max(1.0);
+        let mean_orbital_radius_rotating = rotating_planets
+            .iter()
+            .map(|p| dist(p.init_x, p.init_y, CENTER, CENTER))
+            .sum::<f64>()
+            / rotating_planets.len().max(1) as f64;
+        let mean_tangential_speed = mean_orbital_radius_rotating * self.angular_velocity.abs();
+        let mut min_static_rot_clearance = 0.0;
+        let mut any_clearance = false;
+        for rp in &rotating_planets {
+            let rr = dist(rp.init_x, rp.init_y, CENTER, CENTER);
+            for sp in &static_planets {
+                let sr = dist(sp.init_x, sp.init_y, CENTER, CENTER);
+                let clearance = (rr - sr).abs() - rp.radius - sp.radius;
+                if !any_clearance || clearance < min_static_rot_clearance {
+                    min_static_rot_clearance = clearance;
+                    any_clearance = true;
+                }
+            }
+        }
+
+        for player in 0..4 {
+            spec.player_raw[player] = self.board_spec_start_raw_for_player_v3(player);
+        }
+        spec.raw = spec.player_raw[0];
+        let home_raw = spec.raw;
+        let home_production = home_raw[0];
+        let home_is_rotating = home_raw[1];
+        let home_orbital_radius = home_raw[2];
+        let home_edge_min_dist = home_raw[3];
+        let home_edge_max_dist = home_raw[4];
+        let home_near10_neutral_count = home_raw[5];
+        let home_near15_neutral_count = home_raw[6];
+        let home_near15_total_prod = home_raw[7];
+        let home_near15_value = home_raw[8];
+        let home_enemy_dist = home_raw[9];
+        let home_near10_total_prod = if let Some(h) = home0 {
+            self.planets
+                .iter()
+                .filter(|p| p.id != h.id && p.owner < 0)
+                .filter(|p| dist(h.x, h.y, p.x, p.y) <= 10.0)
+                .map(|p| p.production)
+                .sum::<f64>()
+        } else {
+            0.0
+        };
+        let home_near10_value = if let Some(h) = home0 {
+            let mut sum = 0.0;
+            let mut count = 0.0;
+            for p in self.planets.iter().filter(|p| p.id != h.id && p.owner < 0) {
+                let d = dist(h.x, h.y, p.x, p.y);
+                if d <= 10.0 {
+                    sum += p.production / ((p.ships + 1.0) * (d + 1.0));
+                    count += 1.0;
+                }
+            }
+            if count > 0.0 {
+                sum / count
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        let home_tangential_speed = if home_is_rotating > 0.5 {
+            self.angular_velocity.abs() * home_orbital_radius
+        } else {
+            0.0
+        };
+        let home_nearest_orbit_band_clearance = if let Some(h) = home0 {
+            self.planets
+                .iter()
+                .filter(|p| p.id != h.id)
+                .map(|p| {
+                    (home_orbital_radius - dist(p.init_x, p.init_y, CENTER, CENTER)).abs()
+                        - h.radius
+                        - p.radius
+                })
+                .fold(f64::INFINITY, f64::min)
+        } else {
+            0.0
+        };
+        let home_nearest_orbit_band_clearance = if home_nearest_orbit_band_clearance.is_finite() {
+            home_nearest_orbit_band_clearance
+        } else {
+            0.0
+        };
+        let edge_axis_imbalance = if let Some(h) = home0 {
+            let x_edge = h.x.min(BOARD_SIZE - h.x);
+            let y_edge = h.y.min(BOARD_SIZE - h.y);
+            (x_edge - y_edge).abs()
+        } else {
+            0.0
+        };
+        let (near10_planet_count, near15_planet_count, home_near15_total_ships) =
+            if let Some(h) = home0 {
+                let mut near10 = 0.0;
+                let mut near15 = 0.0;
+                let mut ships15 = 0.0;
+                for p in self.planets.iter().filter(|p| p.id != h.id) {
+                    let d = dist(h.x, h.y, p.x, p.y);
+                    if d <= 10.0 {
+                        near10 += 1.0;
+                    }
+                    if d <= 15.0 {
+                        near15 += 1.0;
+                        if p.owner < 0 {
+                            ships15 += p.ships;
+                        }
+                    }
+                }
+                (near10, near15, ships15)
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+
+        let econ = [
+            num_groups,
+            total_prod,
+            total_prod / n,
+            high_prod_frac,
+            prod_gini,
+            total_neutral_ships,
+            ship_prod_ratio,
+            near8_mean_ships,
+            near8_mean_prod,
+            near8_value,
+            home_production,
+            home_near10_total_prod,
+            home_near15_total_prod,
+            home_near10_value,
+            home_near15_value,
+        ];
+        let orbit = [
+            self.angular_velocity.abs(),
+            if self.angular_velocity.abs() > 1e-12 {
+                std::f64::consts::TAU / self.angular_velocity.abs()
+            } else {
+                0.0
+            },
+            rotating / n,
+            static_count / n,
+            orbiting_prod_share,
+            mean_orbital_radius_rotating,
+            mean_tangential_speed,
+            min_static_rot_clearance,
+            home_is_rotating,
+            home_orbital_radius,
+            home_tangential_speed,
+            home_nearest_orbit_band_clearance,
+        ];
+        let spatial = [
+            nearest_neutral,
+            median_neutral_dist,
+            near4_dist,
+            near8_dist,
+            home_enemy_dist,
+            sun_blocked_frac,
+            accessible_neutral_count,
+            planet_density_mean_nearest,
+            home_edge_min_dist,
+            home_edge_max_dist,
+            edge_axis_imbalance,
+            near10_planet_count,
+            near15_planet_count,
+            home_near10_neutral_count,
+            home_near15_neutral_count,
+            home_near15_total_prod,
+            home_near15_total_ships,
+            home_near15_value,
+        ];
+        let (d, c) = kmeans_distances(
+            &econ,
+            &START_ECON_MEAN,
+            &START_ECON_SCALE,
+            &START_ECON_CENTERS,
+        );
+        spec.economy_distances = d;
+        spec.economy_cluster = c;
+        let (d, c) = kmeans_distances(
+            &orbit,
+            &START_ORBIT_MEAN,
+            &START_ORBIT_SCALE,
+            &START_ORBIT_CENTERS,
+        );
+        spec.orbit_distances = d;
+        spec.orbit_cluster = c;
+        let (d, c) = kmeans_distances(
+            &spatial,
+            &START_SPATIAL_MEAN,
+            &START_SPATIAL_SCALE,
+            &START_SPATIAL_CENTERS,
+        );
+        spec.spatial_distances = d;
+        spec.spatial_cluster = c;
+        spec
+    }
+
     pub fn compute_board_spec_v3(&self) -> BoardSpec {
+        if V3_USE_START_AWARE_BOARD_SPEC {
+            return self.compute_board_spec_v3_start_aware();
+        }
+
         let mut spec = BoardSpec::default();
         let n = self.planets.len().max(1) as f64;
         let num_groups = (self.planets.len() as f64) / 4.0;
@@ -3063,6 +3461,16 @@ fn write_board_spec_block(spec: &BoardSpec, player_id: usize, out: &mut [f32]) {
         out[11 + i] = b_norm(spec.spatial_distances[i].ln_1p() / denom);
     }
     let raw = spec.player_raw[player_id.min(3)];
+    if V3_USE_START_AWARE_BOARD_SPEC {
+        out[15] = b_norm(raw[0] / 5.0);
+        out[16] = bin_norm(raw[1] > 0.5);
+        out[17] = b_norm(raw[2] / ROTATION_RADIUS_LIMIT);
+        out[18] = b_norm(raw[3] / (BOARD_SIZE / 2.0));
+        out[19] = b_norm(raw[6] / 15.0);
+        out[20] = b_norm(raw[9] / 141.5);
+        out[21] = b_norm(raw[8] / 0.05);
+        return;
+    }
     out[15] = b_norm(raw[3] / 50.0);
     out[16] = b_norm(raw[4] / 4.0);
     out[17] = b_norm(raw[2] / 20.0);

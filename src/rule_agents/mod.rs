@@ -187,8 +187,7 @@ pub(crate) fn mirrored_source_id_2p(env: &OrbitEnv, source_id: usize) -> Option<
 }
 
 fn normalize_angle(angle: f64) -> f64 {
-    (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
-        - std::f64::consts::PI
+    (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
 }
 
 pub(crate) fn nearest_target_angle(env: &OrbitEnv, src_idx: usize, tgt_idx: usize) -> f64 {
@@ -281,7 +280,8 @@ pub(crate) fn safe_intercept_angle(
             if planet_idx == src_idx {
                 continue;
             }
-            let (p0x, p0y) = env.predict_target_pos(planet, (tick as f64 + predict_offset).max(0.0));
+            let (p0x, p0y) =
+                env.predict_target_pos(planet, (tick as f64 + predict_offset).max(0.0));
             let (p1x, p1y) =
                 env.predict_target_pos(planet, (tick as f64 + 1.0 + predict_offset).max(0.0));
             if swept_route_hit(fx, fy, nx, ny, p0x, p0y, p1x, p1y, planet.radius) {

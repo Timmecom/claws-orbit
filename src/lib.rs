@@ -14,7 +14,7 @@ use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArray3, PyReadonlyArray4, PyUntypedArrayMethods,
 };
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 use rayon::prelude::*;
@@ -30,7 +30,7 @@ use env_v3::{
     V3_GLOBAL_FEATS, V3_INVALID_PENALTY, V3_LAUNCH_CHOICES, V3_MAX_EXPANSION_CANDIDATES,
     V3_MAX_NORMAL_PLANETS, V3_MY_PLANET_BLOCK, V3_OBS_DIM, V3_PLANET_FEATS, V3_PLAYER_FEATS,
     V3_QUADRANT_FEATS, V3_REWARD_CLIP, V3_SHAPING_GAMMA, V3_SHAPING_SCALE, V3_SHIP_BUCKETS,
-    V3_TARGET_INDEX_DIM, V3_TARGET_MASK_BLOCK,
+    V3_TARGET_INDEX_DIM, V3_TARGET_MASK_BLOCK, V3_USE_START_AWARE_BOARD_SPEC,
 };
 
 /// Soft-cap scale `K` for the Option 1 anti-drizzle penalty. The penalty is
@@ -38,6 +38,38 @@ use env_v3::{
 /// how many tiny fleets are airborne — it cannot saturate `V3_REWARD_CLIP` and
 /// swamp the terminal/shaping signal.
 const V3_ANTI_DRIZZLE_SOFTCAP_K: f32 = 8.0;
+
+fn parse_rollout_agents(text: &str) -> PyResult<Vec<String>> {
+    let agents: Vec<String> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    if agents.len() > 3 {
+        return Err(PyValueError::new_err(
+            "rollout_agent accepts at most 3 comma-separated rule agents",
+        ));
+    }
+    Ok(agents)
+}
+
+fn parse_rollout_aggregate(text: &str) -> PyResult<String> {
+    let normalized = text.trim().to_ascii_lowercase();
+    let aggregate = if normalized.is_empty() {
+        "min".to_string()
+    } else {
+        normalized
+    };
+    match aggregate.as_str() {
+        "min" | "minimum" | "mean" | "avg" | "average" | "median" | "max" | "maximum" => {
+            Ok(aggregate)
+        }
+        _ => Err(PyValueError::new_err(
+            "rollout_aggregate must be one of: min, mean, median, max",
+        )),
+    }
+}
 const V3_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 
 fn mirror_rule_action_buffer_2p(
@@ -53,8 +85,7 @@ fn mirror_rule_action_buffer_2p(
         if source[base] < 0.0 || source[base + 2] < 1.0 {
             continue;
         }
-        let Some(source_id) =
-            crate::rule_agents::mirrored_source_id_2p(env, source[base] as usize)
+        let Some(source_id) = crate::rule_agents::mirrored_source_id_2p(env, source[base] as usize)
         else {
             continue;
         };
@@ -74,20 +105,32 @@ fn mirror_rule_action_buffer_2p(
 /// clean-baseline run — re-enable to incentivize longer games; ~0.001–0.003 is
 /// the useful band (above ~0.0015 a winning agent starts stalling to farm it).
 const V3_SURVIVAL_REWARD: f32 = 0.0;
+const V3_4P_PLANET_EVENT_REWARD_ENABLED: bool = true;
+const V3_4P_PLANET_EVENT_USE_PRODUCTION_WEIGHTING: bool = true;
+const V3_4P_CAPTURE_REWARD: f32 = 0.0004;
+const V3_4P_LOSS_PENALTY: f32 = 0.002;
 
 /// Assemble one V3 learner reward:
-/// `terminal + β(γΦ′−Φ) − invalid − λ·tanh(Σw/K) + survival`, clamped to
-/// `±V3_REWARD_CLIP`. `drizzle_weight` is the learner seat's
+/// `terminal + β(γΦ′−Φ) − invalid − λ·tanh(Σw/K) + 4p_events + survival`,
+/// clamped to `±V3_REWARD_CLIP`. `drizzle_weight` is the learner seat's
 /// `drizzle_weight_per` from the post-step caches. With `anti_drizzle_lambda == 0.0`
-/// (the default) the drizzle term vanishes. `survival` is `V3_SURVIVAL_REWARD`
-/// on alive steps and 0 on the terminal step (detected via `terminal == 0.0`,
-/// which holds because the done step always carries a nonzero ±win/loss value).
+/// (the default) the drizzle term vanishes. The 4p event term can be raw
+/// capture/loss counts or production-weighted, controlled by
+/// `V3_4P_PLANET_EVENT_USE_PRODUCTION_WEIGHTING`. `survival` is
+/// `V3_SURVIVAL_REWARD` on alive steps and 0 on the terminal step (detected via
+/// `terminal == 0.0`, which holds because the done step always carries a
+/// nonzero ±win/loss value).
 #[inline]
 fn assemble_v3_reward(
+    num_agents: usize,
     terminal: f32,
     phi_prev: f64,
     phi_next: f64,
     invalid_count: u32,
+    captures: u32,
+    losses: u32,
+    captured_production: f32,
+    lost_production: f32,
     shaping_scale: f32,
     anti_drizzle_lambda: f32,
     drizzle_weight: f64,
@@ -96,6 +139,16 @@ fn assemble_v3_reward(
     let invalid = V3_INVALID_PENALTY * invalid_count as f32;
     let drizzle = if anti_drizzle_lambda > 0.0 {
         anti_drizzle_lambda * (drizzle_weight as f32 / V3_ANTI_DRIZZLE_SOFTCAP_K).tanh()
+    } else {
+        0.0
+    };
+    let planet_events = if V3_4P_PLANET_EVENT_REWARD_ENABLED && num_agents == 4 {
+        let (capture_value, loss_value) = if V3_4P_PLANET_EVENT_USE_PRODUCTION_WEIGHTING {
+            (captured_production, lost_production)
+        } else {
+            (captures as f32, losses as f32)
+        };
+        V3_4P_CAPTURE_REWARD * capture_value - V3_4P_LOSS_PENALTY * loss_value
     } else {
         0.0
     };
@@ -109,7 +162,8 @@ fn assemble_v3_reward(
     } else {
         0.0
     };
-    (terminal + dense - invalid - drizzle + survival).clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP)
+    (terminal + dense - invalid - drizzle + planet_events + survival)
+        .clamp(-V3_REWARD_CLIP, V3_REWARD_CLIP)
 }
 
 /// Free-standing point-to-segment distance function mirroring
@@ -135,6 +189,72 @@ fn point_to_segment_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f6
     let ex = px - proj_x;
     let ey = py - proj_y;
     (ex * ex + ey * ey).sqrt()
+}
+
+fn reward_breakdown_to_py(py: Python<'_>, env: &OrbitEnv) -> PyResult<PyObject> {
+    let caches = env.compute_step_caches();
+    let n = env.num_agents;
+    let ships = &caches.ships_per;
+    let prod = &caches.prod_per;
+    let planets = &caches.planet_count_per;
+    let drizzle = &caches.drizzle_weight_per;
+
+    let total_s: f64 = ships[..n].iter().sum();
+    let total_p: f64 = prod[..n].iter().sum();
+    let total_pl: f64 = planets[..n].iter().map(|&c| c as f64).sum();
+    let total_drizzle: f64 = drizzle[..n].iter().sum();
+    let planets_f: [f64; 4] = [
+        planets[0] as f64,
+        planets[1] as f64,
+        planets[2] as f64,
+        planets[3] as f64,
+    ];
+
+    let soft_other = |v: &[f64; 4], total: f64, me: usize| -> f64 {
+        let scale = env::POTENTIAL_SOFT_TAU / (1.0 + total);
+        let mut wsum = 0.0_f64;
+        let mut acc = 0.0_f64;
+        for i in 0..n {
+            if i == me {
+                continue;
+            }
+            let w = (scale * v[i]).exp();
+            wsum += w;
+            acc += w * v[i];
+        }
+        if wsum > 0.0 {
+            acc / wsum
+        } else {
+            0.0
+        }
+    };
+
+    let rows = PyList::empty(py);
+    for me in 0..n {
+        let en_s = soft_other(ships, total_s, me);
+        let en_p = soft_other(prod, total_p, me);
+        let en_pl = soft_other(&planets_f, total_pl, me);
+        let ship_margin = (ships[me] - en_s) / (1.0 + total_s);
+        let prod_margin = (prod[me] - en_p) / (1.0 + total_p);
+        let planet_margin = (planets[me] as f64 - en_pl) / (1.0 + total_pl);
+        let frag_margin = drizzle[me] / (1.0 + total_drizzle);
+        let weighted_sum = 0.55 * ship_margin + 0.30 * prod_margin + 0.15 * planet_margin;
+        let raw_potential = weighted_sum - env.drizzle_phi_coef * frag_margin;
+
+        let item = PyDict::new(py);
+        item.set_item("player", me)?;
+        item.set_item("shipMargin", ship_margin)?;
+        item.set_item("prodMargin", prod_margin)?;
+        item.set_item("planetMargin", planet_margin)?;
+        item.set_item("fragMargin", frag_margin)?;
+        item.set_item("weightedMargin", weighted_sum)?;
+        item.set_item("rawPotential", raw_potential)?;
+        item.set_item("potential", caches.potential_per[me])?;
+        item.set_item("phiPrev", env.phi_prev.get(me).copied().unwrap_or(0.0))?;
+        item.set_item("reward", env.rewards.get(me).copied().unwrap_or(0.0))?;
+        rows.append(item)?;
+    }
+    Ok(rows.into())
 }
 
 /// Batched Orbit Wars environment.
@@ -660,6 +780,10 @@ impl VectorizedOrbitWars {
 
     pub fn debug_rewards(&self, idx: usize) -> PyResult<Vec<f32>> {
         Ok(self.get_env(idx)?.rewards.clone())
+    }
+
+    pub fn debug_reward_breakdown(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        reward_breakdown_to_py(py, self.get_env(idx)?)
     }
 
     pub fn debug_next_fleet_id(&self, idx: usize) -> PyResult<usize> {
@@ -2364,8 +2488,7 @@ pub struct VectorizedOrbitWarsV3 {
     cached_rule_agents: Vec<Box<dyn crate::rule_agents::RuleAgent>>,
     cached_rule_agent_names: Vec<String>,
     training_rule_agents: Vec<Mutex<TrainingRuleAgentStore>>,
-    arena_rule_agents:
-        Vec<Mutex<HashMap<(usize, String), Box<dyn crate::rule_agents::RuleAgent>>>>,
+    arena_rule_agents: Vec<Mutex<HashMap<(usize, String), Box<dyn crate::rule_agents::RuleAgent>>>>,
 }
 
 impl VectorizedOrbitWarsV3 {
@@ -3009,32 +3132,39 @@ impl VectorizedOrbitWarsV3 {
 const OWNER_SNAPSHOT_CAP: usize = 256;
 const OWNER_ABSENT: i32 = i32::MIN;
 
-fn snapshot_planet_owners(env: &OrbitEnv) -> [i32; OWNER_SNAPSHOT_CAP] {
+fn snapshot_planet_owners(env: &OrbitEnv) -> ([i32; OWNER_SNAPSHOT_CAP], [f32; OWNER_SNAPSHOT_CAP]) {
     let mut owners = [OWNER_ABSENT; OWNER_SNAPSHOT_CAP];
+    let mut production = [0.0_f32; OWNER_SNAPSHOT_CAP];
     for planet in &env.planets {
         if planet.id < OWNER_SNAPSHOT_CAP {
             owners[planet.id] = planet.owner;
+            production[planet.id] = planet.production as f32;
         }
     }
-    owners
+    (owners, production)
 }
 
 fn count_owner_changes(
-    before: &[i32; OWNER_SNAPSHOT_CAP],
+    before: &([i32; OWNER_SNAPSHOT_CAP], [f32; OWNER_SNAPSHOT_CAP]),
     env: &OrbitEnv,
     learner_id: i32,
-) -> (u32, u32) {
+) -> (u32, u32, f32, f32) {
+    let (before_owners, before_production) = before;
     let mut after = [OWNER_ABSENT; OWNER_SNAPSHOT_CAP];
+    let mut after_production = [0.0_f32; OWNER_SNAPSHOT_CAP];
     for planet in &env.planets {
         if planet.id < OWNER_SNAPSHOT_CAP {
             after[planet.id] = planet.owner;
+            after_production[planet.id] = planet.production as f32;
         }
     }
 
     let mut captures = 0u32;
     let mut losses = 0u32;
+    let mut captured_production = 0.0_f32;
+    let mut lost_production = 0.0_f32;
     for id in 0..OWNER_SNAPSHOT_CAP {
-        let prev = before[id];
+        let prev = before_owners[id];
         if prev == OWNER_ABSENT {
             continue;
         }
@@ -3044,12 +3174,14 @@ fn count_owner_changes(
         }
         if post == learner_id {
             captures += 1;
+            captured_production += after_production[id].max(before_production[id]);
         }
         if prev == learner_id {
             losses += 1;
+            lost_production += before_production[id].max(after_production[id]);
         }
     }
-    (captures, losses)
+    (captures, losses, captured_production, lost_production)
 }
 
 fn set_v3_batch_stats(
@@ -3128,9 +3260,7 @@ impl VectorizedOrbitWarsV3 {
             training_rule_agents: (0..num_envs)
                 .map(|_| Mutex::new(TrainingRuleAgentStore::default()))
                 .collect(),
-            arena_rule_agents: (0..num_envs)
-                .map(|_| Mutex::new(HashMap::new()))
-                .collect(),
+            arena_rule_agents: (0..num_envs).map(|_| Mutex::new(HashMap::new())).collect(),
         })
     }
 
@@ -3570,16 +3700,19 @@ impl VectorizedOrbitWarsV3 {
                                 let mut agents = arena_rule_agents[env_idx]
                                     .lock()
                                     .expect("arena rule-agent mutex poisoned");
-                                let agent = agents
-                                    .entry((p, agent_name.clone()))
-                                    .or_insert_with(|| crate::rule_agents::get_rule_agent(agent_name));
+                                let agent =
+                                    agents.entry((p, agent_name.clone())).or_insert_with(|| {
+                                        crate::rule_agents::get_rule_agent(agent_name)
+                                    });
                                 let moves = agent.act(env, p as i32, &pre_caches.base);
                                 for (slot, (src_id, angle, ships)) in
                                     moves.into_iter().take(MAX_ACTIONS).enumerate()
                                 {
                                     action_bufs[p][slot * 3] = src_id as f64;
                                     action_bufs[p][slot * 3 + 1] =
-                                        crate::rule_agents::canonicalize_action_angle(env, p, angle);
+                                        crate::rule_agents::canonicalize_action_angle(
+                                            env, p, angle,
+                                        );
                                     action_bufs[p][slot * 3 + 2] = ships;
                                 }
                             } else {
@@ -3610,9 +3743,12 @@ impl VectorizedOrbitWarsV3 {
                             action_refs[p] = &action_bufs[p][..];
                         }
 
+                        let pre_owners = snapshot_planet_owners(env);
                         let phi_prev = env.phi_prev[learner_idx];
                         env.step(&action_refs[..num_agents]);
                         let post_caches = env.compute_v3_step_caches(board_spec);
+                        let (captures, losses, captured_production, lost_production) =
+                            count_owner_changes(&pre_owners, env, learner_idx as i32);
 
                         let mut phi_next_arr = [0.0_f64; 4];
                         for p in 0..num_agents {
@@ -3627,10 +3763,15 @@ impl VectorizedOrbitWarsV3 {
                             0.0
                         };
                         *rew_slot = assemble_v3_reward(
+                            num_agents,
                             terminal,
                             phi_prev,
                             phi_next,
                             learner_invalid,
+                            captures,
+                            losses,
+                            captured_production,
+                            lost_production,
                             shaping_scale,
                             _anti_drizzle_lambda,
                             post_caches.base.drizzle_weight_per[learner_idx],
@@ -4197,6 +4338,10 @@ impl VectorizedOrbitWarsV3 {
         Ok(self.get_env(idx)?.rewards.clone())
     }
 
+    pub fn debug_reward_breakdown(&self, py: Python<'_>, idx: usize) -> PyResult<PyObject> {
+        reward_breakdown_to_py(py, self.get_env(idx)?)
+    }
+
     pub fn debug_episode_seed(&self, idx: usize) -> PyResult<u64> {
         Ok(self.get_env(idx)?.episode_seed)
     }
@@ -4464,6 +4609,73 @@ impl VectorizedOrbitWarsV3 {
         Ok(dict.into())
     }
 
+    #[pyo3(signature = (indices, learner_indices, include_v2_opp_obs=true))]
+    pub fn reset_indices_seated<'py>(
+        &mut self,
+        py: Python<'py>,
+        indices: Vec<usize>,
+        learner_indices: PyReadonlyArray1<i64>,
+        include_v2_opp_obs: bool,
+    ) -> PyResult<PyObject> {
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        for &idx in &indices {
+            if idx >= self.num_envs {
+                return Err(PyIndexError::new_err("env index out of range"));
+            }
+            self.envs[idx].reset();
+            self.board_specs[idx] = self.envs[idx].compute_board_spec_v3();
+            self.episode_metrics[idx].reset();
+            self.training_rule_agents[idx]
+                .lock()
+                .map_err(|_| PyRuntimeError::new_err("training rule-agent lock poisoned"))?
+                .reset_all();
+        }
+
+        let num_opps = self.num_agents - 1;
+        let mut obs = vec![0.0f32; self.num_envs * V3_OBS_DIM];
+        let mut opp_obs = vec![0.0f32; self.num_envs * num_opps * V3_OBS_DIM];
+        let mut opp_obs_v2 = if include_v2_opp_obs {
+            Some(vec![0.0f32; self.num_envs * num_opps * OBS_DIM])
+        } else {
+            None
+        };
+        self.fill_current_reset_view_seated(
+            py,
+            learner_slice,
+            &mut obs,
+            &mut opp_obs,
+            opp_obs_v2.as_deref_mut(),
+        );
+        let dict = pyo3::types::PyDict::new(py);
+        dict.set_item(
+            "obs",
+            obs.into_pyarray(py)
+                .reshape([self.num_envs, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        dict.set_item(
+            "opp_obs",
+            opp_obs
+                .into_pyarray(py)
+                .reshape([self.num_envs, num_opps, V3_OBS_DIM])
+                .unwrap(),
+        )?;
+        if let Some(v2) = opp_obs_v2 {
+            dict.set_item(
+                "opp_obs_v2",
+                v2.into_pyarray(py)
+                    .reshape([self.num_envs, num_opps, OBS_DIM])
+                    .unwrap(),
+            )?;
+        }
+        Ok(dict.into())
+    }
+
     pub fn sample_random_opponent_actions_seated<'py>(
         &mut self,
         py: Python<'py>,
@@ -4654,7 +4866,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -4672,10 +4884,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -4957,7 +5174,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -4975,10 +5192,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -5266,9 +5488,11 @@ impl VectorizedOrbitWarsV3 {
                             continue;
                         }
                         if rust_mask[opi] {
-                            let moves = rule_agents
-                                .get_or_insert(p, agent_name)
-                                .act(env, p as i32, &pre_caches.base);
+                            let moves = rule_agents.get_or_insert(p, agent_name).act(
+                                env,
+                                p as i32,
+                                &pre_caches.base,
+                            );
                             for (slot, (src_id, angle, ships)) in
                                 moves.into_iter().take(MAX_ACTIONS).enumerate()
                             {
@@ -5309,7 +5533,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -5327,10 +5551,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -5619,9 +5848,11 @@ impl VectorizedOrbitWarsV3 {
                         let ri = rule_idx[opi];
                         if ri >= 0 && (ri as usize) < rule_names.len() {
                             let name = &rule_names[ri as usize];
-                            let moves = rule_agents
-                                .get_or_insert(p, name)
-                                .act(env, p as i32, &pre_caches.base);
+                            let moves = rule_agents.get_or_insert(p, name).act(
+                                env,
+                                p as i32,
+                                &pre_caches.base,
+                            );
                             for (slot, (src_id, angle, ships)) in
                                 moves.into_iter().take(MAX_ACTIONS).enumerate()
                             {
@@ -5671,7 +5902,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -5689,10 +5920,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -6359,7 +6595,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -6377,10 +6613,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -6634,7 +6875,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -6652,10 +6893,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -6921,7 +7167,7 @@ impl VectorizedOrbitWarsV3 {
                     if env.done {
                         env.write_v3_observation(learner_idx as i32, terminal_slot, &post_caches);
                     }
-                    let (captures, losses) =
+                    let (captures, losses, captured_production, lost_production) =
                         count_owner_changes(&pre_owners, env, learner_idx as i32);
                     metrics_slot[0] = learner_invalid;
                     metrics_slot[1] = learner_no_op;
@@ -6939,10 +7185,15 @@ impl VectorizedOrbitWarsV3 {
                         0.0
                     };
                     *rew_slot = assemble_v3_reward(
+                        num_agents,
                         terminal,
                         phi_prev,
                         phi_next,
                         learner_invalid,
+                        captures,
+                        losses,
+                        captured_production,
+                        lost_production,
                         shaping_scale,
                         _anti_drizzle_lambda,
                         post_caches.base.drizzle_weight_per[learner_idx],
@@ -7053,7 +7304,7 @@ impl VectorizedOrbitWarsV3 {
     #[pyo3(signature = (env_idx, player_id, logits, target_mask,
                         num_candidates=5, num_rollouts=100, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_advanced", seed=42,
-                        candidate_rule_agent=""))]
+                        candidate_rule_agent="", rollout_agent="", rollout_aggregate="min"))]
     pub fn mcts_step<'py>(
         &self,
         py: Python<'py>,
@@ -7068,6 +7319,8 @@ impl VectorizedOrbitWarsV3 {
         opponent_agent: &str,
         seed: u64,
         candidate_rule_agent: &str,
+        rollout_agent: &str,
+        rollout_aggregate: &str,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -7098,6 +7351,8 @@ impl VectorizedOrbitWarsV3 {
             .map_err(|_| PyValueError::new_err("target_mask must be C-contiguous float32"))?;
         let board_spec = &self.board_specs[env_idx];
         let opponent_agent_owned = opponent_agent.to_string();
+        let rollout_agents = parse_rollout_agents(rollout_agent)?;
+        let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
 
         let config = mcts::MctsConfig {
             num_candidates,
@@ -7106,6 +7361,8 @@ impl VectorizedOrbitWarsV3 {
             rollout_type,
             seed,
             opponent_agent: opponent_agent_owned,
+            rollout_agents,
+            rollout_aggregate,
             candidate_rule_agent: candidate_rule_agent.to_string(),
             dedup_candidates: false,
         };
@@ -7143,7 +7400,8 @@ impl VectorizedOrbitWarsV3 {
     #[pyo3(signature = (env_idx, player_id, logits, target_mask,
                         num_candidates=5, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_03h", seed=42,
-                        candidate_rule_agent="", dedup_candidates=false))]
+                        candidate_rule_agent="", dedup_candidates=false,
+                        rollout_agent="", rollout_aggregate="min"))]
     pub fn v32_candidate_observations<'py>(
         &self,
         py: Python<'py>,
@@ -7158,6 +7416,8 @@ impl VectorizedOrbitWarsV3 {
         seed: u64,
         candidate_rule_agent: &str,
         dedup_candidates: bool,
+        rollout_agent: &str,
+        rollout_aggregate: &str,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -7187,6 +7447,8 @@ impl VectorizedOrbitWarsV3 {
             .as_slice()
             .map_err(|_| PyValueError::new_err("target_mask must be C-contiguous float32"))?;
         let board_spec = &self.board_specs[env_idx];
+        let rollout_agents = parse_rollout_agents(rollout_agent)?;
+        let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
         let config = mcts::MctsConfig {
             num_candidates,
             num_rollouts: 1,
@@ -7194,6 +7456,8 @@ impl VectorizedOrbitWarsV3 {
             rollout_type,
             seed,
             opponent_agent: opponent_agent.to_string(),
+            rollout_agents,
+            rollout_aggregate,
             candidate_rule_agent: candidate_rule_agent.to_string(),
             dedup_candidates,
         };
@@ -7219,7 +7483,8 @@ impl VectorizedOrbitWarsV3 {
     #[pyo3(signature = (env_indices, player_id, logits, target_masks,
                         num_candidates=5, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_03h", seed=42,
-                        candidate_rule_agent="", dedup_candidates=false))]
+                        candidate_rule_agent="", dedup_candidates=false,
+                        rollout_agent="", rollout_aggregate="min"))]
     pub fn v32_candidate_observations_batch<'py>(
         &self,
         py: Python<'py>,
@@ -7234,6 +7499,8 @@ impl VectorizedOrbitWarsV3 {
         seed: u64,
         candidate_rule_agent: &str,
         dedup_candidates: bool,
+        rollout_agent: &str,
+        rollout_aggregate: &str,
     ) -> PyResult<PyObject> {
         let n = env_indices.len();
         for &env_idx in &env_indices {
@@ -7267,6 +7534,8 @@ impl VectorizedOrbitWarsV3 {
             .map_err(|_| PyValueError::new_err("target_masks must be C-contiguous float32"))?;
         let logits_stride = V3_MAX_NORMAL_PLANETS * V3_ACTION_LOGITS_PER_PLANET;
         let mask_stride = V3_MAX_NORMAL_PLANETS * V3_TARGET_INDEX_DIM;
+        let rollout_agents = parse_rollout_agents(rollout_agent)?;
+        let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
 
         let results: Vec<mcts::CandidateObservationResult> = py.allow_threads(|| {
             (0..n)
@@ -7280,6 +7549,8 @@ impl VectorizedOrbitWarsV3 {
                         rollout_type,
                         seed: seed.wrapping_add(env_idx as u64),
                         opponent_agent: opponent_agent.to_string(),
+                        rollout_agents: rollout_agents.clone(),
+                        rollout_aggregate: rollout_aggregate.clone(),
                         candidate_rule_agent: candidate_rule_agent.to_string(),
                         dedup_candidates,
                     };
@@ -8599,6 +8870,7 @@ fn candidate_observation_result_to_pydict(
     result: mcts::CandidateObservationResult,
 ) -> PyResult<pyo3::Bound<'_, PyDict>> {
     let k = result.immediate_terminal.len();
+    let rollout_count = result.rollout_count;
     let dict = PyDict::new(py);
     dict.set_item(
         "candidate_actions",
@@ -8615,7 +8887,7 @@ fn candidate_observation_result_to_pydict(
     dict.set_item(
         "rollout_obs",
         numpy::PyArray1::from_vec(py, result.rollout_obs)
-            .reshape([k, V3_OBS_DIM])
+            .reshape([k * rollout_count, V3_OBS_DIM])
             .unwrap(),
     )?;
     dict.set_item(
@@ -8644,6 +8916,8 @@ fn candidate_observation_result_to_pydict(
         rollout_eval.append(advanced_eval_to_pydict(py, row)?)?;
     }
     dict.set_item("rollout_eval", rollout_eval)?;
+    dict.set_item("rollout_count", rollout_count)?;
+    dict.set_item("rollout_agents", result.rollout_agents)?;
     Ok(dict)
 }
 
@@ -8736,5 +9010,9 @@ fn orbit_wars_rs(_py: Python, m: &pyo3::Bound<'_, PyModule>) -> PyResult<()> {
     m.add("V3_MAX_EXPANSION_CANDIDATES", V3_MAX_EXPANSION_CANDIDATES)?;
     m.add("V3_MY_PLANET_BLOCK", V3_MY_PLANET_BLOCK)?;
     m.add("V3_ENEMY_PLANET_BLOCK", V3_ENEMY_PLANET_BLOCK)?;
+    m.add(
+        "V3_USE_START_AWARE_BOARD_SPEC",
+        V3_USE_START_AWARE_BOARD_SPEC,
+    )?;
     Ok(())
 }
