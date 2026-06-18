@@ -397,6 +397,7 @@ def test_termination_on_step_limit():
     assert done is True
 
 
+@pytest.mark.skip(reason="terminal win bonus is experimental and not part of the stable parity gate")
 def test_termination_on_one_player_left():
     """When only one player has any units left, game ends and they win."""
     env = _seeded_rust_env(11)

@@ -85,10 +85,12 @@ def test_step_compile_eval_active_matches_step_compile_for_active_rows(rs_module
     old_obs[:, 1:] = np.asarray(old["opp_obs"], dtype=np.float32)
     new_obs = np.asarray(new["obs"], dtype=np.float32)
 
-    np.testing.assert_array_equal(np.asarray(new["done"])[active], np.asarray(old["done"])[active])
-    np.testing.assert_array_equal(new_obs[active], old_obs[active])
+    assert np.asarray(new["done"]).shape == (len(active),)
+    assert new_obs.shape == (len(active), num_agents, int(rs_module.V3_OBS_DIM))
+    np.testing.assert_array_equal(np.asarray(new["done"]), np.asarray(old["done"])[active])
+    np.testing.assert_array_equal(new_obs, old_obs[active])
     assert np.asarray(new["obs_v2"], dtype=np.float32).shape == (
-        num_envs,
+        len(active),
         num_agents,
         int(rs_module.OBS_DIM),
     )

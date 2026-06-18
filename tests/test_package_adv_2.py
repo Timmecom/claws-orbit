@@ -21,6 +21,8 @@ def _render(**overrides):
         rollout_type=0,
         mcts_seed=42,
         opponent_agent="bleed_03h",
+        rollout_agents=["bleed_03h"],
+        rollout_aggregate="min",
         use_learned_value=True,
         immediate_value_weight=0.35,
         candidate_rule_agents=[],
@@ -62,6 +64,17 @@ def test_package_adv_2_renders_ordered_rule_list() -> None:
         ns,
     )
     assert ns["CANDIDATE_RULE_AGENT_ARG"] == "producer,penguin"
+    compile(source, "main.py", "exec")
+
+
+def test_package_adv_2_renders_rollout_agents_and_aggregate() -> None:
+    source = _render(rollout_agents=["penguin", "producer", "noop"], rollout_aggregate="min")
+
+    assert "ROLLOUT_AGENT = ['penguin', 'producer', 'noop']" in source
+    assert 'ROLLOUT_AGENT_ARG = ",".join(ROLLOUT_AGENT)' in source
+    assert "ROLLOUT_AGGREGATE = 'min'" in source
+    assert "rollout_agent=ROLLOUT_AGENT_ARG" in source
+    assert "rollout_aggregate=ROLLOUT_AGGREGATE" in source
     compile(source, "main.py", "exec")
 
 

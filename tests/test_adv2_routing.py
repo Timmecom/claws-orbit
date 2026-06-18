@@ -25,6 +25,7 @@ def _load_template_module():
     src = _render_main_adv_2(
         is_v3_1=True, policy_kwargs={}, num_candidates=3, num_rollouts=1,
         rollout_horizon=50, rollout_type=0, mcts_seed=42, opponent_agent="producer",
+        rollout_agents=["producer"], rollout_aggregate="min",
         use_learned_value=False, immediate_value_weight=0.1,
         candidate_rule_agents=["producer", "penguin"], selection_margin=0.007,
         evaluator="heu", value_policy_kwargs={}, value_state_filename="win_value.pt",

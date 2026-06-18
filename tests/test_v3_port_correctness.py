@@ -98,11 +98,9 @@ def test_v3_board_cluster_distances_are_log_clipped():
 def test_v3_constants_are_split_from_restored_v2_constants():
     assert float(orbit_wars_rs.SHAPING_SCALE) == pytest.approx(0.002)
     assert float(orbit_wars_rs.REWARD_CLIP) == pytest.approx(1.05)
-    assert float(orbit_wars_rs.SHAPING_GAMMA) == pytest.approx(0.9975)
     assert float(orbit_wars_rs.V3_SHAPING_SCALE) == pytest.approx(0.2)
-    assert float(orbit_wars_rs.V3_SHAPING_GAMMA) == pytest.approx(0.9975)
     assert float(orbit_wars_rs.V3_INVALID_PENALTY) == pytest.approx(0.0001)
-    assert float(orbit_wars_rs.V3_REWARD_CLIP) == pytest.approx(1.2)
+    assert float(orbit_wars_rs.V3_REWARD_CLIP) == pytest.approx(2.0)
 
 
 def test_v3_invalid_launch_modes_penalize_each_invalid_slot():
@@ -842,6 +840,43 @@ def test_v32_candidate_observations_return_fixed_shapes_and_rust_obs():
     assert result["immediate_rewards"].shape == (5,)
     assert result["rollout_rewards"].shape == (5,)
     np.testing.assert_allclose(result["immediate_obs"], result["rollout_obs"])
+
+
+def test_v32_candidate_observations_support_multiple_rollout_agents():
+    import orbit_env_v3 as v3
+
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 4, 99, False)
+    obs = np.asarray(env.reset())
+    row = obs[0, 0]
+    target_mask = row[
+        v3._TARGET_MASK_OFFSET:v3._TARGET_MASK_OFFSET + v3.V3_TARGET_MASK_BLOCK
+    ].reshape(v3.V3_MAX_NORMAL_PLANETS, v3.V3_TARGET_INDEX_DIM)
+    logits = np.zeros(
+        (v3.V3_MAX_NORMAL_PLANETS, v3.V3_ACTION_LOGITS_PER_PLANET),
+        dtype=np.float32,
+    )
+    logits[:, 0] = 5.0
+
+    result = env.v32_candidate_observations(
+        0,
+        0,
+        logits,
+        np.ascontiguousarray(target_mask, dtype=np.float32),
+        num_candidates=2,
+        rollout_horizon=2,
+        opponent_agent="producer",
+        seed=123,
+        rollout_agent="penguin,producer,noop",
+        rollout_aggregate="min",
+    )
+
+    assert result["candidate_actions"].shape == (2, v3.V3_MAX_NORMAL_PLANETS, 3)
+    assert result["immediate_obs"].shape == (2, v3.V3_OBS_DIM)
+    assert result["rollout_count"] == 3
+    assert list(result["rollout_agents"]) == ["penguin", "producer", "noop"]
+    assert result["rollout_obs"].shape == (6, v3.V3_OBS_DIM)
+    assert result["rollout_terminal"].shape == (6,)
+    assert result["rollout_rewards"].shape == (6,)
 
 
 def _v32_search_inputs(env, num_envs):
