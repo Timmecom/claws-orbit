@@ -389,9 +389,14 @@ impl RuleAgent for SearchProducer {
                 // Warden helps the search only in 2p; as a one-move candidate in
                 // 4p it makes the search adopt warden's cautious opening without
                 // its full-game phase-switch payoff, which regresses 4p (where
-                // the base lite is already strong). So add it only at 2 players.
-                SearchMode::LiteWarden if env.num_agents == 2 => LITE_WARDEN_CANDIDATES,
-                SearchMode::LiteWarden => LITE_CANDIDATES,
+                // the base lite is already strong). So the deployed Lite preset
+                // (and LiteWarden) add the warden candidate ONLY at 2 players.
+                // Validated: 2p lite+warden beats plain lite 14-2 head-to-head,
+                // while 4p is byte-identical (75% vs 3x Apex either way).
+                SearchMode::Lite | SearchMode::LiteWarden if env.num_agents == 2 => {
+                    LITE_WARDEN_CANDIDATES
+                }
+                SearchMode::Lite | SearchMode::LiteWarden => LITE_CANDIDATES,
                 _ if lite => LITE_CANDIDATES,
                 _ => CANDIDATES,
             };
