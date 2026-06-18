@@ -386,7 +386,12 @@ impl RuleAgent for SearchProducer {
             // by the perturbations, so lite is much faster for little quality loss.
             let set: &[&str] = match self.mode {
                 SearchMode::Phalanx => PHALANX_CANDIDATES,
-                SearchMode::LiteWarden => LITE_WARDEN_CANDIDATES,
+                // Warden helps the search only in 2p; as a one-move candidate in
+                // 4p it makes the search adopt warden's cautious opening without
+                // its full-game phase-switch payoff, which regresses 4p (where
+                // the base lite is already strong). So add it only at 2 players.
+                SearchMode::LiteWarden if env.num_agents == 2 => LITE_WARDEN_CANDIDATES,
+                SearchMode::LiteWarden => LITE_CANDIDATES,
                 _ if lite => LITE_CANDIDATES,
                 _ => CANDIDATES,
             };
