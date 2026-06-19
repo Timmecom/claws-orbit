@@ -413,7 +413,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         episode_horizon_max: int | None = None,
         episode_horizon_full_prob: float = 0.0,
         episode_horizon_seed: int | None = None,
-        heuristic_horizon_terminal: bool = False,
+        horizon_terminal_evaluator: str = "off",
+        value_terminal_model: Any = None,
+        value_terminal_device: Any = None,
     ):
         obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
         if v3_1:
@@ -446,13 +448,32 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._episode_horizon_min = episode_horizon_min
         self._episode_horizon_max = episode_horizon_max
         self._episode_horizon_full_prob = float(episode_horizon_full_prob)
-        # Opener-agent training: when on, a horizon-truncated episode receives a
-        # dense terminal reward = the calibrated heuristic board value in
-        # [-1, 1] (computed in Rust on the live board, before reset). The cutoff
-        # is then treated as a genuine terminal (no value bootstrap), so the
-        # learner directly optimizes win-probability at the horizon. Off by
-        # default; a no-op unless an episode horizon is configured.
-        self._heuristic_horizon_terminal = bool(heuristic_horizon_terminal)
+        # Opener-agent training: at a horizon-truncated cutoff, attach a dense
+        # terminal reward from a board evaluator (off by default). Modes:
+        #   off          -> no terminal (pure truncation, value bootstrap)
+        #   heu          -> calibrated heuristic board value (Rust, live board)
+        #   nn           -> frozen win-value net P(win) on the cutoff obs
+        #   mean/min/max -> combine heu & nn (balanced / pessimistic / optimistic)
+        # All component values are rescaled to [-1, 1]; when active the cutoff is
+        # treated as a genuine terminal (no bootstrap) so the learner directly
+        # optimizes it. A no-op unless an episode horizon is configured.
+        evaluator = str(horizon_terminal_evaluator).lower()
+        valid_evaluators = ("off", "heu", "nn", "mean", "min", "max")
+        if evaluator not in valid_evaluators:
+            raise ValueError(
+                f"horizon_terminal_evaluator must be one of {valid_evaluators}, "
+                f"got {horizon_terminal_evaluator!r}"
+            )
+        self._horizon_terminal_evaluator = evaluator
+        self._need_heu_terminal = evaluator in ("heu", "mean", "min", "max")
+        self._need_nn_terminal = evaluator in ("nn", "mean", "min", "max")
+        if self._need_nn_terminal and value_terminal_model is None:
+            raise ValueError(
+                f"horizon_terminal_evaluator={evaluator!r} requires a "
+                "value_terminal_model (the frozen win-value net)"
+            )
+        self._value_terminal_model = value_terminal_model
+        self._value_terminal_device = value_terminal_device
         self._episode_horizon_rng = np.random.default_rng(
             seed + 120 if episode_horizon_seed is None else episode_horizon_seed
         )
@@ -533,7 +554,44 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             sampled[full] = 500
         self._episode_horizons[indices] = sampled
 
-    def _apply_episode_horizons(self, obs, rewards, dones, infos):
+    def _horizon_terminal_values(self, forced_indices, full_obs):
+        """Combined [-1, 1] terminal value for the forced (horizon-truncated)
+        envs, per ``horizon_terminal_evaluator``. Heuristic is read from the
+        live Rust board; NN is the frozen win-value net on the full cutoff obs
+        (``full_obs`` is the un-zeroed observation so the value net sees the
+        format it was trained on, even under v3_core_only_obs)."""
+        components = []
+        if self._need_heu_terminal:
+            components.append(
+                np.asarray(
+                    self.env.heuristic_board_values(
+                        forced_indices.tolist(),
+                        np.ascontiguousarray(self._learner_indices, dtype=np.int64),
+                    ),
+                    dtype=np.float32,
+                )
+            )
+        if self._need_nn_terminal:
+            obs_forced = np.asarray(full_obs, dtype=np.float32)[forced_indices]
+            with torch.no_grad():
+                tensor = torch.as_tensor(obs_forced, device=self._value_terminal_device)
+                proba = self._value_terminal_model.predict_win_proba(tensor)
+                nn_pm1 = (2.0 * proba - 1.0).clamp(-1.0, 1.0)
+                components.append(
+                    nn_pm1.detach().cpu().numpy().astype(np.float32).reshape(-1)
+                )
+        mode = self._horizon_terminal_evaluator
+        if mode in ("heu", "nn"):
+            combined = components[0]
+        elif mode == "mean":
+            combined = 0.5 * (components[0] + components[1])
+        elif mode == "min":  # pessimistic
+            combined = np.minimum(components[0], components[1])
+        else:  # "max" -> optimistic
+            combined = np.maximum(components[0], components[1])
+        return np.clip(combined, -1.0, 1.0).astype(np.float32)
+
+    def _apply_episode_horizons(self, obs, rewards, dones, infos, value_obs=None):
         dones = np.asarray(dones, dtype=bool).copy()
         natural_done = dones.copy()
         self._episode_steps += 1
@@ -541,19 +599,16 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         if np.any(forced):
             forced_indices = np.flatnonzero(forced)
             terminal_obs = np.asarray(obs, dtype=np.float32)[forced_indices].copy()
-            if self._heuristic_horizon_terminal:
-                # Evaluate the live board for each forced env's learner seat
-                # BEFORE the reset below wipes it, then add the calibrated
-                # [-1, 1] value as that step's terminal reward.
-                heu_values = np.asarray(
-                    self.env.heuristic_board_values(
-                        forced_indices.tolist(),
-                        np.ascontiguousarray(self._learner_indices, dtype=np.int64),
-                    ),
-                    dtype=np.float32,
+            if self._horizon_terminal_evaluator != "off":
+                # Evaluate each forced env's board BEFORE the reset below wipes
+                # it, then add the combined [-1, 1] value as that step's
+                # terminal reward.
+                terminal_values = self._horizon_terminal_values(
+                    forced_indices,
+                    value_obs if value_obs is not None else obs,
                 )
                 rewards = np.asarray(rewards, dtype=np.float32).copy()
-                rewards[forced_indices] += heu_values
+                rewards[forced_indices] += terminal_values
             reset_result = self.env.reset_indices_seated(
                 forced_indices.tolist(),
                 self._reset_learner_indices,
@@ -568,12 +623,13 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 self._opp_obs_v2 = np.asarray(reset_result["opp_obs_v2"], dtype=np.float32)
             for row, i in enumerate(forced_indices):
                 infos[i]["terminal_observation"] = terminal_obs[row]
-                # In heuristic-terminal mode the cutoff is a genuine terminal
-                # (the heuristic value is the return), so it must NOT be flagged
+                # When an evaluator is active the cutoff is a genuine terminal
+                # (the evaluator value is the return), so it must NOT be flagged
                 # as a time-limit truncation that would bootstrap the critic.
-                infos[i]["TimeLimit.truncated"] = not self._heuristic_horizon_terminal
-                if self._heuristic_horizon_terminal:
-                    infos[i]["heuristic_terminal"] = True
+                active = self._horizon_terminal_evaluator != "off"
+                infos[i]["TimeLimit.truncated"] = not active
+                if active:
+                    infos[i]["horizon_terminal"] = self._horizon_terminal_evaluator
                 infos[i]["is_success"] = False
                 infos[i]["invalid_action_rate"] = 0.0
                 infos[i]["no_op_rate"] = 0.0
@@ -879,7 +935,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return self._apply_episode_horizons(obs, rewards, dones, infos)
+            return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
 
         if self.num_players > 1 and self.opponent_fn in (None, "rust_random"):
             result = self.env.step_compile_train_seated_with_random_opponents(
@@ -896,7 +954,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return self._apply_episode_horizons(obs, rewards, dones, infos)
+            return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
         
         if self.num_players > 1 and self.opponent_fn == "direct_noop":
             result = self.env.step_compile_train_seated_with_noop_opponents(
@@ -913,7 +973,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
             self._finish_step_seats(dones)
             infos = self._build_infos(obs, rewards, dones, result)
             self._notify_episode_end(dones)
-            return self._apply_episode_horizons(obs, rewards, dones, infos)
+            return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
 
         if self.num_players > 1:
             if self._prepared_opp_actions is not None:
@@ -973,7 +1035,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                         self._finish_step_seats(dones)
                         infos = self._build_infos(obs, rewards, dones, result)
                         self._notify_episode_end(dones)
-                        return self._apply_episode_horizons(obs, rewards, dones, infos)
+                        return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
             if _USE_SPLIT_ACTIONS:
                 need_v2 = self._cached_needs_v2
                 result = self.env.step_compile_train_seated_split_actions(
@@ -995,7 +1059,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 self._finish_step_seats(dones)
                 infos = self._build_infos(obs, rewards, dones, result)
                 self._notify_episode_end(dones)
-                return self._apply_episode_horizons(obs, rewards, dones, infos)
+                return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
             self._update_opponent_seats()
             self._nn_buf.fill(0.0)
             self._nn_buf[self._env_indices, self._learner_indices] = self._pending_actions
@@ -1022,7 +1088,9 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._finish_step_seats(dones)
         infos = self._build_infos(obs, rewards, dones, result)
         self._notify_episode_end(dones)
-        return self._apply_episode_horizons(obs, rewards, dones, infos)
+        return self._apply_episode_horizons(
+            obs, rewards, dones, infos, value_obs=result["obs"]
+        )
 
     def _notify_episode_end(self, dones: np.ndarray) -> None:
         if self.num_players > 1 and hasattr(self.opponent_fn, "on_episode_end"):
