@@ -3090,6 +3090,14 @@ def main() -> None:
         help="Seed for per-episode horizon and full-game sampling.",
     )
     parser.add_argument(
+        "--heuristic-horizon-terminal",
+        action="store_true",
+        help="Opener-agent training: at a horizon-truncated cutoff, add the "
+        "calibrated heuristic board value (rescaled to [-1, 1]) as a dense "
+        "terminal reward and treat the cutoff as a genuine terminal (no value "
+        "bootstrap). Off by default; requires a configured episode horizon.",
+    )
+    parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
@@ -3382,6 +3390,7 @@ def main() -> None:
                     episode_horizon_max=horizon_max,
                     episode_horizon_full_prob=args.episode_horizon_full_prob,
                     episode_horizon_seed=args.episode_horizon_seed + seed,
+                    heuristic_horizon_terminal=args.heuristic_horizon_terminal,
                 )
 
             vec = MixedNumPlayersVecEnv(
@@ -3418,6 +3427,7 @@ def main() -> None:
                 episode_horizon_max=horizon_max,
                 episode_horizon_full_prob=args.episode_horizon_full_prob,
                 episode_horizon_seed=args.episode_horizon_seed + seed_base,
+                heuristic_horizon_terminal=args.heuristic_horizon_terminal,
             )
         log_cuda_memory(f"gen {gen} after pool build", device=device)
         env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)

@@ -4609,6 +4609,43 @@ impl VectorizedOrbitWarsV3 {
         Ok(dict.into())
     }
 
+    /// Calibrated heuristic board value in `[-1, 1]` for each requested env,
+    /// evaluated from that env's given learner seat. This is the opt-in dense
+    /// terminal reward used at horizon truncation for opener-agent training.
+    /// It reads the *live* board, so callers must invoke it BEFORE resetting
+    /// the truncated envs. `learner_indices` is the full per-env seat array
+    /// (length `num_envs`); only the seats at `indices` are read.
+    pub fn heuristic_board_values<'py>(
+        &self,
+        py: Python<'py>,
+        indices: Vec<usize>,
+        learner_indices: PyReadonlyArray1<i64>,
+    ) -> PyResult<Bound<'py, PyArray1<f32>>> {
+        let learner_slice = learner_indices.as_slice().map_err(|_| {
+            PyValueError::new_err("learner_indices must be a C-contiguous int64 array")
+        })?;
+        if learner_slice.len() != self.num_envs {
+            return Err(PyValueError::new_err("learner_indices length mismatch"));
+        }
+        for &idx in &indices {
+            if idx >= self.num_envs {
+                return Err(PyIndexError::new_err("env index out of range"));
+            }
+        }
+        let envs = &self.envs;
+        let board_specs = &self.board_specs;
+        let values: Vec<f32> = py.allow_threads(|| {
+            indices
+                .par_iter()
+                .map(|&idx| {
+                    let learner = learner_slice[idx] as i32;
+                    eval::heuristic_win_value_pm1(&envs[idx], &board_specs[idx], learner)
+                })
+                .collect()
+        });
+        Ok(values.into_pyarray(py))
+    }
+
     #[pyo3(signature = (indices, learner_indices, include_v2_opp_obs=true))]
     pub fn reset_indices_seated<'py>(
         &mut self,

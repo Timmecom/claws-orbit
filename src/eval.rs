@@ -3,12 +3,52 @@ use crate::env::{
 };
 use crate::env_v3::{BoardSpec, V3StepCaches};
 use crate::rule_agents::{fleet_speed, lead_target_angle, point_segment_dist_sq};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 const QUIET_HORIZONS: [usize; 4] = [3, 8, 21, 55];
 const FLEET_HORIZON: usize = 60;
 const INITIATIVE_HORIZON: usize = 24;
 const FRONTIER_RADIUS: f64 = 30.0;
 const TOPK: usize = 5;
+
+/// Calibrated heuristic win-probability profile, bundled at compile time. This
+/// is the same `advanced_eval_weights_es.json` the packager ships as
+/// `heuristic_profile.json`; copy a freshly-tuned profile over
+/// `src/advanced_eval_weights_es.json` and rebuild to update it. The top-level
+/// `intercept`/`weights` are the *raw-feature-space* logistic coefficients
+/// (the `standardized` block is the equivalent z-scored form), so they apply
+/// directly to the raw `EvalTerm.value`s with no runtime standardization.
+const DEFAULT_WEIGHT_PROFILE_JSON: &str = include_str!("advanced_eval_weights_es.json");
+
+#[derive(Clone, Debug, Deserialize)]
+struct EvalWeightProfile {
+    intercept: f64,
+    weights: HashMap<String, f64>,
+}
+
+static DEFAULT_WEIGHT_PROFILE: OnceLock<Option<EvalWeightProfile>> = OnceLock::new();
+
+fn default_weight_profile() -> Option<&'static EvalWeightProfile> {
+    DEFAULT_WEIGHT_PROFILE
+        .get_or_init(|| serde_json::from_str(DEFAULT_WEIGHT_PROFILE_JSON).ok())
+        .as_ref()
+}
+
+/// Apply the calibrated profile over an eval breakdown's raw feature terms:
+/// `sigmoid(intercept + Σ wᵢ·valueᵢ)`. Returns `None` only when the bundled
+/// profile failed to parse (callers fall back to the built-in `value_01`).
+fn calibrated_value_01(breakdown: &EvalBreakdown) -> Option<f64> {
+    let profile = default_weight_profile()?;
+    let mut raw = profile.intercept;
+    for term in &breakdown.terms {
+        if let Some(weight) = profile.weights.get(term.name) {
+            raw += weight * term.value;
+        }
+    }
+    Some(sigmoid(raw))
+}
 
 #[derive(Clone, Debug)]
 pub struct EvalTerm {
@@ -1700,4 +1740,36 @@ pub fn advanced_score_state(env: &OrbitEnv, board_spec: &BoardSpec, player_id: i
         AdvancedEvalConfig::default(),
     );
     (2.0 * b.value_01 - 1.0).clamp(-1.0, 1.0) as f32
+}
+
+/// Calibrated heuristic board value for `player_id`, rescaled from the
+/// profile's `[0, 1]` win-probability into `[-1, 1]` for stable training. Used
+/// as an opt-in dense *terminal* reward when an episode is horizon-truncated
+/// (the opener-agent setup); a real terminal returns the exact ±1 win/loss.
+///
+/// Distinct from [`advanced_score_state`] on purpose: that function feeds MCTS
+/// rollout scoring and must keep its existing (un-calibrated) value, so this
+/// calibrated path is kept separate and never alters search behavior.
+pub fn heuristic_win_value_pm1(env: &OrbitEnv, board_spec: &BoardSpec, player_id: i32) -> f32 {
+    if player_id < 0 || player_id as usize >= env.num_agents {
+        return -1.0;
+    }
+    let player = player_id as usize;
+    if env.done {
+        return if env.unique_score_winner() == Some(player) {
+            1.0
+        } else {
+            -1.0
+        };
+    }
+    let caches = env.compute_v3_step_caches_for_player(board_spec, player);
+    let b = advanced_eval(
+        env,
+        Some(board_spec),
+        Some(&caches),
+        player,
+        AdvancedEvalConfig::default(),
+    );
+    let value_01 = calibrated_value_01(&b).unwrap_or(b.value_01);
+    (2.0 * value_01 - 1.0).clamp(-1.0, 1.0) as f32
 }

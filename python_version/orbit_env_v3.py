@@ -413,6 +413,7 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         episode_horizon_max: int | None = None,
         episode_horizon_full_prob: float = 0.0,
         episode_horizon_seed: int | None = None,
+        heuristic_horizon_terminal: bool = False,
     ):
         obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
         if v3_1:
@@ -445,6 +446,13 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         self._episode_horizon_min = episode_horizon_min
         self._episode_horizon_max = episode_horizon_max
         self._episode_horizon_full_prob = float(episode_horizon_full_prob)
+        # Opener-agent training: when on, a horizon-truncated episode receives a
+        # dense terminal reward = the calibrated heuristic board value in
+        # [-1, 1] (computed in Rust on the live board, before reset). The cutoff
+        # is then treated as a genuine terminal (no value bootstrap), so the
+        # learner directly optimizes win-probability at the horizon. Off by
+        # default; a no-op unless an episode horizon is configured.
+        self._heuristic_horizon_terminal = bool(heuristic_horizon_terminal)
         self._episode_horizon_rng = np.random.default_rng(
             seed + 120 if episode_horizon_seed is None else episode_horizon_seed
         )
@@ -533,6 +541,19 @@ class RustOrbitWarsVecEnvV3(VecEnv):
         if np.any(forced):
             forced_indices = np.flatnonzero(forced)
             terminal_obs = np.asarray(obs, dtype=np.float32)[forced_indices].copy()
+            if self._heuristic_horizon_terminal:
+                # Evaluate the live board for each forced env's learner seat
+                # BEFORE the reset below wipes it, then add the calibrated
+                # [-1, 1] value as that step's terminal reward.
+                heu_values = np.asarray(
+                    self.env.heuristic_board_values(
+                        forced_indices.tolist(),
+                        np.ascontiguousarray(self._learner_indices, dtype=np.int64),
+                    ),
+                    dtype=np.float32,
+                )
+                rewards = np.asarray(rewards, dtype=np.float32).copy()
+                rewards[forced_indices] += heu_values
             reset_result = self.env.reset_indices_seated(
                 forced_indices.tolist(),
                 self._reset_learner_indices,
@@ -547,7 +568,12 @@ class RustOrbitWarsVecEnvV3(VecEnv):
                 self._opp_obs_v2 = np.asarray(reset_result["opp_obs_v2"], dtype=np.float32)
             for row, i in enumerate(forced_indices):
                 infos[i]["terminal_observation"] = terminal_obs[row]
-                infos[i]["TimeLimit.truncated"] = True
+                # In heuristic-terminal mode the cutoff is a genuine terminal
+                # (the heuristic value is the return), so it must NOT be flagged
+                # as a time-limit truncation that would bootstrap the critic.
+                infos[i]["TimeLimit.truncated"] = not self._heuristic_horizon_terminal
+                if self._heuristic_horizon_terminal:
+                    infos[i]["heuristic_terminal"] = True
                 infos[i]["is_success"] = False
                 infos[i]["invalid_action_rate"] = 0.0
                 infos[i]["no_op_rate"] = 0.0
