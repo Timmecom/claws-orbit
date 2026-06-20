@@ -13,7 +13,8 @@ import math
 from typing import Iterable
 
 from ..config import (
-    CENTER, ROTATION_RADIUS_LIMIT, SHIP_SPEED, SEAT_ORDER,
+    BOARD_SIZE, CENTER, SUN_RADIUS, ROTATION_RADIUS_LIMIT, SHIP_SPEED,
+    MAX_SIM_TURNS, SEAT_ORDER,
     TARGET_OWN, TARGET_NEUTRAL, TARGET_ENEMY, NEUTRAL_OWNER,
 )
 from ..data.replays import Fleet, Planet, Replay
@@ -69,38 +70,113 @@ def is_rotating(p: Planet) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Fleet ETA + target-type inference (approximate, per design decision)
+# Fleet ETA + target-type inference (engine-faithful forward simulation)
 # ---------------------------------------------------------------------------
-def fleet_speed(ships: float) -> float:
-    """Fleet speed per turn = min(ships, SHIP_SPEED); >=1 (a fleet always moves)."""
-    return max(1.0, min(float(ships), SHIP_SPEED))
+# This mirrors python_version/orbit_wars.py and rule-agents/lib/physics.py: a
+# fleet is stepped one tick at a time and tested for a swept-pair collision
+# against every planet, where ROTATING planets also move that tick. This is the
+# accurate replacement for the old static ray-cast, which missed rotating
+# targets (the agent aims at the planet's *future* position).
+
+def fleet_speed(ships: float, max_speed: float = SHIP_SPEED) -> float:
+    """Per-turn board-unit speed, matching the engine formula exactly."""
+    s = max(1.0, float(ships))
+    speed = 1.0 + (max_speed - 1.0) * ((math.log(s) / math.log(1000.0)) ** 1.5)
+    return max(1.0, min(max_speed, speed))
 
 
-def infer_target(fleet: Fleet, planets: Iterable[Planet]) -> tuple[Planet | None, float, float]:
-    """Approximate the destination planet of a fleet heading along its angle.
+def _swept_pair_hit(ax, ay, bx, by, p0x, p0y, p1x, p1y, r) -> bool:
+    """True iff a point moving a->b collides with a circle of radius r moving
+    p0->p1 over the same unit time interval (continuous collision)."""
+    d0x, d0y = ax - p0x, ay - p0y
+    dvx = (bx - ax) - (p1x - p0x)
+    dvy = (by - ay) - (p1y - p0y)
+    a = dvx * dvx + dvy * dvy
+    b = 2.0 * (d0x * dvx + d0y * dvy)
+    c = d0x * d0x + d0y * d0y - r * r
+    if a < 1e-12:
+        return c <= 0.0
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return False
+    sq = math.sqrt(disc)
+    t1 = (-b - sq) / (2.0 * a)
+    t2 = (-b + sq) / (2.0 * a)
+    return t2 >= 0.0 and t1 <= 1.0
 
-    We cast a ray from the fleet position along ``angle`` and pick the planet the
-    ray actually enters (perpendicular distance from planet center to the ray <=
-    planet radius) with the smallest forward distance. Planet motion is ignored
-    (top players don't fire wildly; current positions are a good approximation).
 
-    Returns (target_planet | None, eta_turns, forward_distance). If no planet is
-    hit (e.g. fired into empty space / out of bounds), returns (None, inf, inf).
+def _point_seg_dist_sq(px, py, ax, ay, bx, by) -> float:
+    dx, dy = bx - ax, by - ay
+    denom = dx * dx + dy * dy
+    if denom == 0.0:
+        return (px - ax) ** 2 + (py - ay) ** 2
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / denom))
+    cx, cy = ax + t * dx, ay + t * dy
+    return (px - cx) ** 2 + (py - cy) ** 2
+
+
+def planet_motion(planets: Iterable[Planet], angular_velocity: float):
+    """Precompute per-planet rotation params for one step.
+
+    Returns a list of (planet, orbiting, base_angle, orbit_radius). Comets are
+    treated as static at their current position: their future path is hidden
+    from agents, so this is the best agent-observable approximation (any residual
+    miss from comet-seeking fleets is the small unavoidable gap).
     """
-    dx, dy = math.cos(fleet.angle), math.sin(fleet.angle)
-    best: tuple[Planet | None, float, float] = (None, math.inf, math.inf)
-    speed = fleet_speed(fleet.ships)
+    out = []
+    rotating = angular_velocity != 0.0
     for p in planets:
-        # vector from fleet to planet center, projected onto heading
-        px, py = p.x - fleet.x, p.y - fleet.y
-        proj = px * dx + py * dy            # forward distance along the ray
-        if proj <= 0:
-            continue                         # planet is behind the fleet
-        # perpendicular distance from planet center to the ray
-        perp = math.hypot(px - proj * dx, py - proj * dy)
-        if perp <= p.radius and proj < best[2]:
-            best = (p, proj / speed, proj)
-    return best
+        r = math.hypot(p.x - CENTER, p.y - CENTER)
+        orbiting = rotating and (not p.is_comet) and (r + p.radius < ROTATION_RADIUS_LIMIT)
+        base = math.atan2(p.y - CENTER, p.x - CENTER) if orbiting else 0.0
+        out.append((p, orbiting, base, r))
+    return out
+
+
+def infer_target(
+    fleet: Fleet,
+    planets: Iterable[Planet],
+    angular_velocity: float,
+    motion=None,
+    max_turns: int = MAX_SIM_TURNS,
+) -> tuple[Planet | None, float, str]:
+    """Forward-simulate ``fleet`` and return the first planet it hits.
+
+    Returns (target_planet | None, eta_turns, hit_kind) where hit_kind is one of
+    "planet", "bounds", "sun", "horizon". Pass a precomputed ``motion`` (from
+    :func:`planet_motion`) to avoid recomputing it per fleet on the same step.
+    """
+    if motion is None:
+        motion = planet_motion(planets, angular_velocity)
+    speed = fleet_speed(fleet.ships)
+    step_dx = math.cos(fleet.angle) * speed
+    step_dy = math.sin(fleet.angle) * speed
+    x, y = float(fleet.x), float(fleet.y)
+    sun_r_sq = SUN_RADIUS * SUN_RADIUS
+
+    for turn in range(1, max_turns + 1):
+        ox, oy = x, y
+        x += step_dx
+        y += step_dy
+        dt0 = turn - 1
+        # planets first, so a fast fleet that would overshoot bounds/sun still
+        # gets credit for a planet it crosses (same ordering as the engine)
+        for p, orbiting, base, r in motion:
+            if orbiting:
+                a0 = base + angular_velocity * dt0
+                a1 = base + angular_velocity * turn
+                p0x, p0y = CENTER + r * math.cos(a0), CENTER + r * math.sin(a0)
+                p1x, p1y = CENTER + r * math.cos(a1), CENTER + r * math.sin(a1)
+            else:
+                p0x = p1x = p.x
+                p0y = p1y = p.y
+            if _swept_pair_hit(ox, oy, x, y, p0x, p0y, p1x, p1y, p.radius):
+                return p, float(turn), "planet"
+        if not (0.0 <= x <= BOARD_SIZE and 0.0 <= y <= BOARD_SIZE):
+            return None, float(turn), "bounds"
+        if _point_seg_dist_sq(CENTER, CENTER, ox, oy, x, y) < sun_r_sq:
+            return None, float(turn), "sun"
+    return None, float(max_turns), "horizon"
 
 
 def target_type(fleet_owner: int, target: Planet | None) -> str | None:

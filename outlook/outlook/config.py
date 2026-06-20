@@ -27,8 +27,14 @@ HORIZON = 15         # predict the state this many steps ahead of step i
 # ---------------------------------------------------------------------------
 BOARD_SIZE = 100.0
 CENTER = BOARD_SIZE / 2.0          # sun at (50, 50)
+SUN_RADIUS = 10.0                  # fleets crossing within this of the sun are destroyed
 ROTATION_RADIUS_LIMIT = 50.0       # planet rotates iff orbital_radius + radius < this
-SHIP_SPEED = 6.0                   # max fleet speed; speed = min(ships, SHIP_SPEED) per turn
+# Max fleet speed (configuration.shipSpeed default). Actual per-turn speed uses
+# the engine formula: 1 + (SHIP_SPEED-1)*(log(ships)/log(1000))**1.5, clamped.
+SHIP_SPEED = 6.0
+# Upper bound on the fleet forward-simulation (slow 1-ship fleet crossing the
+# board diagonal ~141 units at speed 1 needs ~141 ticks).
+MAX_SIM_TURNS = 200
 NEUTRAL_OWNER = -1
 
 # ---------------------------------------------------------------------------
