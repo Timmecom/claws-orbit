@@ -21,9 +21,9 @@ SHIPS_JOINT_SCALE = 600.0          # rescale ships for a balanced joint loss
 _KIND_SCALE_BASE = (SCALE_SHIPS, SCALE_PLANETS, SCALE_PRODUCTION)
 
 
-def joint_scales(n_targets: int) -> np.ndarray:
-    """Per-target divisor used for the joint model (ships -> 600)."""
-    kind = (SHIPS_JOINT_SCALE, SCALE_PLANETS, SCALE_PRODUCTION)
+def joint_scales(n_targets: int, ships_scale: float = SHIPS_JOINT_SCALE) -> np.ndarray:
+    """Per-target divisor used for the joint model (ships -> ships_scale)."""
+    kind = (ships_scale, SCALE_PLANETS, SCALE_PRODUCTION)
     return np.array([kind[t % 3] for t in range(n_targets)], dtype=np.float32)
 
 
@@ -82,17 +82,21 @@ class LSTMRegressor(nn.Module):
         return self.head(out[:, -1, :])         # last timestep
 
 
-def _rescale_targets(y: np.ndarray) -> np.ndarray:
-    """Convert base-scaled targets (ships/200) to joint-scaled (ships/600)."""
+def _rescale_targets(y: np.ndarray, ships_scale: float = SHIPS_JOINT_SCALE) -> np.ndarray:
+    """Convert base-scaled targets (ships/200) to joint-scaled (ships/ships_scale)."""
     y = y.copy()
-    factor = SCALE_SHIPS / SHIPS_JOINT_SCALE        # 200/600
+    factor = SCALE_SHIPS / ships_scale              # 200 / ships_scale
     y[:, 0::3] *= factor                            # ship columns
     return y
 
 
 def train_seq(model_kind, ds, epochs=60, batch=512, lr=1e-3, weight_decay=1e-5,
-              patience=8, seed=0, device="cpu"):
-    """Train MLP/GRU; return (val_pred_raw, y_val_raw) in RAW units for metrics."""
+              patience=8, seed=0, device="cpu", ships_scale=SHIPS_JOINT_SCALE):
+    """Train MLP/GRU/LSTM; return (val_pred_raw, y_val_raw) in RAW units.
+
+    ``ships_scale`` is the divisor applied to the ships target inside the joint
+    loss (200 = ships dominates; 600 = balanced with planets/production).
+    """
     torch.manual_seed(seed)
     np.random.seed(seed)
 
@@ -100,8 +104,8 @@ def train_seq(model_kind, ds, epochs=60, batch=512, lr=1e-3, weight_decay=1e-5,
     Xtr = torch.tensor(std.apply(ds.X_train), dtype=torch.float32)
     Xva = torch.tensor(std.apply(ds.X_val), dtype=torch.float32)
     n_targets = ds.y_train.shape[1]
-    ytr = torch.tensor(_rescale_targets(ds.y_train), dtype=torch.float32)
-    yva = torch.tensor(_rescale_targets(ds.y_val), dtype=torch.float32)
+    ytr = torch.tensor(_rescale_targets(ds.y_train, ships_scale), dtype=torch.float32)
+    yva = torch.tensor(_rescale_targets(ds.y_val, ships_scale), dtype=torch.float32)
 
     window, F = ds.X_train.shape[1], ds.X_train.shape[2]
     if model_kind == "mlp":
@@ -118,8 +122,8 @@ def train_seq(model_kind, ds, epochs=60, batch=512, lr=1e-3, weight_decay=1e-5,
     loss_fn = nn.HuberLoss(delta=1.0)
     n = Xtr.shape[0]
 
-    # joint->raw conversion factor per target (ships 600, planets 5, prod 15)
-    j2raw = torch.tensor(joint_scales(n_targets), dtype=torch.float32)
+    # joint->raw conversion factor per target (ships ships_scale, planets 5, prod 15)
+    j2raw = torch.tensor(joint_scales(n_targets, ships_scale), dtype=torch.float32)
 
     best_mae, best_pred, since = float("inf"), None, 0
     for ep in range(epochs):
