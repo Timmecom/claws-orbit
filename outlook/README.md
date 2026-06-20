@@ -75,6 +75,27 @@ python -m outlook.outlook.ablate                                 # feature ablat
 
 LightGBM aggregate scaled MAE **0.275** vs zero-baseline 0.385 (~29% better),
 winning on every target. Raw MAE ≈ ships ±90, planets ±0.9, production ±2.6.
-Ships are the highest-variance target; in-flight fleet features (group B) carry
-much of the near-term signal. Next: feature ablations, joint MLP/GRU, more data.
-```
+
+**Feature-group ablation (raw MAE increase when removed; bigger = more useful):**
+
+| group | ships | planets | prod | takeaway |
+|---|---|---|---|---|
+| A economy | +30.96 | +0.03 | +0.06 | dominant — current resources predict future |
+| B fleets in flight | +4.33 | +0.03 | +0.06 | real ships boost (near-term arrivals) |
+| C global | +0.19 | ~0 | +0.01 | dead weight (droppable for 4p) |
+| D launch intent | +1.14 | +0.01 | +0.01 | marginal (likely redundant with B) |
+
+**Model comparison (raw MAE per kind):**
+
+| model | ships | planets | prod |
+|---|---|---|---|
+| **gbdt** | **93.1** | **0.92** | **2.63** |
+| gru | 99.6 | 1.02 | 2.91 |
+| mlp | 105.1 | 1.01 | 2.87 |
+
+GBDT is the workhorse: it beats GRU and MLP on every target at this data scale
+(typical for tabular features). GRU > MLP, so the temporal structure has some
+value. Ships is the high-signal target; planets/production at a 15-step horizon
+are low-variance and near their predictability ceiling. **Main remaining lever:
+more games.** Neural models may close the gap only with a much larger dataset.
+
