@@ -215,26 +215,33 @@ def _raw_scales():
 
 def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
                  patience=10, d_model=128, layers=3, nhead=8, use_phys=True, seed=0,
-                 verbose=True):
+                 verbose=True, train_stride=1):
     torch.manual_seed(seed); np.random.seed(seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    j = np.array([(SHIPS_JOINT if t % 3 == 0 else _KIND_BASE[t % 3]) for t in range(12)], np.float32)
-    raw = _raw_scales()
-    # base-scaled (ships/200) -> joint-scaled (ships/600)
-    to_joint = np.array([(SCALE_SHIPS / SHIPS_JOINT if t % 3 == 0 else 1.0) for t in range(12)], np.float32)
+    raw = _raw_scales()                                  # base-scaled -> raw deltas
+
+    # --- targets in RAW units, then standardise each of the 12 columns to unit
+    #     variance so ships/planets/production contribute equally to the loss
+    #     (the /600 ships scaling starved the ship gradient and froze it at 168).
+    y_tr_raw = data.y_tr * raw
+    y_va_raw = data.y_va * raw
+    mu = y_tr_raw.mean(axis=0)
+    sd = y_tr_raw.std(axis=0); sd[sd < 1e-6] = 1.0
+    mu_t = torch.tensor(mu, dtype=torch.float32, device=dev)
+    sd_t = torch.tensor(sd, dtype=torch.float32, device=dev)
 
     def T(a): return torch.tensor(a, dtype=torch.float32, device=dev)
-    tok_tr, sf_tr = T(data.tok_tr), T(data.sf_tr)
-    n_tr = torch.tensor(data.n_tr, device=dev)
-    y_tr = T(data.y_tr * to_joint)
+    # subsample heavily-overlapping training windows for speed
+    sl = slice(None, None, train_stride)
+    tok_tr, sf_tr = T(data.tok_tr[sl]), T(data.sf_tr[sl])
+    n_tr = torch.tensor(data.n_tr[sl], device=dev)
+    y_tr = T((y_tr_raw[sl] - mu) / sd)
     tok_va, sf_va = T(data.tok_va), T(data.sf_va)
     n_va = torch.tensor(data.n_va, device=dev)
-    y_va_raw = data.y_va * raw
 
     model = EntityTransformer(d_model, nhead, layers, use_phys=use_phys).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
     loss_fn = nn.HuberLoss(delta=1.0)
-    j2raw = torch.tensor([raw[t] / j[t] for t in range(12)], dtype=torch.float32, device=dev)
     N = tok_tr.shape[0]
     best, best_pred, since = float("inf"), None, 0
     for ep in range(epochs):
@@ -249,7 +256,7 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
         model.eval()
         with torch.no_grad():
             pred = model(tok_va, n_va, sf_va)
-            pred_raw = (pred * j2raw).cpu().numpy()
+            pred_raw = (pred * sd_t + mu_t).cpu().numpy()
         mae = np.abs(pred_raw - y_va_raw).mean()
         ship = float(np.mean(np.abs(pred_raw - y_va_raw)[:, 0::3]))
         if mae < best - 1e-4:
