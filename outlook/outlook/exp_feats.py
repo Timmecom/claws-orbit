@@ -42,16 +42,23 @@ def _subset(ds, keep: np.ndarray):
     )
 
 
+_F_SUFFIX = ("ships_share", "prod_share", "planet_share",
+             "ships_lead", "prod_lead", "net_incoming_ships")
+
+
 def main(mode: str = "4p", limit: int = 300):
     ds = build_dataset(mode, limit=limit)
-    is_E = np.array(["incomingE_" in n for n in ds.feature_names])
-    print(f"mode={mode} games={ds.n_games} features={len(ds.feature_names)} "
-          f"(group E cols={int(is_E.sum())}) train={ds.X_train.shape}\n")
+    names = ds.feature_names
+    is_E = np.array(["incomingE_" in n for n in names])
+    is_F = np.array([any(n.endswith(s) for s in _F_SUFFIX) for n in names])
+    print(f"mode={mode} games={ds.n_games} features={len(names)} "
+          f"(E cols={int(is_E.sum())} F cols={int(is_F.sum())}) train={ds.X_train.shape}\n", flush=True)
     y_val_raw = _to_raw(ds.y_val)
 
     configs = {
-        "without_E": ~is_E,                       # old feature set
-        "full(+E)": np.ones(len(is_E), bool),     # new feature set
+        "base(A-D)": ~(is_E | is_F),              # original feature set
+        "+E": ~is_F,                              # add incoming threat
+        "+E+F": np.ones(len(names), bool),        # add relative position too
     }
 
     rows = []
@@ -65,7 +72,7 @@ def main(mode: str = "4p", limit: int = 300):
                      _per_kind_raw(_to_raw(sub.y_val), _to_raw(gp))))
         pr, yr = seq.train_seq("gru", sub, ships_scale=200.0)   # ÷200 beat ÷600 for neural
         rows.append((f"gru  {label}", f"{int(keep.sum())}c", _per_kind_raw(yr, pr)))
-        print(f"  done {label} ({time.time()-t:.0f}s)")
+        print(f"  done {label} ({time.time()-t:.0f}s)", flush=True)
 
     print(f"\n{'model/config':22s} {'cols':>5s} {'ships':>8s} {'planets':>8s} {'prod':>8s}")
     for name, c, k in rows:

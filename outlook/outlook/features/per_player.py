@@ -84,6 +84,9 @@ def _seat_feature_names() -> list[str]:
     for lab in ETA_BUCKET_LABELS:
         names += [f"incomingE_{lab}_n", f"incomingE_{lab}_ships"]
     names += ["incomingE_total_ships", "incomingE_imminent_ratio"]
+    # group F -- relative position + net flux
+    names += ["ships_share", "prod_share", "planet_share",
+              "ships_lead", "prod_lead", "net_incoming_ships"]
     return names
 
 
@@ -117,8 +120,12 @@ def _classify_fleets(step: Step):
     return info
 
 
-def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list) -> list[float]:
-    """Compute one seat's A/B/D feature block."""
+def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list, totals: dict) -> list[float]:
+    """Compute one seat's A/B/D/E/F feature block.
+
+    ``totals`` holds per-seat ships/planets/production and their all-seat sums,
+    used for the group-F relative-position features.
+    """
     # --- group A: planet economy ---
     planets = [p for p in step.planets if p.owner == owner]
     planet_count = len(planets)
@@ -213,6 +220,19 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list) -> lis
     for i in range(len(ETA_BUCKETS)):
         block += [incoming_bucket_n[i], incoming_bucket_ships[i]]
     block += [incoming_total_ships, incoming_imminent_ratio]
+    # group F -- relative position + net flux
+    s_ships, s_plan, s_prod = totals["ships"], totals["plan"], totals["prod"]
+    others = [o for o in totals["seats"] if o != owner]
+    best_ships = max((s_ships[o] for o in others), default=0.0)
+    best_prod = max((s_prod[o] for o in others), default=0.0)
+    block += [
+        s_ships[owner] / (totals["ships_all"] + 1.0),
+        s_prod[owner] / (totals["prod_all"] + 1.0),
+        s_plan[owner] / (totals["plan_all"] + 1.0),
+        s_ships[owner] - best_ships,
+        s_prod[owner] - best_prod,
+        incoming_total_ships - ships_fleets,
+    ]
     return block
 
 
@@ -236,6 +256,25 @@ def step_vector(step: Step, next_step: Step | None, seats: list[int], num_player
                 tt = target_type(fl.owner, tgt) if tgt is not None else None
                 launched.append((fl.owner, fl.ships, tt))
 
+    # per-seat totals (ships incl. in-flight, planets, production) for group F
+    s_ships = {o: 0.0 for o in seats}
+    s_plan = {o: 0.0 for o in seats}
+    s_prod = {o: 0.0 for o in seats}
+    for p in step.planets:
+        if p.owner in s_ships:
+            s_ships[p.owner] += p.ships
+            s_plan[p.owner] += 1.0
+            s_prod[p.owner] += p.production
+    for (f_owner, ships, *_rest) in fleet_info.values():
+        if f_owner in s_ships:
+            s_ships[f_owner] += ships
+    totals = {
+        "ships": s_ships, "plan": s_plan, "prod": s_prod, "seats": seats,
+        "ships_all": sum(s_ships.values()),
+        "plan_all": sum(s_plan.values()),
+        "prod_all": sum(s_prod.values()),
+    }
+
     # group C -- global / board spec
     neutral = [p for p in step.planets if p.owner == NEUTRAL_OWNER]
     values = [
@@ -246,5 +285,5 @@ def step_vector(step: Step, next_step: Step | None, seats: list[int], num_player
         float(sum(p.production for p in neutral)),
     ]
     for owner in seats:
-        values += _seat_block(owner, step, fleet_info, launched)
+        values += _seat_block(owner, step, fleet_info, launched, totals)
     return np.asarray(values, dtype=np.float64)

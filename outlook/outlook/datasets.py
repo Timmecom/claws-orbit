@@ -41,8 +41,19 @@ class Dataset:
         return self.X_val.reshape(self.X_val.shape[0], -1)
 
 
+def _feature_dim(mode: str) -> int:
+    """Per-step feature count for this mode, without building anything.
+
+    Included in the cache key so any change to the feature schema (e.g. adding a
+    group) auto-invalidates the cache instead of silently loading stale arrays.
+    """
+    from .features.per_player import GLOBAL_FEATURES, SEAT_FEATURES
+    n_seats = int(mode[0])
+    return len(GLOBAL_FEATURES) + n_seats * len(SEAT_FEATURES)
+
+
 def _cache_paths(mode: str, n_files: int):
-    base = CACHE_DIR / f"{mode}_{n_files}"
+    base = CACHE_DIR / f"{mode}_{n_files}_f{_feature_dim(mode)}"
     return base.with_suffix(".npz"), base.with_suffix(".json")
 
 
