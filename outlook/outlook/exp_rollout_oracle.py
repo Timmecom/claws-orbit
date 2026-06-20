@@ -180,8 +180,9 @@ def _nearest_enemy_planet(planets, owner):
 
 def main(n_games: int = 150):
     files = sorted((EPISODES_DIR / "4p").glob("episode-*.json"))[:n_games]
-    mae = {"zero": [], "nolaunch": [], "oracle": [], "intent": [], "recent": [],
-           "heuristic": []}
+    mae = {"zero": [], "nolaunch": [], "oracle": [], "oracle_near": [],
+           "oracle_far": [], "intent": [], "recent": [], "heuristic": []}
+    NEAR = 5   # launches in the first NEAR ticks (reach+fight within horizon)
 
     for fi, f in enumerate(files):
         replay = load_replay(f)
@@ -238,6 +239,33 @@ def main(n_games: int = 150):
                                 HORIZON, inject=oracle_inject)
             proj = _seat_totals(pl, fls, seats)
             orc = {o: proj[o] - now[o] for o in seats}
+
+            # --- oracle gated by launch time: near (t<NEAR) vs far (t>=NEAR) ---
+            def oracle_gated(lo, hi, i=i):
+                def inj(t, planets, i=i):
+                    out = []
+                    if not (lo <= t < hi):
+                        return out
+                    src_step = i + t + 1
+                    if src_step >= n:
+                        return out
+                    pmap = {p["id"]: p for p in planets}
+                    for fl, _tt, _pid in newf[src_step]:
+                        out.append({"owner": fl.owner, "x": float(fl.x), "y": float(fl.y),
+                                    "angle": fl.angle, "ships": float(fl.ships)})
+                        sp = pmap.get(fl.from_planet_id)
+                        if sp is not None and sp["owner"] == fl.owner:
+                            sp["ships"] = max(0.0, sp["ships"] - fl.ships)
+                    return out
+                return inj
+            pl, fls = _simulate(_init_planets(steps[i]), _init_fleets(steps[i]), aw,
+                                HORIZON, inject=oracle_gated(0, NEAR))
+            proj = _seat_totals(pl, fls, seats)
+            orn = {o: proj[o] - now[o] for o in seats}
+            pl, fls = _simulate(_init_planets(steps[i]), _init_fleets(steps[i]), aw,
+                                HORIZON, inject=oracle_gated(NEAR, HORIZON))
+            proj = _seat_totals(pl, fls, seats)
+            orf = {o: proj[o] - now[o] for o in seats}
 
             # --- intent oracle: real volume+source, re-aimed at nearest of TRUE type ---
             def intent_inject(t, planets, i=i):
@@ -323,6 +351,8 @@ def main(n_games: int = 150):
                 mae["zero"].append(abs(true_d[o]))
                 mae["nolaunch"].append(abs(true_d[o] - nl[o]))
                 mae["oracle"].append(abs(true_d[o] - orc[o]))
+                mae["oracle_near"].append(abs(true_d[o] - orn[o]))
+                mae["oracle_far"].append(abs(true_d[o] - orf[o]))
                 mae["intent"].append(abs(true_d[o] - itt[o]))
                 mae["recent"].append(abs(true_d[o] - rct[o]))
                 mae["heuristic"].append(abs(true_d[o] - heu[o]))
@@ -331,7 +361,8 @@ def main(n_games: int = 150):
 
     print(f"\ngames={len(files)} seat-samples={len(mae['zero'])}")
     print(f"{'predictor':12s} {'ship MAE':>9s}")
-    for k in ("zero", "nolaunch", "heuristic", "intent", "recent", "oracle"):
+    for k in ("zero", "nolaunch", "heuristic", "intent", "recent",
+              "oracle_far", "oracle_near", "oracle"):
         print(f"{k:12s} {np.mean(mae[k]):9.2f}")
 
 
