@@ -70,6 +70,18 @@ class GRURegressor(nn.Module):
         return self.head(out[:, -1, :])         # last timestep
 
 
+class LSTMRegressor(nn.Module):
+    def __init__(self, n_features, n_targets, hidden=128, layers=1):
+        super().__init__()
+        self.lstm = nn.LSTM(n_features, hidden, num_layers=layers, batch_first=True)
+        self.head = nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(),
+                                  nn.Dropout(0.1), nn.Linear(hidden, n_targets))
+
+    def forward(self, x):                       # x: (B, window, F)
+        out, _ = self.lstm(x)
+        return self.head(out[:, -1, :])         # last timestep
+
+
 def _rescale_targets(y: np.ndarray) -> np.ndarray:
     """Convert base-scaled targets (ships/200) to joint-scaled (ships/600)."""
     y = y.copy()
@@ -96,6 +108,8 @@ def train_seq(model_kind, ds, epochs=60, batch=512, lr=1e-3, weight_decay=1e-5,
         model = MLP(window * F, n_targets)
     elif model_kind == "gru":
         model = GRURegressor(F, n_targets)
+    elif model_kind == "lstm":
+        model = LSTMRegressor(F, n_targets)
     else:
         raise ValueError(model_kind)
     model.to(device)

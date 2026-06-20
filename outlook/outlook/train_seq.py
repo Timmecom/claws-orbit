@@ -34,14 +34,20 @@ def main(mode: str = "4p"):
     ds = build_dataset(mode)
     print(f"mode={mode} games={ds.n_games} train={ds.X_train.shape} val={ds.X_val.shape}\n")
     results = {}
+    y_val_raw = _to_raw(ds.y_val)
+
+    # baseline: predict no change (zero)
+    t = time.time()
+    zero = np.zeros_like(ds.y_val)
+    results["zero"] = (_per_kind_raw(y_val_raw, _to_raw(zero)), time.time() - t)
 
     # GBDT reference (base-scaled -> raw)
     t = time.time()
     _m, gpred = gbdt.train_gbdt(ds.flat_train(), ds.y_train, ds.flat_val(), ds.y_val,
                                 params=dict(n_estimators=400))
-    results["gbdt"] = (_per_kind_raw(_to_raw(ds.y_val), _to_raw(gpred)), time.time() - t)
+    results["gbdt"] = (_per_kind_raw(y_val_raw, _to_raw(gpred)), time.time() - t)
 
-    for kind in ("mlp", "gru"):
+    for kind in ("mlp", "gru", "lstm"):
         t = time.time()
         pred_raw, y_raw = seq.train_seq(kind, ds)
         results[kind] = (_per_kind_raw(y_raw, pred_raw), time.time() - t)
