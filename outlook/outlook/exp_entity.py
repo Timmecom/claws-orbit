@@ -1,0 +1,49 @@
+"""Entity-transformer experiment: can attention over raw planet/fleet tokens
+beat the GBDT plateau (~81 ship MAE on 300 games)?
+
+Builds the present-step entity set (cached), trains the transformer with and
+without the group-I physics prior, reports RAW per-kind MAE next to the zero
+baseline. Usage: python -m outlook.outlook.exp_entity
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from .models.entity import build_entity_dataset, train_entity
+
+_KIND = ("ships", "planets", "prod")
+
+
+def _per_kind(y_raw, pred_raw):
+    mae = np.abs(pred_raw - y_raw).mean(axis=0)
+    return {_KIND[k]: float(np.mean(mae[range(k, 12, 3)])) for k in range(3)}
+
+
+def main(limit: int = 300):
+    t = time.time()
+    data = build_entity_dataset("4p", limit=limit)
+    print(f"games-data built in {time.time()-t:.0f}s  train={data.tok_tr.shape} "
+          f"val={data.tok_va.shape}\n", flush=True)
+
+    rows = [("zero", _per_kind(data.y_va * np.array([200,5,15]*4, float),
+                               np.zeros_like(data.y_va)))]
+    # reference plateau from prior ablations
+    rows.append(("gbdt +E+F+G+I (ref)", {"ships": 81.04, "planets": 0.729, "prod": 2.122}))
+
+    for use_phys in (True, False):
+        t = time.time()
+        pred, yraw = train_entity(data, use_phys=use_phys, epochs=45, batch=512,
+                                  d_model=96, layers=2, nhead=6, patience=6)
+        rows.append((f"entity-tf phys={int(use_phys)}", _per_kind(yraw, pred)))
+        print(f"  done phys={use_phys} ({time.time()-t:.0f}s)", flush=True)
+
+    print(f"\n{'model':28s} {'ships':>8s} {'planets':>8s} {'prod':>8s}")
+    for name, k in rows:
+        print(f"{name:28s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}")
+
+
+if __name__ == "__main__":
+    main()
