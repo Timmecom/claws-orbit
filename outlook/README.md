@@ -176,9 +176,14 @@ standalone (no-ML) predictor the rollout already halves ship-delta error
 −12.5%, production −12.8%.
 
 ### Negative results (rejected)
-- **Group F / Group H marginal-or-worse**, and the **10-step history was unused**
-  *with snapshot-only features* (present×10 == full window). Re-testing whether
-  group I's combat-resolved per-step features revive the temporal signal.
+- **Group F / Group H marginal-or-worse.**
+- **History is unused — even with group I.** present×10 ≈ full window for both
+  GBDT and GRU, before *and* after adding the combat-resolved forecast. Reason:
+  group I resolves combat by simulating *forward* from the present, which
+  subsumes any past-trend extrapolation. Implication: the window can be collapsed
+  to a single present step (~10× smaller inputs, ~10× faster GBDT, no sequence
+  model needed). Explicit trend features (Δ over 3/5/7 steps) are very unlikely
+  to help — the GRU can compute trends and does worse with history.
 - Static proximity (H) doesn't forecast captures: whether a reachable enemy
   actually attacks is an unmade opponent decision.
 
