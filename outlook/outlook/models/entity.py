@@ -214,7 +214,8 @@ def _raw_scales():
 
 
 def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
-                 patience=10, d_model=128, layers=3, nhead=8, use_phys=True, seed=0):
+                 patience=10, d_model=128, layers=3, nhead=8, use_phys=True, seed=0,
+                 verbose=True):
     torch.manual_seed(seed); np.random.seed(seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     j = np.array([(SHIPS_JOINT if t % 3 == 0 else _KIND_BASE[t % 3]) for t in range(12)], np.float32)
@@ -250,10 +251,15 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
             pred = model(tok_va, n_va, sf_va)
             pred_raw = (pred * j2raw).cpu().numpy()
         mae = np.abs(pred_raw - y_va_raw).mean()
+        ship = float(np.mean(np.abs(pred_raw - y_va_raw)[:, 0::3]))
         if mae < best - 1e-4:
             best, since, best_pred = mae, 0, pred_raw
         else:
             since += 1
-            if since >= patience:
-                break
+        if verbose:
+            import time as _t
+            print(f"    ep{ep:02d} ship_mae={ship:7.2f} (best_all={best:.4f}) "
+                  f"t={_t.strftime('%H:%M:%S')}", flush=True)
+        if since >= patience:
+            break
     return best_pred, y_va_raw

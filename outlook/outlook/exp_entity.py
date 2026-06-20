@@ -33,11 +33,19 @@ def main(limit: int = 300):
     # reference plateau from prior ablations
     rows.append(("gbdt +E+F+G+I (ref)", {"ships": 81.04, "planets": 0.729, "prod": 2.122}))
 
+    def show(name, k):
+        print(f"  RESULT {name:24s} ships {k['ships']:8.2f}  planets {k['planets']:.3f}  "
+              f"prod {k['prod']:.3f}", flush=True)
+
+    for name, k in rows:
+        show(name, k)
     for use_phys in (True, False):
         t = time.time()
-        pred, yraw = train_entity(data, use_phys=use_phys, epochs=45, batch=512,
+        pred, yraw = train_entity(data, use_phys=use_phys, epochs=40, batch=512,
                                   d_model=96, layers=2, nhead=6, patience=6)
-        rows.append((f"entity-tf phys={int(use_phys)}", _per_kind(yraw, pred)))
+        k = _per_kind(yraw, pred)
+        rows.append((f"entity-tf phys={int(use_phys)}", k))
+        show(f"entity-tf phys={int(use_phys)}", k)
         print(f"  done phys={use_phys} ({time.time()-t:.0f}s)", flush=True)
 
     print(f"\n{'model':28s} {'ships':>8s} {'planets':>8s} {'prod':>8s}")
