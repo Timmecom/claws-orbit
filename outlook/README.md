@@ -99,3 +99,31 @@ value. Ships is the high-signal target; planets/production at a 15-step horizon
 are low-variance and near their predictability ceiling. **Main remaining lever:
 more games.** Neural models may close the gap only with a much larger dataset.
 
+## Data scaling (300 → 1305 4p games)
+
+Absolute MAE is not comparable across runs (different by-game val splits move the
+baseline). The fair measure is **skill = % error reduction vs that run's zero
+baseline**. GBDT:
+
+| target | 300 games | 1305 games |
+|---|---|---|
+| ships | 37% | **55%** |
+| planets | 9% | **19%** |
+| production | 13% | **20%** |
+
+More data helped substantially across all targets — ship skill 37%→55%, and
+planet/production skill roughly doubled. Full-set comparison (raw MAE):
+
+| model | ships | planets | prod |
+|---|---|---|---|
+| zero | 159.7 | 0.94 | 2.70 |
+| **gbdt** | **72.5** | **0.76** | **2.15** |
+| gru | 78.6 | 0.82 | 2.31 |
+| mlp | 80.2 | 0.83 | 2.36 |
+| lstm | 80.5 | 0.83 | 2.34 |
+
+GBDT still wins; among neural nets GRU is best and LSTM ≈ MLP (recurrence adds
+little — the window signal is mostly in the per-step snapshot, not fine temporal
+dynamics).
+
+
