@@ -190,6 +190,38 @@ floors well above 20: ~39% of the variance is future-combat the present cannot
 see. Next test: an oracle-/heuristic-targeting rollout to bound how much of that
 39% is recoverable in principle.
 
+### Targeting decomposition — the ceiling and the one remaining lever
+`exp_rollout_oracle` shares the engine-exact tick with the rollout and injects
+future launches under different amounts of knowledge (150 games, ship MAE):
+
+| predictor | ship MAE |
+|---|---|
+| predict zero | 156.5 |
+| no-launch rollout (group I) | 84.5 |
+| + predicted volume, naive nearest target | 84.4 |
+| + true intent-type, nearest-of-type | 81.0 |
+| + past-target persistence (temporal) | 81.0 |
+| **oracle, near launches only (t<5)** | **46.9** |
+| oracle, far launches only (t>=5) | 155.5 |
+| **oracle, all real launches** | **10.9** |
+
+Conclusions:
+- The forward sim is **engine-exact** (oracle 10.9 ≈ perfect); the entire residual
+  is *future launches*, recoverable in principle.
+- `future resources = engine(present, future launches)`. The engine half is
+  solved; **launch targeting is the only open problem**, and it must be predicted
+  at the **exact destination-planet** level — volume, intent-type, nearest, and
+  temporal persistence all plateau at ~81 (exactly where GBDT already sits).
+- The recoverable, predictable signal lives in **near-term launches** (first ~5
+  ticks): exact near targets alone recover half the gap (84→47). Far launches are
+  unpredictable and low-value for a 15-step horizon.
+
+**The one lever left:** a learned per-fleet *near-term target-planet* model
+(rank candidate destinations from board state), fed into the rollout. Bound:
+~81 → ~47 ship MAE (~40%). Reaching ~20 would need accurate targeting deep into
+the horizon, which the data says is opponent strategy reacting to unseen future
+states — i.e. not reachable from present/past information.
+
 ### Negative results (rejected)
 - **Group F / Group H marginal-or-worse.**
 - **History is unused — even with group I.** present×10 ≈ full window for both
