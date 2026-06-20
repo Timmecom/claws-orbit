@@ -7,6 +7,7 @@ set into training and report a fantasy score.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from .targets import target_names
 
 ROOT = Path(__file__).resolve().parents[2]
 EPISODES_DIR = ROOT / "outlook" / "data" / "episodes"
+CACHE_DIR = ROOT / "outlook" / "data" / "cache"
 
 
 @dataclass
@@ -39,13 +41,50 @@ class Dataset:
         return self.X_val.reshape(self.X_val.shape[0], -1)
 
 
-def build_dataset(mode: str = "4p", limit: int | None = None) -> Dataset:
-    """Load episodes for ``mode`` (e.g. '4p'), window them, split by game."""
+def _cache_paths(mode: str, n_files: int):
+    base = CACHE_DIR / f"{mode}_{n_files}"
+    return base.with_suffix(".npz"), base.with_suffix(".json")
+
+
+def _load_cache(npz: Path, meta: Path) -> Dataset | None:
+    if not (npz.exists() and meta.exists()):
+        return None
+    d = np.load(npz)
+    m = json.loads(meta.read_text())
+    return Dataset(
+        X_train=d["X_train"], y_train=d["y_train"],
+        X_val=d["X_val"], y_val=d["y_val"],
+        feature_names=m["feature_names"], target_names=m["target_names"],
+        n_games=m["n_games"], n_games_val=m["n_games_val"],
+    )
+
+
+def _save_cache(npz: Path, meta: Path, ds: Dataset) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    np.savez(npz, X_train=ds.X_train, y_train=ds.y_train, X_val=ds.X_val, y_val=ds.y_val)
+    meta.write_text(json.dumps({
+        "feature_names": ds.feature_names, "target_names": ds.target_names,
+        "n_games": ds.n_games, "n_games_val": ds.n_games_val,
+    }))
+
+
+def build_dataset(mode: str = "4p", limit: int | None = None, use_cache: bool = True) -> Dataset:
+    """Load episodes for ``mode`` (e.g. '4p'), window them, split by game.
+
+    Caches the assembled arrays to data/cache/ keyed by (mode, n_files). Delete
+    the cache (or pass use_cache=False) after changing feature extraction.
+    """
     files = sorted((EPISODES_DIR / mode).glob("episode-*.json"))
     if limit:
         files = files[:limit]
     if not files:
         raise FileNotFoundError(f"no episodes under {EPISODES_DIR / mode}")
+
+    npz, meta = _cache_paths(mode, len(files))
+    if use_cache:
+        cached = _load_cache(npz, meta)
+        if cached is not None:
+            return cached
 
     per_game = []          # (X, y) per game
     feat_names = None
@@ -76,10 +115,13 @@ def build_dataset(mode: str = "4p", limit: int | None = None) -> Dataset:
         else:
             Xtr.append(X); ytr.append(y)
 
-    return Dataset(
+    ds = Dataset(
         X_train=np.concatenate(Xtr), y_train=np.concatenate(ytr),
         X_val=np.concatenate(Xva), y_val=np.concatenate(yva),
         feature_names=feat_names,
         target_names=target_names(len(seats)),
         n_games=n_games, n_games_val=n_val,
     )
+    if use_cache:
+        _save_cache(npz, meta, ds)
+    return ds
