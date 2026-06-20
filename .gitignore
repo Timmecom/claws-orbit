@@ -79,3 +79,4 @@ coordtest.txt
 warden_ab.log
 warden_ab2.log
 warden_ab*.log
+/*.log
