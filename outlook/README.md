@@ -165,19 +165,22 @@ directly comparable — the feature gains replicate at scale:
 | gru old (÷200) | 75.10 | 0.834 | 2.375 |
 | **gru +E+F+G** | **70.08** | **0.768** | **2.187** |
 
-### Negative results (rejected)
-- **History is unused:** replacing the 10-step window with the present step
-  copied 10× matches the full window (within noise) for both GBDT and GRU — the
-  temporal dimension carries no signal with these features (explains
-  GRU≈LSTM≈MLP). The window can be collapsed to 1 step for ~10× cheaper inputs.
-- **Group H (forward-looking proximity)** — reachable enemy ships, exposed
-  planets, nearest-enemy distance, neutral reach — was neutral for GBDT and
-  slightly *worse* for GRU. Static proximity doesn't forecast captures because
-  whether a reachable enemy actually attacks is an unmade opponent decision.
+### Group I — combat-resolved forecast (the key feature)
+A no-new-launch forward simulation (`features/rollout.py`) resolves the in-flight
+combat to the horizon (engine-exact: production → rotation → swept-pair movement
+→ combat). Feeding the projected per-seat deltas gives the biggest single win
+after E. On 300 games, GBDT +E+F+G → +E+F+G+I: ships 86.2→**81.0 (−6.0%)**,
+planets 0.755→**0.729**, production 2.198→**2.122**. Helps GBDT >> GRU. As a
+standalone (no-ML) predictor the rollout already halves ship-delta error
+(~118 vs ~224). Cumulative GBDT base A–D → +E+F+G+I: ships −14.7%, planets
+−12.5%, production −12.8%.
 
-We appear to be at a feature plateau: A→E→G gave real gains; F, H, and the time
-dimension did not. The residual error is likely dominated by irreducible
-future-decision (opponent) noise.
+### Negative results (rejected)
+- **Group F / Group H marginal-or-worse**, and the **10-step history was unused**
+  *with snapshot-only features* (present×10 == full window). Re-testing whether
+  group I's combat-resolved per-step features revive the temporal signal.
+- Static proximity (H) doesn't forecast captures: whether a reachable enemy
+  actually attacks is an unmade opponent decision.
 
 ### Full-scale gain
 Feature gain at full scale: GBDT ships −9.8%, planets −9.2%, production −9.5%.
