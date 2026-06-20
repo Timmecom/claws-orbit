@@ -165,6 +165,21 @@ directly comparable — the feature gains replicate at scale:
 | gru old (÷200) | 75.10 | 0.834 | 2.375 |
 | **gru +E+F+G** | **70.08** | **0.768** | **2.187** |
 
+### Negative results (rejected)
+- **History is unused:** replacing the 10-step window with the present step
+  copied 10× matches the full window (within noise) for both GBDT and GRU — the
+  temporal dimension carries no signal with these features (explains
+  GRU≈LSTM≈MLP). The window can be collapsed to 1 step for ~10× cheaper inputs.
+- **Group H (forward-looking proximity)** — reachable enemy ships, exposed
+  planets, nearest-enemy distance, neutral reach — was neutral for GBDT and
+  slightly *worse* for GRU. Static proximity doesn't forecast captures because
+  whether a reachable enemy actually attacks is an unmade opponent decision.
+
+We appear to be at a feature plateau: A→E→G gave real gains; F, H, and the time
+dimension did not. The residual error is likely dominated by irreducible
+future-decision (opponent) noise.
+
+### Full-scale gain
 Feature gain at full scale: GBDT ships −9.8%, planets −9.2%, production −9.5%.
 GBDT still wins; GRU best neural, LSTM ≈ MLP. Combining both levers (more data +
 features), GBDT skill vs zero rose from ~37/16/13% (300g, A–D) to **59/26/28%**
