@@ -1,0 +1,80 @@
+# outlook — Orbit Wars time-series outlook model
+
+Supervised, multi-output time-series regression that learns from **top-player
+replays** to predict, from a short look-back window, each player's near-future
+resource trajectory. Intended to eventually replace the hand-tuned MCTS cutoff
+evaluator (`score ≈ 0.4·ship_share + 0.6·production_share`) with a learned one.
+
+## Problem
+
+At decision step `i`, use the window of steps `[i-9 .. i]` (10 steps) to predict,
+for the state `15` steps ahead (`i+15`), each player's **net gain** in:
+
+- **ships** — owned planet ships + in-flight fleet ships
+- **planets** — count of owned planets
+- **production** — sum of owned-planet production
+
+Targets are rescaled toward `[-1, 1]`. **4-player model = 12 outputs**
+(4 seats × 3), 2-player = 6. We focus on **4p first**.
+
+## Frozen decisions
+
+- Window = 10 (inclusive of `i`), horizon = 15. **Not** A/B-tested for now.
+- **Absolute** 12-output model (not egocentric). Seats ordered by home quadrant
+  `[BR=0, TR=1, BL=2, TL=3]`, detected from start positions. All state read from
+  the canonical **player-0 frame** (player 0 always starts BR).
+- Ships target = planet + fleet ships. Eliminated seats bleed to final value.
+- Warm-up windows (`i<9`) and horizon-past-end windows are dropped.
+- Features restricted to **agent-observable** state (no hidden comet schedule).
+- Split is **by game**, never by step.
+
+## Feature groups (per seat, per step)
+
+- **A — economy:** planets, ships, production, densities, static/rotating split,
+  static-planet constellation centroid + spread.
+- **B — fleets in flight:** counts/ships by ETA bucket `[0-2],[3-7],[8-15],[16+]`
+  and by inferred target type {own, neutral, enemy}, + unresolved count.
+- **C — global:** angular velocity, step fraction, player count, neutral planets
+  + production remaining.
+- **D — launch intent (this step):** fleets/ships launched, by target type;
+  derived from fleet-ID diffs vs the next step (frame-agnostic).
+
+Fleet target/ETA is found by an **engine-faithful forward simulation** (tick-by-
+tick swept-pair collision with rotating planets moving each tick), matching
+`python_version/orbit_wars.py` and `rule-agents/lib/physics.py`. Miss rate
+<1% (all residual = genuine bounds/sun fly-offs).
+
+## Layout
+
+```
+outlook/
+  config.py            frozen knobs + scalers
+  data/replays.py      self-contained episode loader (player-0 frame)
+  data/fetch.py        download + top-N extraction from the Kaggle zip
+  features/geometry.py seats, rotating/static, ETA + target ray-cast
+  features/per_player.py  groups A/B/C/D -> per-step vector
+  features/windows.py  10-step windows + 15-ahead targets + drop rules
+  targets.py           scaled net-gain targets
+  datasets.py          by-game split, cached to data/cache/
+  models/baselines.py  zero / mean / trend (persistence)
+  models/gbdt.py       per-target LightGBM (the A/B workhorse)
+  train.py             fit + report vs baselines (scaled + raw MAE)
+  ablate.py            leave-one-feature-group-out sweep
+```
+
+## Run
+
+```bash
+# from repo root, with the venv active
+python -m outlook.outlook.data.fetch --download --per-mode 300   # get data
+python -m outlook.outlook.train  --mode 4p                       # baselines + GBDT
+python -m outlook.outlook.ablate                                 # feature ablation
+```
+
+## Status (300 top 4p games, by-game split)
+
+LightGBM aggregate scaled MAE **0.275** vs zero-baseline 0.385 (~29% better),
+winning on every target. Raw MAE ≈ ships ±90, planets ±0.9, production ±2.6.
+Ships are the highest-variance target; in-flight fleet features (group B) carry
+much of the near-term signal. Next: feature ablations, joint MLP/GRU, more data.
+```
