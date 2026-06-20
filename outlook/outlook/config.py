@@ -35,6 +35,9 @@ SHIP_SPEED = 6.0
 # Upper bound on the fleet forward-simulation (slow 1-ship fleet crossing the
 # board diagonal ~141 units at speed 1 needs ~141 ticks).
 MAX_SIM_TURNS = 200
+# Group H proximity: a planet is "within striking reach" of another if their
+# straight-line distance is below this (~12-15 turns at a typical attack speed).
+REACH_DIST = 45.0
 NEUTRAL_OWNER = -1
 
 # ---------------------------------------------------------------------------

@@ -27,8 +27,8 @@ import math
 import numpy as np
 
 from ..config import (
-    CENTER, HORIZON, ETA_BUCKETS, TARGET_TYPES, TARGET_OWN, TARGET_NEUTRAL,
-    TARGET_ENEMY, NEUTRAL_OWNER,
+    CENTER, HORIZON, REACH_DIST, ETA_BUCKETS, TARGET_TYPES, TARGET_OWN,
+    TARGET_NEUTRAL, TARGET_ENEMY, NEUTRAL_OWNER,
 )
 from ..data.replays import Step
 from .geometry import planet_motion, infer_target, target_type, is_rotating
@@ -89,6 +89,9 @@ def _seat_feature_names() -> list[str]:
               "ships_lead", "prod_lead", "net_incoming_ships"]
     # group G -- per-planet at-risk accounting (within the horizon)
     names += ["planets_at_risk", "production_at_risk", "ships_at_risk", "defense_deficit"]
+    # group H -- forward-looking proximity threat / opportunity (not-yet-launched)
+    names += ["reach_enemy_ships", "reach_enemy_planets", "nearest_enemy_dist",
+              "exposed_planets", "exposed_production", "reach_neutral_prod"]
     return names
 
 
@@ -250,6 +253,25 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list, totals
             ships_at_risk += p.ships
             defense_deficit += deficit
     block += [planets_at_risk, production_at_risk, ships_at_risk, defense_deficit]
+    # group H -- forward-looking proximity (reach maps precomputed per planet)
+    reach = totals["reach"]
+    reach_enemy_ships = 0.0
+    reach_enemy_planets = 0.0
+    reach_neutral_prod = 0.0
+    exposed_planets = 0.0
+    exposed_production = 0.0
+    nearest_enemy_dist = float(2 * CENTER)        # board-diagonal-ish default
+    for p in planets:
+        es, ep, npd, nd = reach[p.id]
+        reach_enemy_ships += es
+        reach_enemy_planets += ep
+        reach_neutral_prod += npd
+        nearest_enemy_dist = min(nearest_enemy_dist, nd)
+        if es > p.ships:                          # reachable enemy force exceeds defenders
+            exposed_planets += 1.0
+            exposed_production += p.production
+    block += [reach_enemy_ships, reach_enemy_planets, nearest_enemy_dist,
+              exposed_planets, exposed_production, reach_neutral_prod]
     return block
 
 
@@ -299,12 +321,38 @@ def step_vector(step: Step, next_step: Step | None, seats: list[int], num_player
             reinforce[t_id] = reinforce.get(t_id, 0.0) + ships
         else:
             inc_enemy[t_id] = inc_enemy.get(t_id, 0.0) + ships
+    # group H -- per owned planet, proximity threat/opportunity from the static
+    # board (forecasts not-yet-launched attacks/expansion). O(planets^2).
+    # reach[pid] = (reachable_enemy_ships, reachable_enemy_planets,
+    #               reachable_neutral_production, nearest_enemy_distance)
+    reach: dict[int, tuple] = {}
+    plist = step.planets
+    for p in plist:
+        if p.owner < 0:
+            continue
+        es = ep = npd = 0.0
+        nd = float(2 * CENTER)
+        for q in plist:
+            if q.id == p.id:
+                continue
+            d = math.hypot(p.x - q.x, p.y - q.y)
+            if q.owner >= 0 and q.owner != p.owner:        # enemy planet
+                if d < nd:
+                    nd = d
+                if d <= REACH_DIST:
+                    es += q.ships
+                    ep += 1.0
+            elif q.owner == NEUTRAL_OWNER and d <= REACH_DIST:
+                npd += q.production
+        reach[p.id] = (es, ep, npd, nd)
+
     totals = {
         "ships": s_ships, "plan": s_plan, "prod": s_prod, "seats": seats,
         "ships_all": sum(s_ships.values()),
         "plan_all": sum(s_plan.values()),
         "prod_all": sum(s_prod.values()),
         "inc_enemy": inc_enemy, "reinforce": reinforce,
+        "reach": reach,
     }
 
     # group C -- global / board spec

@@ -42,22 +42,21 @@ def _subset(ds, keep: np.ndarray):
     )
 
 
-_F_SUFFIX = ("ships_share", "prod_share", "planet_share",
-             "ships_lead", "prod_lead", "net_incoming_ships")
-_G_SUFFIX = ("planets_at_risk", "production_at_risk", "ships_at_risk", "defense_deficit")
+_H_SUFFIX = ("reach_enemy_ships", "reach_enemy_planets", "nearest_enemy_dist",
+             "exposed_planets", "exposed_production", "reach_neutral_prod")
 
 
 def main(mode: str = "4p", limit: int = 300):
     ds = build_dataset(mode, limit=limit)
     names = ds.feature_names
-    is_G = np.array([any(n.endswith(s) for s in _G_SUFFIX) for n in names])
+    is_H = np.array([any(n.endswith(s) for s in _H_SUFFIX) for n in names])
     print(f"mode={mode} games={ds.n_games} features={len(names)} "
-          f"(G cols={int(is_G.sum())}) train={ds.X_train.shape}\n", flush=True)
+          f"(H cols={int(is_H.sum())}) train={ds.X_train.shape}\n", flush=True)
     y_val_raw = _to_raw(ds.y_val)
 
     configs = {
-        "+E+F": ~is_G,                            # previous best feature set
-        "+E+F+G": np.ones(len(names), bool),      # add planets-at-risk
+        "+E+F+G": ~is_H,                          # previous best feature set
+        "+E+F+G+H": np.ones(len(names), bool),    # add forward-looking proximity
     }
 
     rows = []
