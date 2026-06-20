@@ -133,18 +133,24 @@ Added beyond the original A–D groups:
 - **F — relative position + net flux:** share of total ships/planets/production,
   lead over strongest opponent, net incoming (threat − own outgoing).
 
+- **G — planets at risk:** per owned planet, incoming enemy ships vs defenders +
+  inbound friendly reinforcements (within the horizon); aggregate at-risk
+  planets/production/ships and total defense deficit.
+
 | model | config | ships | planets | prod |
 |---|---|---|---|---|
 | gbdt | base A–D | 95.0 | 0.833 | 2.434 |
 | gbdt | +E | 88.7 | 0.775 | 2.271 |
-| **gbdt** | **+E+F** | **86.5** | **0.771** | **2.250** |
+| gbdt | +E+F | 86.5 | 0.771 | 2.250 |
+| **gbdt** | **+E+F+G** | **86.2** | **0.755** | **2.198** |
 | gru | base A–D | 95.3 | 0.930 | 2.736 |
-| gru | +E+F | 90.4 | 0.886 | 2.574 |
+| gru | +E+F+G | 89.3 | 0.849 | 2.484 |
 
-**Group E is the big win (~6–7% on every target, both models).** Group F is
-marginal: ~2% on GBDT ships, slightly negative for GRU planets/production (raw
-lead magnitudes add noise to the net). Cumulative GBDT gain base→+E+F: ships
-−8.9%, planets −7.4%, production −7.6%.
+**Group E is the big win (~6–7% on every target).** F is marginal (~2% GBDT
+ships, slightly negative for GRU). **G specifically rescues the weak targets**
+(planets/production −2 to −4%). Cumulative base→+E+F+G: GBDT ships −9.3%,
+planets −9.4%, production −9.7%. In skill-vs-zero terms the hard targets jumped
+most — GBDT planet-skill 15.7%→23.6%, production 16.6%→24.6%.
 
 ### Scaler note (joint neural loss)
 ships ÷200 beats ÷600 for MLP/GRU/LSTM: ÷600 worsened ships (+3.5) while only
