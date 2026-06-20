@@ -255,7 +255,12 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
             loss.backward(); opt.step()
         model.eval()
         with torch.no_grad():
-            pred = model(tok_va, n_va, sf_va)
+            # batched eval: a single forward over all val rows materialises an
+            # O(B * heads * N^2) attention tensor and OOMs on larger configs.
+            outs = []
+            for s in range(0, tok_va.shape[0], batch):
+                outs.append(model(tok_va[s:s + batch], n_va[s:s + batch], sf_va[s:s + batch]))
+            pred = torch.cat(outs, dim=0)
             pred_raw = (pred * sd_t + mu_t).cpu().numpy()
         mae = np.abs(pred_raw - y_va_raw).mean()
         ship = float(np.mean(np.abs(pred_raw - y_va_raw)[:, 0::3]))
