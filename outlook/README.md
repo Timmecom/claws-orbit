@@ -222,6 +222,30 @@ Conclusions:
 the horizon, which the data says is opponent strategy reacting to unseen future
 states — i.e. not reachable from present/past information.
 
+### Entity-set transformer — first model to beat the GBDT plateau
+Tokenising the present step as a set of planet + in-flight-fleet tokens and
+running self-attention (4 learnable seat-query read-out tokens -> 12 targets)
+breaks the 81 plateau on ships (300 games):
+
+| model | ships | planets | prod |
+|---|---|---|---|
+| GBDT +E+F+G+I | 81.04 | 0.729 | 2.122 |
+| entity-tf, phys prior (group I) | **76.58** | 0.764 | 2.217 |
+| entity-tf, entities only (no prior) | 96.29 | 0.813 | 2.355 |
+
+Findings:
+- Attention over **raw entities** extracts residual launch/combat structure that
+  the hand-aggregated per-seat features hid from GBDT -> best ship MAE of the
+  project (76.6), even at a tiny config (d=96, 2 layers, 1/3 data, CPU).
+- The deterministic group-I rollout, fed as a single-pass **input feature**, is
+  essential: entities-only stalls at 96.3. The winning form is a *physics-informed
+  single model call* (rollout feature + transformer residual), NOT a learned
+  predict-then-simulate chain and NOT learning combat physics from scratch.
+- Joint 12-output loss trades a little planet/production accuracy for the ship
+  win; per-target weighting can recover it.
+- Scaling levers (model still descending at the epoch cap): bigger d/layers,
+  full data (stride 1), more epochs, 1305 games, relative-position attention.
+
 ### Negative results (rejected)
 - **Group F / Group H marginal-or-worse.**
 - **History is unused — even with group I.** present×10 ≈ full window for both

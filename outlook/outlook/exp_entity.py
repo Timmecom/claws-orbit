@@ -54,5 +54,26 @@ def main(limit: int = 300):
         print(f"{name:28s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}")
 
 
+def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
+           batch=512, lr=8e-4, patience=8):
+    """Single phys=True run at a larger config to push ships lower."""
+    t = time.time()
+    data = build_entity_dataset("4p", limit=limit)
+    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
+          f"stride={stride} epochs={epochs} games={limit}", flush=True)
+    print(f"  RESULT gbdt +E+F+G+I (ref)  ships    81.04  (entity-tf small 76.58)", flush=True)
+    pred, yraw = train_entity(data, use_phys=True, epochs=epochs, batch=batch, lr=lr,
+                              d_model=d_model, layers=layers, nhead=nhead,
+                              patience=patience, train_stride=stride)
+    k = _per_kind(yraw, pred)
+    print(f"  RESULT entity-tf SCALED      ships {k['ships']:8.2f}  planets {k['planets']:.3f}"
+          f"  prod {k['prod']:.3f}  ({time.time()-t:.0f}s)", flush=True)
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "scaled":
+        kw = dict(a.split("=") for a in sys.argv[2:])
+        scaled(**{k: (int(v) if v.isdigit() else float(v)) for k, v in kw.items()})
+    else:
+        main()
