@@ -41,8 +41,9 @@ def main(limit: int = 300):
         show(name, k)
     for use_phys in (True, False):
         t = time.time()
-        pred, yraw = train_entity(data, use_phys=use_phys, epochs=40, batch=512,
-                                  d_model=96, layers=2, nhead=6, patience=6)
+        pred, yraw = train_entity(data, use_phys=use_phys, epochs=30, batch=512,
+                                  d_model=96, layers=2, nhead=6, patience=6,
+                                  train_stride=3)
         k = _per_kind(yraw, pred)
         rows.append((f"entity-tf phys={int(use_phys)}", k))
         show(f"entity-tf phys={int(use_phys)}", k)
