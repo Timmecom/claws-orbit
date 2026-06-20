@@ -152,6 +152,25 @@ ships, slightly negative for GRU). **G specifically rescues the weak targets**
 planets −9.4%, production −9.7%. In skill-vs-zero terms the hard targets jumped
 most — GBDT planet-skill 15.7%→23.6%, production 16.6%→24.6%.
 
+## Full 1305-game validation (+E+F+G)
+
+Same val split as the old-features 1305 run (identical zero baseline 159.70), so
+directly comparable — the feature gains replicate at scale:
+
+| model | ships | planets | prod |
+|---|---|---|---|
+| zero | 159.70 | 0.939 | 2.696 |
+| gbdt old (A–D) | 72.51 | 0.760 | 2.149 |
+| **gbdt +E+F+G** | **65.42** | **0.690** | **1.945** |
+| gru old (÷200) | 75.10 | 0.834 | 2.375 |
+| **gru +E+F+G** | **70.08** | **0.768** | **2.187** |
+
+Feature gain at full scale: GBDT ships −9.8%, planets −9.2%, production −9.5%.
+GBDT still wins; GRU best neural, LSTM ≈ MLP. Combining both levers (more data +
+features), GBDT skill vs zero rose from ~37/16/13% (300g, A–D) to **59/26/28%**
+(1305g, +E+F+G) for ships/planets/production. GBDT trains in ~37 min here (12
+targets × 400 trees × 2530 flat features); neural nets ~2 min and ~7% behind.
+
 ### Scaler note (joint neural loss)
 ships ÷200 beats ÷600 for MLP/GRU/LSTM: ÷600 worsened ships (+3.5) while only
 marginally helping planets/production. Emphasising the high-variance ships target
