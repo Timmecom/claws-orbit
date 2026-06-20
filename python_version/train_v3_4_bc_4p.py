@@ -59,6 +59,9 @@ from orbit_env import RULE_BASED_OPPONENTS as V2_RULE_BASED_OPPONENTS
 from orbit_env_v3 import (
     OrbitWarsTransformerPolicyV3,
     OrbitWarsTransformerPolicyV3_1,
+    OrbitWarsTransformerPolicyV3_2,
+    V3_OBS_DIM,
+    V3_1_ACTION_DIM,
     RustOrbitWarsVecEnvV3,
     RustRuleOpponent,
     SB3OpponentV3,
@@ -395,7 +398,7 @@ PHASES: list[dict[str, Any]] = [
         STARTING FROM 18M - GEN 6
         """,
         "name": "Grinding Phase II",
-        "gen_count": 0, # Promoted 14M ckpt
+        "gen_count": 1, # Promoted 14M ckpt
         "opponents": [
             {
                 "type": "self_pool",
@@ -416,6 +419,9 @@ PHASES: list[dict[str, Any]] = [
                     "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
                     "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
 
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_7999488_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_27998208_steps.zip",
+
 
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
                     "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
@@ -424,20 +430,23 @@ PHASES: list[dict[str, Any]] = [
                     "/checkpoints_for_training/off1_isaiah0.zip",
                 ],
                 "promoted_weight": 0.2,
-                "rust_rules": LEGENDARY_OPPS2,
-                "rust_rule_weight": 0.4,
-                "latest_weight": 0.1,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.55,
+                "latest_weight": 0.25,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.1,
+        "p_2p": 0.05,
         "log_std_init": None,
-        "beta": 0.09,
-        "ent_coef": 0.0014,
+        "beta": 0.05,
         "mix_opponents_per_episode": True,
-        "target_kl": 0.0019,
+        "target_kl": 0.0015,
+        "ent_coef": 0.001,
+        "ent_schedule": "cosine_cycle",
+        "final_ent_coef": 0.0005,
+        "ent_cycles": 2,
         # "anti_drizzle_lambda": 0.004,
         # "consolidation_coef": 0.1
     },
@@ -2221,6 +2230,36 @@ def resolve_torch_device(device_name: str, *, learner_device: torch.device) -> t
     return torch.device(device_name)
 
 
+def _load_horizon_value_model(checkpoint: Path, device: torch.device):
+    """Load a frozen win-value net (``OrbitWarsTransformerPolicyV3_2``) for use
+    as the nn/mean/min/max horizon-terminal evaluator. Returns an eval-mode,
+    grad-free policy on ``device``. Reads ``<checkpoint>.meta.json`` for
+    ``policy_kwargs``."""
+    from gymnasium import spaces
+
+    checkpoint = Path(checkpoint)
+    meta_path = Path(str(checkpoint) + ".meta.json")
+    if not checkpoint.exists():
+        raise FileNotFoundError(f"nn value checkpoint not found: {checkpoint}")
+    if not meta_path.exists():
+        raise FileNotFoundError(f"nn value checkpoint metadata not found: {meta_path}")
+    policy_kwargs = json.loads(meta_path.read_text(encoding="utf-8")).get("policy_kwargs", {})
+    obs_space = spaces.Box(low=-1.0, high=1.0, shape=(V3_OBS_DIM,), dtype=np.float32)
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_1_ACTION_DIM,), dtype=np.float32)
+    model = OrbitWarsTransformerPolicyV3_2(
+        obs_space, action_space, lambda _progress: 0.0, **policy_kwargs
+    )
+    state = torch.load(str(checkpoint), map_location=device)
+    if isinstance(state, dict) and "state_dict" in state:
+        state = state["state_dict"]
+    model.load_state_dict(state, strict=True)
+    model.to(device)
+    model.eval()
+    for param in model.parameters():
+        param.requires_grad_(False)
+    return model
+
+
 def _stable_generation_seed(base_seed: int, generation: int, source_prefix: str) -> int:
     payload = f"{base_seed}:{generation}:{source_prefix}".encode("utf-8")
     return int.from_bytes(hashlib.sha256(payload).digest()[:8], "big")
@@ -3153,6 +3192,28 @@ def main() -> None:
         help="Seed for per-episode horizon and full-game sampling.",
     )
     parser.add_argument(
+        "--horizon-terminal-evaluator",
+        choices=("off", "heu", "nn", "mean", "min", "max"),
+        default="heu",
+        help="Opener-agent training: at a horizon-truncated cutoff, add a dense "
+        "terminal reward in [-1, 1] and treat the cutoff as a genuine terminal "
+        "(no value bootstrap). 'off' keeps plain truncation; 'heu' uses the "
+        "calibrated heuristic board value; 'nn' the frozen win-value net; "
+        "'mean'/'min'/'max' combine both (balanced/pessimistic/optimistic). "
+        "Only fires when an episode horizon is configured.",
+    )
+    parser.add_argument(
+        "--nn-value-checkpoint",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent
+        / "checkpoints_for_training"
+        / "win_value_v32_bowwow_fresh_lr3e5_es.pt",
+        help="Frozen win-value net checkpoint for the nn/mean/min/max horizon-"
+        "terminal evaluators (expects a sibling <path>.meta.json with "
+        "policy_kwargs). Overridable; defaults to the bowwow_fresh win-value net "
+        "that pairs with the bundled heuristic profile.",
+    )
+    parser.add_argument(
         "--fresh-optimizer-per-gen",
         action="store_true",
         help="Rebuild PPO each generation and carry only policy weights, dropping optimizer momentum/state.",
@@ -3234,6 +3295,15 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_fused_adam = bool(args.fused_adam and device.type == "cuda")
     opponent_device = resolve_torch_device(args.opponent_device, learner_device=device)
+    horizon_value_model = None
+    if args.horizon_terminal_evaluator in ("nn", "mean", "min", "max"):
+        horizon_value_model = _load_horizon_value_model(args.nn_value_checkpoint, device)
+        print(
+            f"  horizon terminal : evaluator={args.horizon_terminal_evaluator}; "
+            f"nn value ckpt={args.nn_value_checkpoint}"
+        )
+    elif args.horizon_terminal_evaluator != "off":
+        print(f"  horizon terminal : evaluator={args.horizon_terminal_evaluator}")
     auto_n_steps = max(500, 65536 // max(args.num_envs, 1)) if args.n_steps <= 0 else args.n_steps
     Path(args.save_dir).mkdir(parents=True, exist_ok=True)
     log_dir = os.path.join(args.log_dir, args.run_name)
@@ -3445,6 +3515,9 @@ def main() -> None:
                     episode_horizon_max=horizon_max,
                     episode_horizon_full_prob=args.episode_horizon_full_prob,
                     episode_horizon_seed=args.episode_horizon_seed + seed,
+                    horizon_terminal_evaluator=args.horizon_terminal_evaluator,
+                    value_terminal_model=horizon_value_model,
+                    value_terminal_device=device,
                 )
 
             vec = MixedNumPlayersVecEnv(
@@ -3481,6 +3554,9 @@ def main() -> None:
                 episode_horizon_max=horizon_max,
                 episode_horizon_full_prob=args.episode_horizon_full_prob,
                 episode_horizon_seed=args.episode_horizon_seed + seed_base,
+                horizon_terminal_evaluator=args.horizon_terminal_evaluator,
+                value_terminal_model=horizon_value_model,
+                value_terminal_device=device,
             )
         log_cuda_memory(f"gen {gen} after pool build", device=device)
         env = VecMonitor(vec, info_keywords=EPISODE_INFO_KEYS)

@@ -119,6 +119,9 @@ python test_agents_v1\watch.py test_agents_v1\rule_agents\lb-001.py random --ope
 
 - 1v1 matchups rotate seats every game
 - 4-player explicit free-for-all rotates the whole roster every game
+- `run_match.py --seat-schedule grouped` groups explicit 4-player free-for-all
+  games by board seed and A's physical seat, running all six B/C/D
+  arrangements before advancing to the next seat
 - `--fill self` uses `A,B,A,B` with rotation
 - Pairwise summaries use win counts plus Wilson lower-bound style confidence reporting in `run_match.py`
 - Tournament rankings use the pairwise results matrix plus an Elo-style aggregate score

@@ -10,6 +10,7 @@ from arena_core import (
     DEFAULT_REPLAY_DIR,
     POLICY_MODE_CHOICES,
     ROLE_LABELS,
+    SEAT_SCHEDULE_CHOICES,
     policy_mode_to_deterministic,
     resolve_device,
     resolve_fill,
@@ -32,6 +33,15 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="cpu")
     parser.add_argument("--parallel-envs", type=int, default=64, help="Number of Rust envs to batch in parallel")
     parser.add_argument("--policy-mode", choices=POLICY_MODE_CHOICES, default=None)
+    parser.add_argument(
+        "--seat-schedule",
+        choices=SEAT_SCHEDULE_CHOICES,
+        default="cycle",
+        help=(
+            "4-player free-for-all seat ordering: cycle keeps the existing rotation; "
+            "grouped fixes A to one seat, runs all six B/C/D arrangements on the same board seed, then advances seats."
+        ),
+    )
     parser.add_argument("--quiet", action="store_true", help="Only print summary")
     parser.add_argument("--replay-every", type=int, default=0, help="Save a replay every N games")
     args = parser.parse_args()
@@ -53,7 +63,8 @@ def main() -> None:
     fill_label = fill if fill is not None else "none"
     print(
         f"Resolved evaluation config: players={players} fill={fill_label} "
-        f"policy_mode={policy_mode} device={device} parallel_envs={args.parallel_envs}"
+        f"policy_mode={policy_mode} device={device} parallel_envs={args.parallel_envs} "
+        f"seat_schedule={args.seat_schedule}"
     )
 
     results = run_series(
@@ -67,6 +78,7 @@ def main() -> None:
         replay_dir=DEFAULT_REPLAY_DIR if args.replay_every > 0 else None,
         replay_every=args.replay_every,
         parallel_envs=args.parallel_envs,
+        seat_schedule=args.seat_schedule,
     )
 
     if not args.quiet:

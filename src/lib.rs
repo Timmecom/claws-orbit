@@ -105,8 +105,8 @@ fn mirror_rule_action_buffer_2p(
 /// clean-baseline run — re-enable to incentivize longer games; ~0.001–0.003 is
 /// the useful band (above ~0.0015 a winning agent starts stalling to farm it).
 const V3_SURVIVAL_REWARD: f32 = 0.0;
-const V3_4P_PLANET_EVENT_REWARD_ENABLED: bool = true;
-const V3_4P_PLANET_EVENT_USE_PRODUCTION_WEIGHTING: bool = true;
+const V3_4P_PLANET_EVENT_REWARD_ENABLED: bool = false;
+const V3_4P_PLANET_EVENT_USE_PRODUCTION_WEIGHTING: bool = false;
 const V3_4P_CAPTURE_REWARD: f32 = 0.0004;
 const V3_4P_LOSS_PENALTY: f32 = 0.002;
 

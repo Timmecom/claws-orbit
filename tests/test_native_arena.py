@@ -7,6 +7,7 @@ import pytest
 
 from test_agents_v1.arena_core import (
     build_roster,
+    build_series_schedule,
     checkpoint_metadata_path,
     diagnostic_rollout,
     resolve_competitor,
@@ -104,6 +105,38 @@ def test_build_roster_uses_extended_four_player_seat_cycle() -> None:
         roster, roles = build_roster(agents, players=4, fill=None, game_index=game_index)
         assert roster == expected_roster
         assert roles == expected_roles
+
+
+def test_grouped_four_player_series_schedule_blocks_by_seat_and_board_seed() -> None:
+    agents = ["A", "B", "C", "D"]
+    schedule = build_series_schedule(
+        agents,
+        games=25,
+        players=4,
+        fill=None,
+        seed_base=10,
+        seat_schedule="grouped",
+    )
+
+    assert [(item[1], item[2], item[4]) for item in schedule[:6]] == [
+        (["A", "B", "C", "D"], ["A", "B", "C", "D"], 10),
+        (["A", "B", "D", "C"], ["A", "B", "D", "C"], 10),
+        (["A", "C", "B", "D"], ["A", "C", "B", "D"], 10),
+        (["A", "C", "D", "B"], ["A", "C", "D", "B"], 10),
+        (["A", "D", "B", "C"], ["A", "D", "B", "C"], 10),
+        (["A", "D", "C", "B"], ["A", "D", "C", "B"], 10),
+    ]
+    assert [(item[1], item[2], item[4]) for item in schedule[6:12]] == [
+        (["B", "A", "C", "D"], ["B", "A", "C", "D"], 10),
+        (["B", "A", "D", "C"], ["B", "A", "D", "C"], 10),
+        (["C", "A", "B", "D"], ["C", "A", "B", "D"], 10),
+        (["C", "A", "D", "B"], ["C", "A", "D", "B"], 10),
+        (["D", "A", "B", "C"], ["D", "A", "B", "C"], 10),
+        (["D", "A", "C", "B"], ["D", "A", "C", "B"], 10),
+    ]
+    assert schedule[24][1] == ["A", "B", "C", "D"]
+    assert schedule[24][2] == ["A", "B", "C", "D"]
+    assert schedule[24][4] == 11
 
 
 def test_replay_export_writes_valid_log(tmp_path: Path) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import os
 import sys
@@ -62,8 +63,10 @@ FOUR_PLAYER_SEAT_CYCLES = (
     (0, 1, 3, 2),  # ABDC
     (0, 3, 2, 1),  # ADCB
 )
+FOUR_PLAYER_GROUPED_OPPONENT_PERMUTATIONS = tuple(itertools.permutations((1, 2, 3)))
 LEARNED_SUFFIXES = {".zip", ".pt", ".onnx"}
 POLICY_MODE_CHOICES = ("stochastic", "deterministic")
+SEAT_SCHEDULE_CHOICES = ("cycle", "grouped")
 V32_SEARCH_PREFIX = "v32search:"
 DEFAULT_WIN_VALUE_PATH = REPO_ROOT / "checkpoints_for_training" / "win_value_v32_bowwow_fresh_lr3e5_es.pt"
 DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH = REPO_ROOT / "archive" / "bowwow_fresh" / "advanced_eval_weights_es.json"
@@ -1075,6 +1078,30 @@ def reorder_by_cycle(items: list[Any], cycle: tuple[int, ...]) -> list[Any]:
     return [items[index] for index in cycle]
 
 
+def build_fixed_role_seat_roster(
+    agent_specs: list[str],
+    role_seat: int,
+    arrangement_index: int,
+) -> tuple[list[str], list[str]]:
+    """Return a 4p roster with role A fixed to one physical seat."""
+    if len(agent_specs) != 4:
+        raise ValueError("Fixed-seat 4-player free-for-all mode requires exactly 4 competitor specs.")
+    if not 0 <= role_seat < 4:
+        raise ValueError(f"Unsupported 4-player seat: {role_seat!r}")
+
+    permutation = FOUR_PLAYER_GROUPED_OPPONENT_PERMUTATIONS[
+        arrangement_index % len(FOUR_PLAYER_GROUPED_OPPONENT_PERMUTATIONS)
+    ]
+    cycle: list[int | None] = [None] * 4
+    cycle[role_seat] = 0
+    open_seats = [seat for seat in range(4) if seat != role_seat]
+    for seat, role_index in zip(open_seats, permutation, strict=False):
+        cycle[seat] = role_index
+
+    resolved_cycle = tuple(int(index) for index in cycle if index is not None)
+    return reorder_by_cycle(list(agent_specs), resolved_cycle), reorder_by_cycle(list(ROLE_LABELS), resolved_cycle)
+
+
 def wilson_lower_bound(wins: int, n: int, z: float = 1.96) -> float:
     if n == 0:
         return 0.0
@@ -1618,6 +1645,49 @@ def build_roster(agent_specs: list[str], players: int, fill: str | None, game_in
         return rotate_list(roster, game_index), rotate_list(roles, game_index)
 
     raise ValueError(f"Unsupported fill mode: {fill!r}")
+
+
+def build_series_schedule(
+    agent_specs: list[str],
+    games: int,
+    players: int,
+    fill: str | None = None,
+    replay_every: int = 0,
+    seed_base: int = 0,
+    seat_schedule: str = "cycle",
+) -> list[tuple[int, list[str], list[str], str | None, int]]:
+    if games <= 0:
+        return []
+    if seat_schedule not in SEAT_SCHEDULE_CHOICES:
+        raise ValueError(f"Unsupported seat schedule: {seat_schedule!r}")
+    if seat_schedule == "grouped" and not (players == 4 and fill is None):
+        raise ValueError("--seat-schedule grouped is only supported for explicit 4-player free-for-all matches.")
+
+    schedule = []
+    arrangements_per_seat = len(FOUR_PLAYER_GROUPED_OPPONENT_PERMUTATIONS)
+    seats_per_board = 4
+    games_per_board = arrangements_per_seat * seats_per_board
+    for game_index in range(games):
+        if seat_schedule == "grouped":
+            role_seat = (game_index // arrangements_per_seat) % seats_per_board
+            arrangement_index = game_index % arrangements_per_seat
+            board_offset = game_index // games_per_board
+            roster_specs, role_map = build_fixed_role_seat_roster(
+                agent_specs,
+                role_seat=role_seat,
+                arrangement_index=arrangement_index,
+            )
+            game_seed = seed_base + board_offset
+        else:
+            roster_specs, role_map = build_roster(agent_specs, players, fill, game_index)
+            game_seed = seed_base + game_index
+
+        replay_name = None
+        if replay_every > 0 and game_index % replay_every == 0:
+            replay_name = f"match_{game_index:03d}_{'_'.join(role_map)}"
+        schedule.append((game_index, roster_specs, role_map, replay_name, game_seed))
+
+    return schedule
 
 
 def _rust_rule_seat_signature(roster_specs: list[str]) -> tuple[tuple[int, str], ...]:
@@ -2231,38 +2301,56 @@ def run_series(
     competitor_cache: dict[tuple[str, bool, str], Competitor] | None = None,
     show_probs: bool = False,
     show_rewards: bool = False,
+    seat_schedule: str = "cycle",
 ) -> list[dict[str, Any]]:
     if games <= 0:
         return []
     if policy_mode is not None:
         deterministic = policy_mode_to_deterministic(policy_mode)
 
-    schedule = []
-    for game_index in range(games):
-        roster_specs, role_map = build_roster(agent_specs, players, fill, game_index)
-        replay_name = None
-        if replay_every > 0 and game_index % replay_every == 0:
-            replay_name = f"match_{game_index:03d}_{'_'.join(role_map)}"
-        schedule.append((game_index, roster_specs, role_map, replay_name))
+    schedule = build_series_schedule(
+        agent_specs=agent_specs,
+        games=games,
+        players=players,
+        fill=fill,
+        replay_every=replay_every,
+        seed_base=seed_base,
+        seat_schedule=seat_schedule,
+    )
 
     results: list[dict[str, Any] | None] = [None] * games
     batch_size = max(1, parallel_envs)
-    for start in range(0, games, batch_size):
-        chunk = schedule[start : start + batch_size]
+    pending = list(schedule)
+    while pending:
+        chunk = []
+        used_seeds: set[int] = set()
+        remaining = []
+        for item in pending:
+            game_seed = int(item[4])
+            if len(chunk) < batch_size and game_seed not in used_seeds:
+                chunk.append(item)
+                used_seeds.add(game_seed)
+            else:
+                remaining.append(item)
+
+        chunk_seed = min(int(item[4]) for item in chunk)
+        env_indices = [int(item[4]) - chunk_seed for item in chunk]
         chunk_results = _run_game_chunk(
             game_specs=[item[1] for item in chunk],
             role_maps=[item[2] for item in chunk],
             deterministic=deterministic,
             device=device,
-            seed=seed_base + start,
+            seed=chunk_seed,
             replay_dir=replay_dir,
             replay_names=[item[3] for item in chunk],
             competitor_cache=competitor_cache,
+            env_indices=env_indices,
             show_probs=show_probs,
             show_rewards=show_rewards,
         )
-        for (game_index, _, _, _), result in zip(chunk, chunk_results, strict=False):
+        for (game_index, _, _, _, _), result in zip(chunk, chunk_results, strict=False):
             results[game_index] = result
+        pending = remaining
 
     return [result for result in results if result is not None]
 
