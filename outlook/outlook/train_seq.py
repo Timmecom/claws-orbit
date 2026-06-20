@@ -32,27 +32,34 @@ def _to_raw(y_base: np.ndarray) -> np.ndarray:
 
 def main(mode: str = "4p"):
     ds = build_dataset(mode)
-    print(f"mode={mode} games={ds.n_games} train={ds.X_train.shape} val={ds.X_val.shape}\n")
+    print(f"mode={mode} games={ds.n_games} features={len(ds.feature_names)} "
+          f"train={ds.X_train.shape} val={ds.X_val.shape}\n", flush=True)
     results = {}
     y_val_raw = _to_raw(ds.y_val)
 
+    def _log(name, k, secs):
+        print(f"  {name:6s} ships {k['ships']:7.2f}  planets {k['planets']:.3f}  "
+              f"prod {k['prod']:.3f}  ({secs:.0f}s)", flush=True)
+
     # baseline: predict no change (zero)
-    t = time.time()
-    zero = np.zeros_like(ds.y_val)
-    results["zero"] = (_per_kind_raw(y_val_raw, _to_raw(zero)), time.time() - t)
+    results["zero"] = (_per_kind_raw(y_val_raw, np.zeros_like(y_val_raw)), 0.0)
+    _log("zero", *results["zero"])
 
     # GBDT reference (base-scaled -> raw)
     t = time.time()
     _m, gpred = gbdt.train_gbdt(ds.flat_train(), ds.y_train, ds.flat_val(), ds.y_val,
                                 params=dict(n_estimators=400))
     results["gbdt"] = (_per_kind_raw(y_val_raw, _to_raw(gpred)), time.time() - t)
+    _log("gbdt", *results["gbdt"])
 
+    # neural nets at ships ÷200 (beat ÷600 in the scaler experiment)
     for kind in ("mlp", "gru", "lstm"):
         t = time.time()
-        pred_raw, y_raw = seq.train_seq(kind, ds)
+        pred_raw, y_raw = seq.train_seq(kind, ds, ships_scale=200.0)
         results[kind] = (_per_kind_raw(y_raw, pred_raw), time.time() - t)
+        _log(kind, *results[kind])
 
-    print(f"{'model':8s} {'ships':>8s} {'planets':>8s} {'prod':>8s} {'secs':>7s}")
+    print(f"\n{'model':8s} {'ships':>8s} {'planets':>8s} {'prod':>8s} {'secs':>7s}")
     for name, (k, secs) in results.items():
         print(f"{name:8s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f} {secs:7.1f}")
 
