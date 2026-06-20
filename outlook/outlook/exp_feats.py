@@ -42,21 +42,20 @@ def _subset(ds, keep: np.ndarray):
     )
 
 
-_H_SUFFIX = ("reach_enemy_ships", "reach_enemy_planets", "nearest_enemy_dist",
-             "exposed_planets", "exposed_production", "reach_neutral_prod")
+_I_SUFFIX = ("proj_dships", "proj_dplanets", "proj_dprod", "proj_ships_abs")
 
 
 def main(mode: str = "4p", limit: int = 300):
     ds = build_dataset(mode, limit=limit)
     names = ds.feature_names
-    is_H = np.array([any(n.endswith(s) for s in _H_SUFFIX) for n in names])
+    is_I = np.array([any(n.endswith(s) for s in _I_SUFFIX) for n in names])
     print(f"mode={mode} games={ds.n_games} features={len(names)} "
-          f"(H cols={int(is_H.sum())}) train={ds.X_train.shape}\n", flush=True)
+          f"(I cols={int(is_I.sum())}) train={ds.X_train.shape}\n", flush=True)
     y_val_raw = _to_raw(ds.y_val)
 
     configs = {
-        "+E+F+G": ~is_H,                          # previous best feature set
-        "+E+F+G+H": np.ones(len(names), bool),    # add forward-looking proximity
+        "+E+F+G": ~is_I,                          # previous best feature set
+        "+E+F+G+I": np.ones(len(names), bool),    # add combat-resolved forecast
     }
 
     rows = []
