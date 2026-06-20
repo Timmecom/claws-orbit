@@ -175,6 +175,21 @@ standalone (no-ML) predictor the rollout already halves ship-delta error
 (~118 vs ~224). Cumulative GBDT base A–D → +E+F+G+I: ships −14.7%, planets
 −12.5%, production −12.8%.
 
+### Error decomposition — where the ship error actually lives
+On the 300-game val set, decomposing the true ship delta against the rollout:
+- predict-zero MAE 168.3; **no-launch rollout alone MAE 101.1** (−40%); GBDT ~81.
+- the **launch-effect residual** (true − rollout) is **39% of the target variance**.
+- that residual is **unpredictable from launch behaviour**: linear R²(residual ~
+  own+enemy past launch) = **0.017**; corr(residual, own past launch) = −0.12.
+
+Interpretation: launch *volume* is 94%-autocorrelated, but net ship change is set
+by *where* fleets are aimed and *what they hit* — an opponent targeting decision
+made in response to future states, not a constant recoverable from history. This
+is why **group J (launch-rate features) was null** and why a present-only model
+floors well above 20: ~39% of the variance is future-combat the present cannot
+see. Next test: an oracle-/heuristic-targeting rollout to bound how much of that
+39% is recoverable in principle.
+
 ### Negative results (rejected)
 - **Group F / Group H marginal-or-worse.**
 - **History is unused — even with group I.** present×10 ≈ full window for both
