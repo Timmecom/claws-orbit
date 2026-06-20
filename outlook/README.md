@@ -126,4 +126,29 @@ GBDT still wins; among neural nets GRU is best and LSTM ≈ MLP (recurrence adds
 little — the window signal is mostly in the per-step snapshot, not fine temporal
 dynamics).
 
+## Feature engineering (300-game 4p, raw MAE, same split)
+
+Added beyond the original A–D groups:
+- **E — incoming threat:** enemy fleets inbound to a seat's planets, by ETA.
+- **F — relative position + net flux:** share of total ships/planets/production,
+  lead over strongest opponent, net incoming (threat − own outgoing).
+
+| model | config | ships | planets | prod |
+|---|---|---|---|---|
+| gbdt | base A–D | 95.0 | 0.833 | 2.434 |
+| gbdt | +E | 88.7 | 0.775 | 2.271 |
+| **gbdt** | **+E+F** | **86.5** | **0.771** | **2.250** |
+| gru | base A–D | 95.3 | 0.930 | 2.736 |
+| gru | +E+F | 90.4 | 0.886 | 2.574 |
+
+**Group E is the big win (~6–7% on every target, both models).** Group F is
+marginal: ~2% on GBDT ships, slightly negative for GRU planets/production (raw
+lead magnitudes add noise to the net). Cumulative GBDT gain base→+E+F: ships
+−8.9%, planets −7.4%, production −7.6%.
+
+### Scaler note (joint neural loss)
+ships ÷200 beats ÷600 for MLP/GRU/LSTM: ÷600 worsened ships (+3.5) while only
+marginally helping planets/production. Emphasising the high-variance ships target
+is net better. (GBDT is per-target, so scaler-invariant.)
+
 

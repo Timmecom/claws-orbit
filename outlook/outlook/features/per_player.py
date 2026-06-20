@@ -27,8 +27,8 @@ import math
 import numpy as np
 
 from ..config import (
-    CENTER, ETA_BUCKETS, TARGET_TYPES, TARGET_OWN, TARGET_NEUTRAL, TARGET_ENEMY,
-    NEUTRAL_OWNER,
+    CENTER, HORIZON, ETA_BUCKETS, TARGET_TYPES, TARGET_OWN, TARGET_NEUTRAL,
+    TARGET_ENEMY, NEUTRAL_OWNER,
 )
 from ..data.replays import Step
 from .geometry import planet_motion, infer_target, target_type, is_rotating
@@ -87,6 +87,8 @@ def _seat_feature_names() -> list[str]:
     # group F -- relative position + net flux
     names += ["ships_share", "prod_share", "planet_share",
               "ships_lead", "prod_lead", "net_incoming_ships"]
+    # group G -- per-planet at-risk accounting (within the horizon)
+    names += ["planets_at_risk", "production_at_risk", "ships_at_risk", "defense_deficit"]
     return names
 
 
@@ -105,10 +107,10 @@ def feature_names(num_seats: int) -> list[str]:
 # Per-step computation
 # ---------------------------------------------------------------------------
 def _classify_fleets(step: Step):
-    """Return {fleet_id: (owner, ships, target_type|None, eta, hit_kind, target_owner|None)}.
+    """Return {fleet_id: (owner, ships, target_type|None, eta, hit_kind, target_owner, target_id)}.
 
-    target_owner is the current owner of the planet the fleet will hit -- needed
-    for group E (incoming threat: fleets inbound to a given seat's planets).
+    target_owner / target_id describe the planet the fleet will hit -- needed for
+    group E (incoming threat) and group G (per-planet at-risk accounting).
     """
     motion = planet_motion(step.planets, step.angular_velocity)
     info = {}
@@ -116,7 +118,8 @@ def _classify_fleets(step: Step):
         tgt, eta, kind = infer_target(fl, step.planets, step.angular_velocity, motion=motion)
         tt = target_type(fl.owner, tgt) if tgt is not None else None
         target_owner = tgt.owner if tgt is not None else None
-        info[fl.id] = (fl.owner, fl.ships, tt, eta, kind, target_owner)
+        target_id = tgt.id if tgt is not None else None
+        info[fl.id] = (fl.owner, fl.ships, tt, eta, kind, target_owner, target_id)
     return info
 
 
@@ -159,7 +162,7 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list, totals
     unresolved = 0.0
     incoming_bucket_n = [0.0] * len(ETA_BUCKETS)
     incoming_bucket_ships = [0.0] * len(ETA_BUCKETS)
-    for (f_owner, ships, tt, eta, kind, target_owner) in fleet_info.values():
+    for (f_owner, ships, tt, eta, kind, target_owner, target_id) in fleet_info.values():
         if f_owner == owner:
             fleets_in_air += 1
             ships_fleets += ships
@@ -233,6 +236,20 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list, totals
         s_prod[owner] - best_prod,
         incoming_total_ships - ships_fleets,
     ]
+    # group G -- planets at risk within the horizon
+    inc_enemy, reinforce = totals["inc_enemy"], totals["reinforce"]
+    planets_at_risk = 0.0
+    production_at_risk = 0.0
+    ships_at_risk = 0.0
+    defense_deficit = 0.0
+    for p in planets:
+        deficit = inc_enemy.get(p.id, 0.0) - (p.ships + reinforce.get(p.id, 0.0))
+        if deficit > 0.0:
+            planets_at_risk += 1.0
+            production_at_risk += p.production
+            ships_at_risk += p.ships
+            defense_deficit += deficit
+    block += [planets_at_risk, production_at_risk, ships_at_risk, defense_deficit]
     return block
 
 
@@ -265,14 +282,29 @@ def step_vector(step: Step, next_step: Step | None, seats: list[int], num_player
             s_ships[p.owner] += p.ships
             s_plan[p.owner] += 1.0
             s_prod[p.owner] += p.production
-    for (f_owner, ships, *_rest) in fleet_info.values():
+    # per-planet incoming-enemy / friendly-reinforcement ships within the horizon
+    # (group G). Classified relative to each TARGET planet's current owner.
+    owner_by_pid = {p.id: p.owner for p in step.planets}
+    inc_enemy: dict[int, float] = {}
+    reinforce: dict[int, float] = {}
+    for (f_owner, ships, tt, eta, kind, t_owner, t_id) in fleet_info.values():
         if f_owner in s_ships:
             s_ships[f_owner] += ships
+        if t_id is None or eta > HORIZON:
+            continue
+        po = owner_by_pid.get(t_id)
+        if po is None or po == NEUTRAL_OWNER:
+            continue
+        if f_owner == po:
+            reinforce[t_id] = reinforce.get(t_id, 0.0) + ships
+        else:
+            inc_enemy[t_id] = inc_enemy.get(t_id, 0.0) + ships
     totals = {
         "ships": s_ships, "plan": s_plan, "prod": s_prod, "seats": seats,
         "ships_all": sum(s_ships.values()),
         "plan_all": sum(s_plan.values()),
         "prod_all": sum(s_prod.values()),
+        "inc_enemy": inc_enemy, "reinforce": reinforce,
     }
 
     # group C -- global / board spec

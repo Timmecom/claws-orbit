@@ -44,21 +44,20 @@ def _subset(ds, keep: np.ndarray):
 
 _F_SUFFIX = ("ships_share", "prod_share", "planet_share",
              "ships_lead", "prod_lead", "net_incoming_ships")
+_G_SUFFIX = ("planets_at_risk", "production_at_risk", "ships_at_risk", "defense_deficit")
 
 
 def main(mode: str = "4p", limit: int = 300):
     ds = build_dataset(mode, limit=limit)
     names = ds.feature_names
-    is_E = np.array(["incomingE_" in n for n in names])
-    is_F = np.array([any(n.endswith(s) for s in _F_SUFFIX) for n in names])
+    is_G = np.array([any(n.endswith(s) for s in _G_SUFFIX) for n in names])
     print(f"mode={mode} games={ds.n_games} features={len(names)} "
-          f"(E cols={int(is_E.sum())} F cols={int(is_F.sum())}) train={ds.X_train.shape}\n", flush=True)
+          f"(G cols={int(is_G.sum())}) train={ds.X_train.shape}\n", flush=True)
     y_val_raw = _to_raw(ds.y_val)
 
     configs = {
-        "base(A-D)": ~(is_E | is_F),              # original feature set
-        "+E": ~is_F,                              # add incoming threat
-        "+E+F": np.ones(len(names), bool),        # add relative position too
+        "+E+F": ~is_G,                            # previous best feature set
+        "+E+F+G": np.ones(len(names), bool),      # add planets-at-risk
     }
 
     rows = []
