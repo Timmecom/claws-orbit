@@ -58,6 +58,7 @@ CUDA_VISIBLE_DEVICES="${GPU}" nohup .venv/bin/python -u \
         --episode-horizon-min "${EPISODE_HORIZON_MIN}" \
         --episode-horizon-max "${EPISODE_HORIZON_MAX}" \
         --episode-horizon-full-prob "${EPISODE_HORIZON_FULL_PROB}" \
+        --horizon-terminal-evaluator heu \
         "${STATE_CURRICULUM_ARGS[@]}" \
     > "${EXPDIR}/training.log" 2>&1 &
 

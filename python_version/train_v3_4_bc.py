@@ -811,7 +811,7 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.08,
         "ent_coef": 0.0013,
         "ent_schedule": "cosine_cycle",
-        "final_ent_coef": 0.0005,
+        "final_ent_coef": 0.0003,
         "ent_cycles": 2,
         "mix_opponents_per_episode": True,
         "target_kl": 0.0018,
