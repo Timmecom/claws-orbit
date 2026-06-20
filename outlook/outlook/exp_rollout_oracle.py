@@ -35,7 +35,9 @@ from .data.replays import load_replay
 from .datasets import EPISODES_DIR
 from .features.geometry import (
     fleet_speed, _swept_pair_hit, _point_seg_dist_sq, assign_seats,
+    infer_target, target_type, planet_motion,
 )
+from .config import TARGET_OWN, TARGET_NEUTRAL, TARGET_ENEMY
 from .targets import seat_totals
 
 
@@ -134,16 +136,33 @@ def _simulate(planets, fleets, aw, horizon, inject=None):
 
 
 def _new_fleets_by_step(replay):
-    """new[k] = list of fleets that first appear at step k (canonical frame)."""
+    """new[k] = list of (fleet, target_type) first appearing at step k (canonical)."""
     new = [[] for _ in range(replay.num_steps)]
     prev = set()
     for k, st in enumerate(replay.steps):
-        cur = {f.id for f in st.fleets}
-        for f in st.fleets:
-            if f.id not in prev:
-                new[k].append(f)
-        prev = cur
+        fresh = [f for f in st.fleets if f.id not in prev]
+        if fresh:
+            motion = planet_motion(st.planets, st.angular_velocity)
+            for f in fresh:
+                tgt, _eta, _kind = infer_target(f, st.planets, st.angular_velocity, motion=motion)
+                tt = target_type(f.owner, tgt) if tgt is not None else None
+                new[k].append((f, tt))
+        prev = {f.id for f in st.fleets}
     return new
+
+
+def _nearest_of_type(planets, owner, ttype, fx, fy):
+    if ttype == TARGET_OWN:
+        cand = [p for p in planets if p["owner"] == owner]
+    elif ttype == TARGET_NEUTRAL:
+        cand = [p for p in planets if p["owner"] == NEUTRAL_OWNER]
+    elif ttype == TARGET_ENEMY:
+        cand = [p for p in planets if p["owner"] != owner and p["owner"] != NEUTRAL_OWNER]
+    else:
+        return None
+    if not cand:
+        return None
+    return min(cand, key=lambda p: (p["x"] - fx) ** 2 + (p["y"] - fy) ** 2)
 
 
 def _nearest_enemy_planet(planets, owner):
@@ -160,7 +179,7 @@ def _nearest_enemy_planet(planets, owner):
 
 def main(n_games: int = 150):
     files = sorted((EPISODES_DIR / "4p").glob("episode-*.json"))[:n_games]
-    mae = {"zero": [], "nolaunch": [], "oracle": [], "heuristic": []}
+    mae = {"zero": [], "nolaunch": [], "oracle": [], "intent": [], "heuristic": []}
 
     for fi, f in enumerate(files):
         replay = load_replay(f)
@@ -177,7 +196,7 @@ def main(n_games: int = 150):
             # past launch volume per seat over the window -> per-tick rate
             rate = {o: 0.0 for o in seats}
             for w in range(i - WINDOW + 1, i + 1):
-                for fl in newf[w]:
+                for fl, _tt in newf[w]:
                     if fl.owner in rate:
                         rate[fl.owner] += fl.ships
             for o in rate:
@@ -199,7 +218,7 @@ def main(n_games: int = 150):
                 if src_step >= n:
                     return out
                 pmap = {p["id"]: p for p in planets}
-                for fl in newf[src_step]:
+                for fl, _tt in newf[src_step]:
                     out.append({"owner": fl.owner, "x": float(fl.x), "y": float(fl.y),
                                 "angle": fl.angle, "ships": float(fl.ships)})
                     sp = pmap.get(fl.from_planet_id)
@@ -210,6 +229,33 @@ def main(n_games: int = 150):
                                 HORIZON, inject=oracle_inject)
             proj = _seat_totals(pl, fls, seats)
             orc = {o: proj[o] - now[o] for o in seats}
+
+            # --- intent oracle: real volume+source, re-aimed at nearest of TRUE type ---
+            def intent_inject(t, planets, i=i):
+                out = []
+                src_step = i + t + 1
+                if src_step >= n:
+                    return out
+                pmap = {p["id"]: p for p in planets}
+                for fl, tt in newf[src_step]:
+                    sp = pmap.get(fl.from_planet_id)
+                    if sp is None or tt is None:
+                        continue
+                    amt = min(float(fl.ships), max(0.0, sp["ships"]))
+                    if amt <= 0.0:
+                        continue
+                    tgt = _nearest_of_type(planets, fl.owner, tt, sp["x"], sp["y"])
+                    if tgt is None:
+                        continue
+                    ang = math.atan2(tgt["y"] - sp["y"], tgt["x"] - sp["x"])
+                    sp["ships"] -= amt
+                    out.append({"owner": fl.owner, "x": sp["x"], "y": sp["y"],
+                                "angle": ang, "ships": amt})
+                return out
+            pl, fls = _simulate(_init_planets(steps[i]), _init_fleets(steps[i]), aw,
+                                HORIZON, inject=intent_inject)
+            proj = _seat_totals(pl, fls, seats)
+            itt = {o: proj[o] - now[o] for o in seats}
 
             # --- heuristic: predicted volume -> nearest enemy ---
             def heur_inject(t, planets, rate=rate):
@@ -238,13 +284,14 @@ def main(n_games: int = 150):
                 mae["zero"].append(abs(true_d[o]))
                 mae["nolaunch"].append(abs(true_d[o] - nl[o]))
                 mae["oracle"].append(abs(true_d[o] - orc[o]))
+                mae["intent"].append(abs(true_d[o] - itt[o]))
                 mae["heuristic"].append(abs(true_d[o] - heu[o]))
         if (fi + 1) % 25 == 0:
             print(f"  ...{fi+1} games  (n={len(mae['zero'])})", flush=True)
 
     print(f"\ngames={len(files)} seat-samples={len(mae['zero'])}")
     print(f"{'predictor':12s} {'ship MAE':>9s}")
-    for k in ("zero", "nolaunch", "oracle", "heuristic"):
+    for k in ("zero", "nolaunch", "heuristic", "intent", "oracle"):
         print(f"{k:12s} {np.mean(mae[k]):9.2f}")
 
 
