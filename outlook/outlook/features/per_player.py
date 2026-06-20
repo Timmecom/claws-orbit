@@ -80,6 +80,10 @@ def _seat_feature_names() -> list[str]:
     for tt in TARGET_TYPES:
         names += [f"launch_{tt}_n", f"launch_{tt}_ships"]
     names += ["launch_passive"]
+    # group E -- incoming threat (enemy fleets inbound to THIS seat's planets)
+    for lab in ETA_BUCKET_LABELS:
+        names += [f"incomingE_{lab}_n", f"incomingE_{lab}_ships"]
+    names += ["incomingE_total_ships", "incomingE_imminent_ratio"]
     return names
 
 
@@ -98,13 +102,18 @@ def feature_names(num_seats: int) -> list[str]:
 # Per-step computation
 # ---------------------------------------------------------------------------
 def _classify_fleets(step: Step):
-    """Return {fleet_id: (owner, ships, target_type|None, eta, hit_kind)}."""
+    """Return {fleet_id: (owner, ships, target_type|None, eta, hit_kind, target_owner|None)}.
+
+    target_owner is the current owner of the planet the fleet will hit -- needed
+    for group E (incoming threat: fleets inbound to a given seat's planets).
+    """
     motion = planet_motion(step.planets, step.angular_velocity)
     info = {}
     for fl in step.fleets:
         tgt, eta, kind = infer_target(fl, step.planets, step.angular_velocity, motion=motion)
         tt = target_type(fl.owner, tgt) if tgt is not None else None
-        info[fl.id] = (fl.owner, fl.ships, tt, eta, kind)
+        target_owner = tgt.owner if tgt is not None else None
+        info[fl.id] = (fl.owner, fl.ships, tt, eta, kind, target_owner)
     return info
 
 
@@ -132,7 +141,8 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list) -> lis
     else:
         cx, cy, spread = CENTER, CENTER, 0.0   # neutral default when no static planets
 
-    # --- group B: fleets in flight ---
+    # --- group B: fleets in flight (this seat's outgoing) ---
+    # --- group E: incoming threat (others' fleets inbound to this seat's planets) ---
     flight_bucket_n = [0.0] * len(ETA_BUCKETS)
     flight_bucket_ships = [0.0] * len(ETA_BUCKETS)
     flight_tt_n = {tt: 0.0 for tt in TARGET_TYPES}
@@ -140,21 +150,30 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list) -> lis
     fleets_in_air = 0
     ships_fleets = 0.0
     unresolved = 0.0
-    for (f_owner, ships, tt, eta, kind) in fleet_info.values():
-        if f_owner != owner:
-            continue
-        fleets_in_air += 1
-        ships_fleets += ships
-        b = _eta_bucket(eta)
-        flight_bucket_n[b] += 1
-        flight_bucket_ships[b] += ships
-        if tt is None:
-            unresolved += 1
-        else:
-            flight_tt_n[tt] += 1
-            flight_tt_ships[tt] += ships
+    incoming_bucket_n = [0.0] * len(ETA_BUCKETS)
+    incoming_bucket_ships = [0.0] * len(ETA_BUCKETS)
+    for (f_owner, ships, tt, eta, kind, target_owner) in fleet_info.values():
+        if f_owner == owner:
+            fleets_in_air += 1
+            ships_fleets += ships
+            b = _eta_bucket(eta)
+            flight_bucket_n[b] += 1
+            flight_bucket_ships[b] += ships
+            if tt is None:
+                unresolved += 1
+            else:
+                flight_tt_n[tt] += 1
+                flight_tt_ships[tt] += ships
+        elif target_owner == owner:
+            # someone else's fleet heading at a planet this seat currently owns
+            b = _eta_bucket(eta)
+            incoming_bucket_n[b] += 1
+            incoming_bucket_ships[b] += ships
 
     total_ships = ships_planets + ships_fleets
+    incoming_total_ships = sum(incoming_bucket_ships)
+    # imminent threat (eta 0-2) relative to this seat's whole force
+    incoming_imminent_ratio = incoming_bucket_ships[0] / (total_ships + 1.0)
 
     # --- group D: launched this step ---
     launch_n = 0.0
@@ -190,6 +209,10 @@ def _seat_block(owner: int, step: Step, fleet_info: dict, launched: list) -> lis
     for tt in TARGET_TYPES:
         block += [launch_tt_n[tt], launch_tt_ships[tt]]
     block += [1.0 if launch_n == 0 else 0.0]
+    # group E -- incoming threat
+    for i in range(len(ETA_BUCKETS)):
+        block += [incoming_bucket_n[i], incoming_bucket_ships[i]]
+    block += [incoming_total_ships, incoming_imminent_ratio]
     return block
 
 
