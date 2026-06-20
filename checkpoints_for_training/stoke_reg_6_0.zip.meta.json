@@ -1,0 +1,18 @@
+{
+  "run_name": "stoke_reg_6_",
+  "generation": 0,
+  "phase_index": 2,
+  "phase_name": "Testing Phase I",
+  "opponent_tag": "pool[v3_self_pool[k=0]]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": "both",
+  "total_timesteps": 10000000,
+  "checkpoint_kind": "final",
+  "anti_drizzle_lambda": 0.004,
+  "consolidation_coef": 0.1,
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3.py",
+  "space_version": "v3.1",
+  "obs_mode": "full"
+}

@@ -87,7 +87,7 @@ EPISODE_INFO_KEYS = (
     "curriculum_start",
 )
 
-STEPS_PER_GEN = 200_000_000
+STEPS_PER_GEN = 250_000_000
 SELF_PLAY_FALLBACK = "rust_random"
 DEFAULT_BETA = 0.00
 GAMMA = 1
@@ -303,6 +303,18 @@ PHASES: list[dict[str, Any]] = [
                     "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_15998976_steps.zip",
                     "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_19998720_steps.zip",
                     "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_1999872_steps.zip",
+
+                    "/checkpoints_for_training/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_12000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen3_27998208_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen4_13999104_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_17998848_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_7999488_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_13999104_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_15998976_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_29998080_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_39997440_steps.zip",
                 ],
                 "promoted_weight": 0.4,
                 "rust_rules": LEGENDARY_OPPS2,
