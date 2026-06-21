@@ -44,32 +44,114 @@ tick swept-pair collision with rotating planets moving each tick), matching
 `python_version/orbit_wars.py` and `rule-agents/lib/physics.py`. Miss rate
 <1% (all residual = genuine bounds/sun fly-offs).
 
+## Quickstart — run it locally
+
+Everything runs on **CPU** (no GPU needed). Tested on Python 3.11.
+
+### 1. Set up the environment
+
+All commands are run **from the repo root** (`claws-orbit/`), because the code is
+a namespace package invoked as `python -m outlook.outlook.<module>`.
+
+```bash
+git switch claude/timeseries-resource-prediction-ux8zqi   # this branch
+cd claws-orbit                                            # repo root
+
+python3.11 -m venv .venv
+source .venv/bin/activate                                 # Windows: .venv\Scripts\activate
+pip install -r outlook/requirements.txt                   # numpy, torch (cpu), lightgbm
+```
+
+### 2. Get the data
+
+The game replays are **not** committed (`outlook/data/` is git-ignored), so fetch
+them once. The script downloads the public Kaggle zip (~1.4 GB, no auth needed)
+and extracts the top-scoring games per mode into `outlook/data/episodes/`:
+
+```bash
+# downloads the zip, then extracts the top 300 4-player games
+python -m outlook.outlook.data.fetch --download --p4 300
+
+# already have the zip? point at it and skip the download:
+python -m outlook.outlook.data.fetch --zip /path/to/episodes.zip --p4 300
+```
+
+`--p4 N` / `--p2 N` choose how many top games per mode; `--per-mode N` does both.
+Use more games (e.g. `--p4 1305`) for the full-scale numbers in the results below.
+
+### 3. Run the headline model (entity-set transformer)
+
+```bash
+python -m outlook.outlook.exp_entity        # builds the dataset, trains, prints a table
+```
+
+**First run builds and caches the tokenised dataset** (`outlook/data/cache/`,
+~10 min for 300 games); subsequent runs load the cache in ~1 s. Expected result
+(300 top 4p games, by-game split) — the entity transformer with the physics prior
+is the first model to beat the GBDT plateau on ships:
+
+```
+model                        ships  planets   prod
+gbdt +E+F+G+I (ref)          81.04    0.729   2.122
+entity-tf phys=1             76.58    0.764   2.217   <- best ships
+entity-tf phys=0             96.29    0.813   2.355
+```
+
+Push a bigger config (more capacity / data / epochs) with the `scaled` entrypoint
+— note it does **not** beat 76.6 at 300 games (see "Scaling" in the findings):
+
+```bash
+python -m outlook.outlook.exp_entity scaled d_model=160 layers=3 stride=2 epochs=40
+```
+
+### Other experiments
+
+| command | what it does |
+|---|---|
+| `python -m outlook.outlook.train --mode 4p` | baselines + per-target LightGBM (scaled & raw MAE) |
+| `python -m outlook.outlook.train_seq` | GBDT vs neural sequence models (MLP / GRU / LSTM) |
+| `python -m outlook.outlook.ablate` | leave-one-feature-group-out sweep on the GBDT |
+| `python -m outlook.outlook.exp_feats` | feature-group A/B test (does group E help?) |
+| `python -m outlook.outlook.exp_history` | does the 10-step window beat a single snapshot? |
+| `python -m outlook.outlook.exp_launch` | group J — windowed launch-behaviour features |
+| `python -m outlook.outlook.exp_rollout_oracle 150` | targeting ceiling: engine-exact rollout under varying launch knowledge |
+| `python -m outlook.outlook.exp_scale` | ship-target scaler (÷200 vs ÷600) for the joint neural loss |
+
+Most experiment modules take an optional `limit`/games argument in their `main()`
+and reuse the same by-game-split cache.
+
 ## Layout
 
 ```
 outlook/
-  config.py            frozen knobs + scalers
-  data/replays.py      self-contained episode loader (player-0 frame)
-  data/fetch.py        download + top-N extraction from the Kaggle zip
-  features/geometry.py seats, rotating/static, ETA + target ray-cast
+  requirements.txt        the three deps (numpy, torch-cpu, lightgbm)
+  config.py               frozen knobs + scalers (window/horizon/seats/divisors)
+  data/fetch.py           download + top-N extraction from the Kaggle zip
+  data/replays.py         self-contained episode loader (player-0 frame)
+  datasets.py             by-game split, cached to data/cache/ (tabular features)
+  targets.py              scaled net-gain targets
+  features/geometry.py    seats, rotating/static, ETA + target ray-cast
   features/per_player.py  groups A/B/C/D -> per-step vector
-  features/windows.py  10-step windows + 15-ahead targets + drop rules
-  targets.py           scaled net-gain targets
-  datasets.py          by-game split, cached to data/cache/
-  models/baselines.py  zero / mean / trend (persistence)
-  models/gbdt.py       per-target LightGBM (the A/B workhorse)
-  train.py             fit + report vs baselines (scaled + raw MAE)
-  ablate.py            leave-one-feature-group-out sweep
+  features/windows.py     10-step windows + 15-ahead targets + drop rules
+  features/rollout.py     group I: engine-exact no-launch combat forecast
+  models/baselines.py     zero / mean / trend (persistence)
+  models/gbdt.py          per-target LightGBM (the A/B workhorse)
+  models/seq.py           MLP / GRU / LSTM sequence models
+  models/entity.py        entity-set transformer (the headline model)
+  train.py / train_seq.py fit + report vs baselines (scaled + raw MAE)
+  ablate.py               leave-one-feature-group-out sweep
+  exp_*.py                individual A/B experiments (table above)
 ```
 
-## Run
-
-```bash
-# from repo root, with the venv active
-python -m outlook.outlook.data.fetch --download --per-mode 300   # get data
-python -m outlook.outlook.train  --mode 4p                       # baselines + GBDT
-python -m outlook.outlook.ablate                                 # feature ablation
-```
+Notes:
+- **Caches** live in `outlook/data/cache/` and are keyed by mode + #games (+ feature
+  dim for the tabular set). Delete them (or pass `use_cache=False`) after changing
+  feature extraction. They can be large (the 300-game entity cache is ~750 MB).
+- **Split is by game, never by step** — windows from one replay overlap by 9 steps,
+  so a per-row split would leak val into train and report a fantasy score. Absolute
+  MAE therefore shifts with the #games (different val split); compare *skill vs the
+  run's own zero baseline* across different data scales.
+- Long training runs are CPU-bound but modest (entity-tf ~75 s/epoch at 300 games).
 
 ## Status (300 top 4p games, by-game split)
 

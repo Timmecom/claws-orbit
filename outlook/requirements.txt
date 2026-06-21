@@ -1,0 +1,5 @@
+# outlook — time-series outlook model deps (tested on Python 3.11)
+# CPU is fine for everything here; no GPU required.
+numpy>=2.0          # tested 2.4.6
+torch>=2.4          # tested 2.12.1+cpu  (CPU wheel is sufficient)
+lightgbm>=4.0       # tested 4.6.0  (the GBDT A/B workhorse)
