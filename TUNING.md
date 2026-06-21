@@ -260,9 +260,15 @@ docker run --rm -v "${winpwd}:/io" -w /io ghcr.io/pyo3/maturin build --release -
 
 python .\python_version\train_v3_4_bc.py --run-name state_curri_3_ --save-dir .\rl\checkpoints\v3\ --state-curriculum --state-curriculum-frac 0.1 --load-model .\rl\checkpoints\v3\state_curri_3_ckpt_gen0_4499968_steps.zip --start-gen 1
 
+### Normal 
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\checkpoints_for_training\bc_v31_4p_winners_oldboard.pt --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 0
 
+python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen1_11999232_steps.zip --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 2
+
+### OPenin
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen0_29998080_steps.zip --episode-horizon-min 75 --episode-horizon-max 125 --episode-horizon-full-prob 0.2 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 1
+
+
 
 
 

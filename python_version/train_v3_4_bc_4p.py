@@ -454,6 +454,132 @@ PHASES: list[dict[str, Any]] = [
         "notes":"""
         FOCUSING ON PRODUCER
 
+        STARTING FROM 18M - GEN 6
+        """,
+        "name": "Grinding Phase IV",
+        "gen_count": 1, # Promoted 14M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    
+                    # "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
+
+                    
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_7999488_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_27998208_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_13999104_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_7999488_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_15998976_steps.zip",
+
+
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.2,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.55,
+                "latest_weight": 0.25,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.05,
+        "log_std_init": None,
+        "beta": 0.05,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0015,
+        "ent_coef": 0.0008,
+        "ent_schedule": "cosine_cycle",
+        "final_ent_coef": 0.0002,
+        "ent_cycles": 2,
+        # "anti_drizzle_lambda": 0.004,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        FOCUSING ON PRODUCER
+
+        STARTING FROM 18M - GEN 6
+        """,
+        "name": "Grinding Phase III",
+        "gen_count": 1, # Promoted 14M ckpt
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    # "/rl/checkpoints/v3/stoke_testing_2_25.zip",
+                    
+                    # "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
+
+                    
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
+
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_7999488_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_27998208_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_13999104_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_7999488_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_15998976_steps.zip",
+
+
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
+                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/off1_isaiah0.zip",
+                ],
+                "promoted_weight": 0.2,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.55,
+                "latest_weight": 0.25,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.05,
+        "log_std_init": None,
+        "beta": 0.05,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0015,
+        "ent_coef": 0.0008,
+        "ent_schedule": "cosine_cycle",
+        "final_ent_coef": 0.0002,
+        "ent_cycles": 2,
+        # "anti_drizzle_lambda": 0.004,
+        # "consolidation_coef": 0.1
+    },
+    {
+        "notes":"""
+        FOCUSING ON PRODUCER
+
         STARTING FROM 12M - GEN 1
         """,
         "name": "Grinding Phase III",
