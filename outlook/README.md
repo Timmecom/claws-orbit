@@ -104,6 +104,14 @@ Push a bigger config (more capacity / data / epochs) with the `scaled` entrypoin
 python -m outlook.outlook.exp_entity scaled d_model=160 layers=3 stride=2 epochs=40
 ```
 
+A/B the **pairwise-geometry attention bias** (relative-position variant) against
+the same small config — `geo=0` vs `geo=1` (see the geometry-bias finding below;
+null at 300 games):
+
+```bash
+python -m outlook.outlook.exp_entity geo
+```
+
 ### Other experiments
 
 | command | what it does |
@@ -326,12 +334,44 @@ Findings:
 - Joint 12-output loss trades a little planet/production accuracy for the ship
   win; per-target weighting can recover it.
 - Scaling levers (model still descending at the epoch cap): bigger d/layers,
-  full data (stride 1), more epochs, 1305 games, relative-position attention.
+  full data (stride 1), more epochs, 1305 games. (Relative-position attention was
+  tried — see the geometry-bias subsection below; null at 300g.)
 - Scaling capacity does NOT help at 300 games: a larger config (d=160, 3 layers,
   1/2 data) plateaus slightly *worse* (val MAE 27.3 vs 26.9) and never beats the
   small model's 76.6 ships. The 300-game ceiling for this architecture is ~76-77;
-  the real levers are more *games* (1305) or *architecture* (relative-position
-  attention), not more parameters.
+  the real lever is more *games* (1305), not more parameters — and not relative-
+  position attention either (tested below, null at 300g).
+
+### Architecture: pairwise-geometry attention bias (relative-position) — null at 300g
+`GeoEntityTransformer` (`models/entity.py`) feeds the pairwise planet/fleet
+geometry into attention as a learned per-head additive bias (T5-style relative
+position, specialised to combat): a small MLP over 9 features per entity-pair —
+relative displacement, distance + a `1/(1+d)` locality gate, bidirectional
+fleet-aim alignment (`heading·unit(i→j)` — is fleet *i* flying at *j*?),
+orbital-radius separation, and angular separation about the sun. Features are
+derived on the fly from the present-step token tensor (no cache rebuild); the
+bias MLP is zero-initialised so training starts *exactly* at the baseline and
+learns how much geometry to inject. A/B at the headline small config
+(`exp_entity geo`, d=96 L=2 stride=3, phys=True, same val split):
+
+| model | ships | planets | prod |
+|---|---|---|---|
+| entity-tf geo=0 (baseline rerun) | **76.49** | 0.763 | 2.220 |
+| entity-tf geo=1 (geometry bias) | 77.45 | 0.765 | 2.222 |
+
+**Result: the geometry bias does not break the 76.6 ceiling at 300 games — it is
+marginally worse** (+0.96 ships, best aggregate val MAE 26.81 vs 26.49), and
+~2.2× slower per epoch. geo=1 tracked geo=0 epoch-for-epoch and converged
+slightly higher. Interpretation: at 300 games the model is *data-limited*, not
+geometry-limited — the pairwise structure is already recoverable from the
+absolute-position tokens (cols 7/8), fleet heading/ETA, and the group-I physics
+prior, so the explicit relative bias is redundant here and just adds parameters
+to fit on a fixed dataset. Consistent with the capacity-scaling null above: at
+300 games nothing architectural beats ~76-77. The bias is retained behind the
+`use_geo` flag for the one test that could still move it — **1305 games**, where
+the extra inductive bias has enough data to pay for itself (not run here: ~2.2×
+epoch cost over ~4× data is a multi-hour CPU run, and this container is reclaimed
+on idle — needs a kept-alive session or GPU).
 - Infra note: CPU-only, and the remote container is reclaimed on idle — two
   multi-hour background runs were killed mid-training. Long runs need either a
   kept-alive session or (better) a GPU; otherwise keep runs short and cached.
