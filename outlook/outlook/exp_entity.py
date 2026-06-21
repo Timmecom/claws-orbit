@@ -70,10 +70,42 @@ def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
           f"  prod {k['prod']:.3f}  ({time.time()-t:.0f}s)", flush=True)
 
 
+def geo(limit=300, d_model=96, layers=2, nhead=6, stride=3, epochs=30,
+        batch=256, lr=1e-3, patience=6):
+    """A/B the pairwise-geometry attention bias against the headline small config.
+
+    Same hyper-parameters as ``main``'s phys=True run so the only delta is the
+    relative-position geometry bias inside attention. Reports both next to the
+    76.58 baseline. Usage: python -m outlook.outlook.exp_entity geo
+    """
+    data = build_entity_dataset("4p", limit=limit)
+    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
+          f"stride={stride} epochs={epochs} games={limit}", flush=True)
+    print(f"  RESULT gbdt +E+F+G+I (ref)   ships    81.04", flush=True)
+    rows = []
+    for use_geo in (False, True):
+        t = time.time()
+        pred, yraw = train_entity(data, use_phys=True, use_geo=use_geo, epochs=epochs,
+                                  batch=batch, lr=lr, d_model=d_model, layers=layers,
+                                  nhead=nhead, patience=patience, train_stride=stride)
+        k = _per_kind(yraw, pred)
+        name = f"entity-tf geo={int(use_geo)}"
+        rows.append((name, k))
+        print(f"  RESULT {name:18s} ships {k['ships']:8.2f}  planets {k['planets']:.3f}"
+              f"  prod {k['prod']:.3f}  ({time.time()-t:.0f}s)", flush=True)
+    print(f"\n{'model':22s} {'ships':>8s} {'planets':>8s} {'prod':>8s}")
+    print(f"{'entity-tf (ref)':22s} {76.58:8.2f} {0.764:8.3f} {2.217:8.3f}")
+    for name, k in rows:
+        print(f"{name:22s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}")
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "scaled":
         kw = dict(a.split("=") for a in sys.argv[2:])
         scaled(**{k: (int(v) if v.isdigit() else float(v)) for k, v in kw.items()})
+    elif len(sys.argv) > 1 and sys.argv[1] == "geo":
+        kw = dict(a.split("=") for a in sys.argv[2:])
+        geo(**{k: (int(v) if v.isdigit() else float(v)) for k, v in kw.items()})
     else:
         main()

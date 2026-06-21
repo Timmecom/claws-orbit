@@ -46,6 +46,7 @@ N_CAP = P_CAP + F_CAP
 _TTYPE_IDX = {TARGET_OWN: 19, TARGET_NEUTRAL: 20, TARGET_ENEMY: 21, None: 22}
 _KIND_BASE = (SCALE_SHIPS, SCALE_PLANETS, SCALE_PRODUCTION)
 SHIPS_JOINT = 600.0
+GEO_DIM = 9         # pairwise-geometry features fed into the attention-bias MLP
 
 
 def _owner_slot(owner: int, owner2slot: dict) -> int:
@@ -209,13 +210,136 @@ class EntityTransformer(nn.Module):
         return self.head(seat_out).reshape(B, 12)             # (B,4,3)->(B,12)
 
 
+def _pair_geo(tok: torch.Tensor) -> torch.Tensor:
+    """Pairwise planet/fleet geometry features for the attention bias.
+
+    Derived purely from the present-step token tensor (no cache rebuild). Token
+    cols 7/8 are center-relative x/y (/50), cols 16/17 are the fleet heading unit
+    vector (0 for planets). With i the QUERY entity (dim 1) and j the KEY entity
+    (dim 2) the returned (B, N, N, GEO_DIM) features are::
+
+        dx, dy      relative displacement  j - i
+        dist        Euclidean separation
+        inv         1/(1+dist)             locality / neighbourhood gate
+        align_i     heading_i . unit(i->j) is query-fleet i aimed at j?
+        align_j     heading_j . unit(j->i) is key-fleet j aimed at i?
+        dr          orbital-radius difference about the sun
+        cosd, sind  angular separation of the two position vectors about center
+
+    Padded tokens are all-zero, so their geometry is harmless -- they are masked
+    out as keys by the padding mask before the bias is ever used.
+    """
+    px, py = tok[..., 7], tok[..., 8]                      # (B,N) center-relative
+    hx, hy = tok[..., 16], tok[..., 17]                    # (B,N) fleet heading unit
+    dx = px[:, None, :] - px[:, :, None]                   # (B,N,N) = xj - xi
+    dy = py[:, None, :] - py[:, :, None]
+    dist = torch.sqrt(dx * dx + dy * dy + 1e-8)
+    inv = 1.0 / (1.0 + dist)
+    ux, uy = dx / dist, dy / dist                          # unit i->j
+    align_i = hx[:, :, None] * ux + hy[:, :, None] * uy    # fleet i aimed at j
+    align_j = -(hx[:, None, :] * ux + hy[:, None, :] * uy)  # fleet j aimed at i
+    ri = torch.sqrt(px * px + py * py + 1e-8)              # (B,N) orbital radius
+    dr = ri[:, :, None] - ri[:, None, :]
+    dot = px[:, :, None] * px[:, None, :] + py[:, :, None] * py[:, None, :]
+    crs = px[:, :, None] * py[:, None, :] - py[:, :, None] * px[:, None, :]
+    rr = ri[:, :, None] * ri[:, None, :] + 1e-6
+    cosd, sind = dot / rr, crs / rr
+    return torch.stack([dx, dy, dist, inv, align_i, align_j, dr, cosd, sind], dim=-1)
+
+
+class _GeoEncoderLayer(nn.Module):
+    """Post-norm transformer encoder layer with an additive per-head attention
+    bias (the pairwise geometry), matching the stock TransformerEncoderLayer
+    structure (GELU FFN, attn + residual dropout) so the only delta vs the
+    baseline model is the geometry term."""
+
+    def __init__(self, d_model, nhead, ff, dropout):
+        super().__init__()
+        assert d_model % nhead == 0
+        self.nhead, self.dh = nhead, d_model // nhead
+        self.q = nn.Linear(d_model, d_model)
+        self.k = nn.Linear(d_model, d_model)
+        self.v = nn.Linear(d_model, d_model)
+        self.o = nn.Linear(d_model, d_model)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.ff = nn.Sequential(nn.Linear(d_model, ff), nn.GELU(),
+                                nn.Dropout(dropout), nn.Linear(ff, d_model))
+        self.drop = nn.Dropout(dropout)
+        self.attn_drop = nn.Dropout(dropout)
+
+    def forward(self, x, bias, key_pad):
+        # x (B,L,d); bias (B,H,L,L) additive logits; key_pad (B,L) True=pad
+        B, L, d = x.shape
+        H, dh = self.nhead, self.dh
+        q = self.q(x).view(B, L, H, dh).transpose(1, 2)
+        k = self.k(x).view(B, L, H, dh).transpose(1, 2)
+        v = self.v(x).view(B, L, H, dh).transpose(1, 2)
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(dh) + bias
+        scores = scores.masked_fill(key_pad[:, None, None, :], float("-inf"))
+        attn = self.attn_drop(torch.softmax(scores, dim=-1))
+        ctx = (attn @ v).transpose(1, 2).reshape(B, L, d)
+        x = self.norm1(x + self.drop(self.o(ctx)))
+        x = self.norm2(x + self.ff(x))
+        return x
+
+
+class GeoEntityTransformer(nn.Module):
+    """Entity-set transformer with pairwise-geometry relative-position bias.
+
+    Identical read-out to :class:`EntityTransformer` (4 learnable seat queries ->
+    12 targets, optional group-I physics prior), but every attention layer adds a
+    learned function of the pairwise planet/fleet geometry to its logits. The bias
+    MLP's last layer is zero-initialised, so training starts exactly at the
+    baseline transformer and *learns* how much geometry to inject. The bias spans
+    only entity<->entity pairs; seat-query rows/cols carry zero bias so the
+    read-out tokens stay position-free.
+    """
+
+    def __init__(self, d_model=96, nhead=6, layers=2, ff=256, use_phys=True,
+                 geo_hidden=32):
+        super().__init__()
+        self.use_phys, self.nhead = use_phys, nhead
+        self.embed = nn.Linear(TOKEN_DIM, d_model)
+        self.seat_q = nn.Parameter(torch.randn(4, d_model) * 0.02)
+        self.blocks = nn.ModuleList(
+            [_GeoEncoderLayer(d_model, nhead, ff, 0.1) for _ in range(layers)])
+        self.geo_mlp = nn.Sequential(nn.Linear(GEO_DIM, geo_hidden), nn.GELU(),
+                                     nn.Linear(geo_hidden, nhead))
+        nn.init.zeros_(self.geo_mlp[-1].weight)
+        nn.init.zeros_(self.geo_mlp[-1].bias)
+        head_in = d_model + (SEAT_FEAT_DIM if use_phys else 0)
+        self.head = nn.Sequential(nn.Linear(head_in, d_model), nn.GELU(),
+                                  nn.Dropout(0.1), nn.Linear(d_model, 3))
+
+    def forward(self, tok, n, sf):
+        B, N, _ = tok.shape
+        L = N + 4
+        x = self.embed(tok)
+        seat = self.seat_q.unsqueeze(0).expand(B, -1, -1)
+        h = torch.cat([seat, x], dim=1)                       # (B,4+N,d)
+        ent_bias = self.geo_mlp(_pair_geo(tok)).permute(0, 3, 1, 2)  # (B,H,N,N)
+        bias = h.new_zeros(B, self.nhead, L, L)
+        bias[:, :, 4:, 4:] = ent_bias                         # seat pairs stay 0
+        ar = torch.arange(N, device=tok.device).unsqueeze(0)
+        ent_pad = ar >= n.unsqueeze(1)
+        seat_pad = torch.zeros(B, 4, dtype=torch.bool, device=tok.device)
+        key_pad = torch.cat([seat_pad, ent_pad], dim=1)       # (B,L)
+        for blk in self.blocks:
+            h = blk(h, bias, key_pad)
+        seat_out = h[:, :4, :]
+        if self.use_phys:
+            seat_out = torch.cat([seat_out, sf], dim=-1)
+        return self.head(seat_out).reshape(B, 12)
+
+
 def _raw_scales():
     return np.array([_KIND_BASE[t % 3] for t in range(12)], dtype=np.float32)
 
 
 def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
                  patience=10, d_model=128, layers=3, nhead=8, use_phys=True, seed=0,
-                 verbose=True, train_stride=1):
+                 verbose=True, train_stride=1, use_geo=False):
     torch.manual_seed(seed); np.random.seed(seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     raw = _raw_scales()                                  # base-scaled -> raw deltas
@@ -239,7 +363,8 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
     tok_va, sf_va = T(data.tok_va), T(data.sf_va)
     n_va = torch.tensor(data.n_va, device=dev)
 
-    model = EntityTransformer(d_model, nhead, layers, use_phys=use_phys).to(dev)
+    cls = GeoEntityTransformer if use_geo else EntityTransformer
+    model = cls(d_model, nhead, layers, use_phys=use_phys).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
     loss_fn = nn.HuberLoss(delta=1.0)
     N = tok_tr.shape[0]
