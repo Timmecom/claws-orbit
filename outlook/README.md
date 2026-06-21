@@ -245,6 +245,14 @@ Findings:
   win; per-target weighting can recover it.
 - Scaling levers (model still descending at the epoch cap): bigger d/layers,
   full data (stride 1), more epochs, 1305 games, relative-position attention.
+- Scaling capacity does NOT help at 300 games: a larger config (d=160, 3 layers,
+  1/2 data) plateaus slightly *worse* (val MAE 27.3 vs 26.9) and never beats the
+  small model's 76.6 ships. The 300-game ceiling for this architecture is ~76-77;
+  the real levers are more *games* (1305) or *architecture* (relative-position
+  attention), not more parameters.
+- Infra note: CPU-only, and the remote container is reclaimed on idle — two
+  multi-hour background runs were killed mid-training. Long runs need either a
+  kept-alive session or (better) a GPU; otherwise keep runs short and cached.
 
 ### Negative results (rejected)
 - **Group F / Group H marginal-or-worse.**
