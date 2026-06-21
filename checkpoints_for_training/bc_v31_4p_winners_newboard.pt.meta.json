@@ -1,0 +1,18 @@
+{
+  "policy_kwargs": {
+    "d_model": 128,
+    "nhead": 4,
+    "num_layers": 2,
+    "dropout": 0.0,
+    "use_reachability_summary": false,
+    "use_relation_target_keys": false,
+    "use_source_conditioned_targets": false
+  },
+  "epoch": 46,
+  "val_launch_loss": 0.29235073601206146,
+  "val_target_loss": 0.9600470731655757,
+  "winners_only": true,
+  "num_players": "4",
+  "max_step": 150,
+  "v3_1": true
+}

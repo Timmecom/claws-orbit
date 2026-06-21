@@ -1,0 +1,115 @@
+{
+  "stage": "win_value_v32",
+  "space_version": "v3.2",
+  "policy_kwargs": {
+    "d_model": 128,
+    "nhead": 4,
+    "num_layers": 2,
+    "dropout": 0.0,
+    "use_reachability_summary": false,
+    "use_relation_target_keys": false,
+    "use_source_conditioned_targets": false
+  },
+  "init": "checkpoints_for_training/bc_v31.pt",
+  "init_result": {
+    "missing": [
+      "win_value_net.0.weight",
+      "win_value_net.0.bias",
+      "win_value_net.2.weight",
+      "win_value_net.2.bias"
+    ],
+    "unexpected": []
+  },
+  "train_scope": "head",
+  "trainable_param_names": [
+    "win_value_net.0.weight",
+    "win_value_net.0.bias",
+    "win_value_net.2.weight",
+    "win_value_net.2.bias"
+  ],
+  "label_smoothing": 0.05,
+  "balance_outcome": true,
+  "val_mod": 1,
+  "dataset": {
+    "rows": 2239697.0,
+    "train_rows": 2027964.0,
+    "val_rows": 211733.0,
+    "positive_rows": 1030399.0,
+    "train_positive_rows": 934237.0,
+    "val_positive_rows": 96162.0,
+    "min_step": 0.0,
+    "max_step": 498.0
+  },
+  "best_val_loss": 0.38000806801173154,
+  "early_stop_patience": 15,
+  "early_stop_min_delta": 0.0001,
+  "epochs_without_improvement": 15,
+  "best": {
+    "stage": "win_value_v32",
+    "space_version": "v3.2",
+    "policy_kwargs": {
+      "d_model": 128,
+      "nhead": 4,
+      "num_layers": 2,
+      "dropout": 0.0,
+      "use_reachability_summary": false,
+      "use_relation_target_keys": false,
+      "use_source_conditioned_targets": false
+    },
+    "init": "checkpoints_for_training/bc_v31.pt",
+    "init_result": {
+      "missing": [
+        "win_value_net.0.weight",
+        "win_value_net.0.bias",
+        "win_value_net.2.weight",
+        "win_value_net.2.bias"
+      ],
+      "unexpected": []
+    },
+    "train_scope": "head",
+    "trainable_param_names": [
+      "win_value_net.0.weight",
+      "win_value_net.0.bias",
+      "win_value_net.2.weight",
+      "win_value_net.2.bias"
+    ],
+    "label_smoothing": 0.05,
+    "balance_outcome": true,
+    "val_mod": 1,
+    "epoch": 54,
+    "dataset": {
+      "rows": 2239697.0,
+      "train_rows": 2027964.0,
+      "val_rows": 211733.0,
+      "positive_rows": 1030399.0,
+      "train_positive_rows": 934237.0,
+      "val_positive_rows": 96162.0,
+      "min_step": 0.0,
+      "max_step": 498.0
+    },
+    "train_metrics": {
+      "loss": 0.37055903984539545,
+      "brier": 0.08414389193058014,
+      "ece": 0.04886610130965897,
+      "auc": 0.9579309636768703,
+      "acc": 0.8734188575339602,
+      "pred_mean": 0.4766857326030731,
+      "pred_std": 0.3638712167739868,
+      "positive_rate": 0.4606773098536266,
+      "n_rows": 2027964.0,
+      "n_batches": 268.0
+    },
+    "val_metrics": {
+      "loss": 0.38000806801173154,
+      "brier": 0.08604013919830322,
+      "ece": 0.04636608780661356,
+      "auc": 0.9548696485903442,
+      "acc": 0.8712009937043351,
+      "pred_mean": 0.4700832664966583,
+      "pred_std": 0.36342862248420715,
+      "positive_rate": 0.45416633212583774,
+      "n_rows": 211733.0,
+      "n_batches": 49.0
+    }
+  }
+}

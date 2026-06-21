@@ -1,0 +1,15 @@
+{
+  "policy_kwargs": {
+    "d_model": 128,
+    "nhead": 4,
+    "num_layers": 2,
+    "dropout": 0.0,
+    "use_reachability_summary": false,
+    "use_relation_target_keys": false,
+    "use_source_conditioned_targets": false
+  },
+  "epoch": 29,
+  "val_launch_loss": 0.1410176008939743,
+  "val_target_loss": 1.6221367120742798,
+  "v3_1": true
+}

@@ -1,0 +1,21 @@
+{
+  "all_rows_train": true,
+  "best_training_loss": 0.10277634859085083,
+  "elapsed_seconds": 20.677388668060303,
+  "epochs_completed": 500,
+  "experiment": "train_set_memorization",
+  "policy_kwargs": {
+    "d_model": 128,
+    "dropout": 0.0,
+    "nhead": 4,
+    "num_layers": 2,
+    "use_reachability_summary": false,
+    "use_relation_target_keys": false,
+    "use_source_conditioned_targets": false
+  },
+  "seed": 3101,
+  "source_shard": "C:\\Builds\\hackathon\\claws-orbit\\training_experiments\\bc_v31_memorization\\isaiah_2p_opening_sanity_200.npz",
+  "source_shard_sha256": "b805e44f314140d44f7d77b9e0dce185e6aaa1773b045074169d7132c2fbc342",
+  "v3_1": true,
+  "validation_split": null
+}

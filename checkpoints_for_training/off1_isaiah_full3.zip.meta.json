@@ -1,0 +1,18 @@
+{
+  "run_name": "off1_isaiah_full",
+  "generation": 3,
+  "phase_index": 2,
+  "phase_name": "Grinding Phase I",
+  "opponent_tag": "pool[v3_self_pool[k=0]]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": "both",
+  "total_timesteps": 5000000,
+  "checkpoint_kind": "final",
+  "anti_drizzle_lambda": 0.001,
+  "consolidation_coef": 0.1,
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3.py",
+  "space_version": "v3.1",
+  "obs_mode": "full"
+}
