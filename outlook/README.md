@@ -86,7 +86,9 @@ python -m outlook.outlook.exp_entity        # builds the dataset, trains, prints
 ```
 
 **First run builds and caches the tokenised dataset** (`outlook/data/cache/`,
-~10 min for 300 games); subsequent runs load the cache in ~1 s. Expected result
+~10 min for 300 games — the per-game tokenisation is fanned across all CPU cores,
+~2.7× on a 4-core box; pass `workers=` to `build_entity_dataset` to override).
+Subsequent runs load the cache in ~1 s. Expected result
 (300 top 4p games, by-game split) — the entity transformer with the physics prior
 is the first model to beat the GBDT plateau on ships:
 
@@ -151,8 +153,9 @@ Then, from the repo root, in priority order:
 python -m outlook.outlook.data.fetch --download --p4 1305
 
 # 2. THE OPEN LEVER — geometry-bias A/B at 1305 games (geo=0 vs geo=1).
-#    First call builds + caches the 1305 entity set (entity_4p_1305.npz,
-#    ~40 min, ~3 GB) before training; later calls reload it in seconds.
+#    First call builds + caches the 1305 entity set (entity_4p_1305.npz, ~3 GB)
+#    before training; the build is parallelised across cores (~40 min serial ->
+#    ~12 min on 4 cores, more on a bigger box); later calls reload it in seconds.
 #    stride=1 uses every window; drop to stride=2 if you want it faster.
 python -m outlook.outlook.exp_entity geo limit=1305 stride=1 epochs=40
 
@@ -173,10 +176,18 @@ test of whether the extra inductive bias finally pays for itself with enough
 data. If `cuda` isn't available, keep `stride=2`/`3` and a smaller
 `d_model`/`epochs` so the run fits.
 
-**On CPU speed / parallelism (this box and similar).** Don't expect process-level
-parallelism to help on a small box: PyTorch already runs the matmuls across *all*
-physical cores (intra-op threads = cores, 4 here), so launching geo=0 and geo=1
-at once just makes them contend for the same cores — no net win. Profiling showed
+**On CPU speed / parallelism (this box and similar).** The two phases behave
+oppositely:
+- **Cache build — parallelised, big win.** The per-game tokenisation (per-fleet
+  forward sim + group-I rollout for every step) is pure-Python and independent
+  per game, so `build_entity_dataset` fans games across a process pool
+  (`workers=`, default = all cores): ~2.7× on 4 cores, byte-identical to the
+  serial build, more on a bigger box. This is where multiprocessing actually pays.
+- **Training — already parallel, no further win.** PyTorch runs the matmuls across
+  *all* physical cores (intra-op threads = cores, 4 here), so launching geo=0 and
+  geo=1 at once just makes them contend for the same cores — no net win.
+
+Profiling showed
 the geo model's cost was **not** attention (~12 ms/call) but the O(B·N²) pairwise
 geometry MLP (the 96×96 entity-pair bias). Two changes cut the per-step cost
 ~1.5× (1480→930 ms at B=256) without changing the attention math:

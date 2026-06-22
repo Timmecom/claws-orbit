@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -133,7 +135,34 @@ def _cache(mode, n_files):
     return CACHE_DIR / f"entity_{mode}_{n_files}.npz"
 
 
-def build_entity_dataset(mode="4p", limit=None, use_cache=True) -> EntityData:
+def _process_game(f):
+    """Tokenise one replay -> (toks, ns, sfs, ys) arrays, or None if unusable.
+
+    Self-contained and picklable so the build can fan games out across
+    processes: every step runs the per-fleet forward sim + group-I rollout, the
+    pure-Python CPU cost that dominates the build, and games are independent.
+    """
+    replay = load_replay(f)
+    seats = assign_seats(replay)
+    if len(seats) < 4:
+        return None
+    owner2slot = {o: i for i, o in enumerate(seats)}
+    last = replay.num_steps - 1 - HORIZON
+    if last < MIN_DECISION_STEP:
+        return None
+    toks, ns, sfs, ys = [], [], [], []
+    for i in range(MIN_DECISION_STEP, last + 1):
+        ta, n, sf = _step_tokens(replay.steps[i], seats, owner2slot)
+        toks.append(ta); ns.append(n); sfs.append(sf)
+        ys.append(target_vector(replay.steps[i], replay.steps[i + HORIZON], seats))
+    if not toks:
+        return None
+    return (np.asarray(toks), np.asarray(ns, np.int64),
+            np.asarray(sfs), np.asarray(ys, np.float32))
+
+
+def build_entity_dataset(mode="4p", limit=None, use_cache=True,
+                         workers=None) -> EntityData:
     files = sorted((EPISODES_DIR / mode).glob("episode-*.json"))
     if limit:
         files = files[:limit]
@@ -143,25 +172,18 @@ def build_entity_dataset(mode="4p", limit=None, use_cache=True) -> EntityData:
         return EntityData(d["tok_tr"], d["n_tr"], d["sf_tr"], d["y_tr"],
                           d["tok_va"], d["n_va"], d["sf_va"], d["y_va"])
 
-    per_game = []
-    for f in files:
-        replay = load_replay(f)
-        seats = assign_seats(replay)
-        if len(seats) < 4:
-            continue
-        owner2slot = {o: i for i, o in enumerate(seats)}
-        n_steps = replay.num_steps
-        last = n_steps - 1 - HORIZON
-        if last < MIN_DECISION_STEP:
-            continue
-        toks, ns, sfs, ys = [], [], [], []
-        for i in range(MIN_DECISION_STEP, last + 1):
-            ta, n, sf = _step_tokens(replay.steps[i], seats, owner2slot)
-            toks.append(ta); ns.append(n); sfs.append(sf)
-            ys.append(target_vector(replay.steps[i], replay.steps[i + HORIZON], seats))
-        if toks:
-            per_game.append((np.asarray(toks), np.asarray(ns, np.int64),
-                             np.asarray(sfs), np.asarray(ys, np.float32)))
+    # Fan the per-game tokenisation across processes (each game is independent;
+    # ex.map preserves file order so the by-game split below stays reproducible).
+    if workers is None:
+        workers = max(1, os.cpu_count() or 1)
+    if workers == 1 or len(files) <= 1:
+        results = (_process_game(f) for f in files)
+    else:
+        # cap MKL/OMP threads per worker so N processes don't each grab all cores
+        os.environ.setdefault("OMP_NUM_THREADS", "1")
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            results = list(ex.map(_process_game, files, chunksize=4))
+    per_game = [r for r in results if r is not None]
 
     rng = np.random.default_rng(RANDOM_SEED)
     idx = rng.permutation(len(per_game))
