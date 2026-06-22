@@ -22,3 +22,4 @@
 {"agent":"state_curri_3_early4p_v1_ckpt_gen2_43997184_steps.zip","gen":2,"steps":43997184,"a_wins":21,"a_pct":"17.5%","b_wins":56,"b_pct":"46.7%","c_wins":19,"c_pct":"15.8%","d_wins":24,"d_pct":"20.0%","ties":0}
 {"agent":"state_curri_3_early4p_v1_ckpt_gen2_45997056_steps.zip","gen":2,"steps":45997056,"a_wins":4,"a_pct":"3.3%","b_wins":72,"b_pct":"60.0%","c_wins":16,"c_pct":"13.3%","d_wins":28,"d_pct":"23.3%","ties":0}
 {"agent":"state_curri_3_early4p_v1_ckpt_gen2_47996928_steps.zip","gen":2,"steps":47996928,"a_wins":0,"a_pct":"0.0%","b_wins":64,"b_pct":"53.3%","c_wins":20,"c_pct":"16.7%","d_wins":36,"d_pct":"30.0%","ties":0}
+{"agent":"state_curri_3_early4p_v1_ckpt_gen2_49996800_steps.zip","gen":2,"steps":49996800,"a_wins":5,"a_pct":"4.2%","b_wins":55,"b_pct":"45.8%","c_wins":16,"c_pct":"13.3%","d_wins":44,"d_pct":"36.7%","ties":0}

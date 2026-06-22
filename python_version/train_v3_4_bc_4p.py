@@ -548,6 +548,14 @@ PHASES: list[dict[str, Any]] = [
                     # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_7999488_steps.zip",
                     "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_15998976_steps.zip",
 
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_1999872_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_31997952_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_17998848_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_35997696_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_15998976_steps.zip",
+
+
+
 
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
                     "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
@@ -569,9 +577,9 @@ PHASES: list[dict[str, Any]] = [
         "beta": 0.05,
         "mix_opponents_per_episode": True,
         "target_kl": 0.0015,
-        "ent_coef": 0.0008,
+        "ent_coef": 0.0012,
         "ent_schedule": "cosine_cycle",
-        "final_ent_coef": 0.0002,
+        "final_ent_coef": 0.0005,
         "ent_cycles": 2,
         # "anti_drizzle_lambda": 0.004,
         # "consolidation_coef": 0.1
@@ -580,123 +588,82 @@ PHASES: list[dict[str, Any]] = [
         "notes":"""
         FOCUSING ON PRODUCER
 
-        STARTING FROM 12M - GEN 1
+        STARTING FROM 18M - GEN 6
         """,
         "name": "Grinding Phase III",
-        "gen_count": 0, # Promoted 12M ckpt
+        "gen_count": 2, # Promoted 14M ckpt
         "opponents": [
             {
                 "type": "self_pool",
                 "v2_models": V2_STRONG_OPPS,
                 "v2_weight": -0.1,
                 "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_55.zip",
+                    # "/rl/checkpoints/v3/stoke_testing_2_25.zip",
                     
-                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
 
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
                     "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
                     "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
 
                     
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
                     "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_22000000_steps.zip",
-                    
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_4000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_22000000_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_7999488_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen0_27998208_steps.zip",
+
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_13999104_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_7999488_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen1_15998976_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_1999872_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_31997952_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_17998848_steps.zip",
+                    # "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_35997696_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_15998976_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen2_49996800_steps.zip",
+
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen3_41997312_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen3_43997184_steps.zip",
+                    "/rl/checkpoints/v3/state_curri_3_early4p_v1_ckpt_gen3_15998976_steps.zip",
+
+
 
 
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
-                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
-                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
-                    "/checkpoints_for_training/off1_isaiah0.zip",
+                    # "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
+                    # "/checkpoints_for_training/off1_isaiah0.zip",
+
+                    # 2P Experts
+                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen6_1999872_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_a100_ckpt_gen0_121965840_steps.zip",
+
+                    
                 ],
-                "promoted_weight": 0.4,
-                "rust_rules": LEGENDARY_OPPS2,
-                "rust_rule_weight": 0.4,
-                "latest_weight": 0.2,
+                "promoted_weight": 0.2,
+                "rust_rules": LEGENDARY_OPPS,
+                "rust_rule_weight": 0.55,
+                "latest_weight": 0.25,
                 "recent_k": 0,
                 "recent_weight": 0.0,
             }
         ],
         "num_players": "both",
-        "p_2p": 0.85,
+        "p_2p": 0.05,
         "log_std_init": None,
-        "beta": 0.08,
-        "ent_coef": 0.0013,
+        "beta": 0.05,
         "mix_opponents_per_episode": True,
-        "target_kl": 0.0018,
-        # "anti_drizzle_lambda": 0.004,
-        # "consolidation_coef": 0.1
-    },
-    {
-        "notes":"""
-        FOCUSING ON PRODUCER
-
-        STARTING FROM 12M - GEN 1
-        """,
-        "name": "Grinding Phase IV",
-        "gen_count": 0, # Promoted 12M ckpt
-        "opponents": [
-            {
-                "type": "self_pool",
-                "v2_models": V2_STRONG_OPPS,
-                "v2_weight": -0.1,
-                "promoted_models": [
-                    "/rl/checkpoints/v3/stoke_testing_2_55.zip",
-                    
-                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen6_18000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_1_ckpt_gen7_4000000_steps.zip",
-
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_6499968_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_10499968_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_14499968_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_ckpt_gen0_20499968_steps.zip",
-
-                    
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_10000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen0_22000000_steps.zip",
-                    
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_4000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_22000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen1_12000000_steps.zip",
-
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_6000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_14000000_steps.zip",
-                    "/rl/checkpoints/v3/state_curri_3_early120_ckpt_gen2_16000000_steps.zip",
-
-
-                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_499968_steps.zip",
-                    "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_6999552_steps.zip",
-                    # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
-                    "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
-                    "/checkpoints_for_training/off1_isaiah0.zip",
-                ],
-                "promoted_weight": 0.4,
-                "rust_rules": LEGENDARY_OPPS2,
-                "rust_rule_weight": 0.4,
-                "latest_weight": 0.2,
-                "recent_k": 0,
-                "recent_weight": 0.0,
-            }
-        ],
-        "num_players": "both",
-        "p_2p": 0.9,
-        "log_std_init": None,
-        "beta": 0.08,
-        "ent_coef": 0.0013,
+        "target_kl": 0.0015,
+        "ent_coef": 0.0016,
         "ent_schedule": "cosine_cycle",
-        "final_ent_coef": 0.0002,
-        "ent_cycles": 5,
-        "mix_opponents_per_episode": True,
-        "target_kl": 0.0018,
+        "final_ent_coef": 0.0007,
+        "ent_cycles": 2,
         # "anti_drizzle_lambda": 0.004,
         # "consolidation_coef": 0.1
     },
@@ -3160,7 +3127,7 @@ def main() -> None:
     parser.add_argument("--start-gen", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=2048)
-    parser.add_argument("--learning-rate", type=float, default=3e-6)
+    parser.add_argument("--learning-rate", type=float, default=2e-6)
     parser.add_argument(
         "--lr-schedule",
         choices=("fixed", "flat", "linear", "cosine"),
@@ -3171,7 +3138,7 @@ def main() -> None:
     parser.add_argument(
         "--min-learning-rate",
         type=float,
-        default=1e-6,
+        default=7e-7,
         help="Final learning rate for --lr-schedule cosine. Default: 5e-6.",
     )
     parser.add_argument("--d-model", type=int, default=TRANSFORMER_KWARGS["d_model"])

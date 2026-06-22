@@ -59,6 +59,7 @@ training_experiments/
 experiments/
 tmp/
 train_crash*.log
+outlook/data/cache/*.npz
 
 # bleed_03h lead-solver investigation/analysis scripts
 test_agents_v1/miss_probe.py

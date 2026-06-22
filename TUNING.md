@@ -265,6 +265,10 @@ python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_
 
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen1_11999232_steps.zip --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 2
 
+python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen2_49996800_steps.zip --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 3
+
+python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen3_39997440_steps.zip --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 4
+
 ### OPenin
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen0_29998080_steps.zip --episode-horizon-min 75 --episode-horizon-max 125 --episode-horizon-full-prob 0.2 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 1
 
