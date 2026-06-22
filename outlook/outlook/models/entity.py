@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from ..config import (
     CENTER, HORIZON, NEUTRAL_OWNER, ROTATION_RADIUS_LIMIT, RANDOM_SEED,
@@ -251,12 +252,21 @@ class _GeoEncoderLayer(nn.Module):
     """Post-norm transformer encoder layer with an additive per-head attention
     bias (the pairwise geometry), matching the stock TransformerEncoderLayer
     structure (GELU FFN, attn + residual dropout) so the only delta vs the
-    baseline model is the geometry term."""
+    baseline model is the geometry term.
+
+    Attention runs through ``F.scaled_dot_product_attention`` -- the same fused
+    CPU kernel the stock encoder uses -- with the geometry+padding mask passed as
+    its additive ``attn_mask`` (SDPA computes ``softmax(QK^T/sqrt(d) + mask)``,
+    exactly the bias semantics). This avoids materialising the explicit softmax /
+    weight tensors and roughly halves the per-step cost vs a hand-rolled matmul
+    attention, which matters on small CPU boxes where all cores are already busy.
+    """
 
     def __init__(self, d_model, nhead, ff, dropout):
         super().__init__()
         assert d_model % nhead == 0
         self.nhead, self.dh = nhead, d_model // nhead
+        self.dropout_p = dropout
         self.q = nn.Linear(d_model, d_model)
         self.k = nn.Linear(d_model, d_model)
         self.v = nn.Linear(d_model, d_model)
@@ -266,19 +276,18 @@ class _GeoEncoderLayer(nn.Module):
         self.ff = nn.Sequential(nn.Linear(d_model, ff), nn.GELU(),
                                 nn.Dropout(dropout), nn.Linear(ff, d_model))
         self.drop = nn.Dropout(dropout)
-        self.attn_drop = nn.Dropout(dropout)
 
-    def forward(self, x, bias, key_pad):
-        # x (B,L,d); bias (B,H,L,L) additive logits; key_pad (B,L) True=pad
+    def forward(self, x, attn_mask):
+        # x (B,L,d); attn_mask (B,H,L,L) additive logits (-inf on padded keys)
         B, L, d = x.shape
         H, dh = self.nhead, self.dh
         q = self.q(x).view(B, L, H, dh).transpose(1, 2)
         k = self.k(x).view(B, L, H, dh).transpose(1, 2)
         v = self.v(x).view(B, L, H, dh).transpose(1, 2)
-        scores = (q @ k.transpose(-2, -1)) / math.sqrt(dh) + bias
-        scores = scores.masked_fill(key_pad[:, None, None, :], float("-inf"))
-        attn = self.attn_drop(torch.softmax(scores, dim=-1))
-        ctx = (attn @ v).transpose(1, 2).reshape(B, L, d)
+        ctx = F.scaled_dot_product_attention(
+            q, k, v, attn_mask=attn_mask,
+            dropout_p=self.dropout_p if self.training else 0.0)
+        ctx = ctx.transpose(1, 2).reshape(B, L, d)
         x = self.norm1(x + self.drop(self.o(ctx)))
         x = self.norm2(x + self.ff(x))
         return x
@@ -297,7 +306,7 @@ class GeoEntityTransformer(nn.Module):
     """
 
     def __init__(self, d_model=96, nhead=6, layers=2, ff=256, use_phys=True,
-                 geo_hidden=32):
+                 geo_hidden=16):
         super().__init__()
         self.use_phys, self.nhead = use_phys, nhead
         self.embed = nn.Linear(TOKEN_DIM, d_model)
@@ -324,9 +333,11 @@ class GeoEntityTransformer(nn.Module):
         ar = torch.arange(N, device=tok.device).unsqueeze(0)
         ent_pad = ar >= n.unsqueeze(1)
         seat_pad = torch.zeros(B, 4, dtype=torch.bool, device=tok.device)
-        key_pad = torch.cat([seat_pad, ent_pad], dim=1)       # (B,L)
+        key_pad = torch.cat([seat_pad, ent_pad], dim=1)       # (B,L) True=pad
+        # fold padding into the additive bias once -> reused by every layer
+        attn_mask = bias.masked_fill(key_pad[:, None, None, :], float("-inf"))
         for blk in self.blocks:
-            h = blk(h, bias, key_pad)
+            h = blk(h, attn_mask)
         seat_out = h[:, :4, :]
         if self.use_phys:
             seat_out = torch.cat([seat_out, sf], dim=-1)

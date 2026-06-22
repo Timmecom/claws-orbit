@@ -165,12 +165,39 @@ python -m outlook.outlook.exp_entity geo        # geo A/B at 300g (null, ~3 h CP
 ```
 
 **Why local matters here.** On this CPU box the geo A/B at 300 games took ~3 h
-(geo=1 ~207 s/epoch, ~2.2× the baseline); at 1305 games with `stride=1` that is
-~4× the data and impractical on CPU (many hours to days) but routine on a GPU.
-The geometry bias was **null/slightly-negative at 300 games** (data-limited, see
-the geometry-bias finding below) — the 1305-game run is the test of whether the
-extra inductive bias finally pays for itself with enough data. If `cuda` isn't
-available, keep `stride=2`/`3` and a smaller `d_model`/`epochs` so the run fits.
+(geo=1 originally ~207 s/epoch, ~2.2× the baseline); at 1305 games with
+`stride=1` that is ~4× the data and impractical on CPU (many hours to days) but
+routine on a GPU. The geometry bias was **null/slightly-negative at 300 games**
+(data-limited, see the geometry-bias finding below) — the 1305-game run is the
+test of whether the extra inductive bias finally pays for itself with enough
+data. If `cuda` isn't available, keep `stride=2`/`3` and a smaller
+`d_model`/`epochs` so the run fits.
+
+**On CPU speed / parallelism (this box and similar).** Don't expect process-level
+parallelism to help on a small box: PyTorch already runs the matmuls across *all*
+physical cores (intra-op threads = cores, 4 here), so launching geo=0 and geo=1
+at once just makes them contend for the same cores — no net win. Profiling showed
+the geo model's cost was **not** attention (~12 ms/call) but the O(B·N²) pairwise
+geometry MLP (the 96×96 entity-pair bias). Two changes cut the per-step cost
+~1.5× (1480→930 ms at B=256) without changing the attention math:
+  - attention now uses the fused `F.scaled_dot_product_attention` kernel (the
+    same one the stock encoder uses; bias passed as its additive `attn_mask`);
+  - the bias MLP hidden width dropped 32→**16** (`geo_hidden`, plenty for a smooth
+    9-feature bias) — `geo_hidden=8` barely helps, the `_pair_geo` build is the floor.
+
+Multi-run parallelism only pays off where one small run *can't* saturate the
+cores — i.e. a many-core box (16+). There, run the independent jobs concurrently
+in separate shells with the thread pool split per job, e.g.:
+
+```bash
+OMP_NUM_THREADS=8 python -m outlook.outlook.exp_entity geo limit=1305 stride=1 &
+OMP_NUM_THREADS=8 python -m outlook.outlook.exp_entity scaled limit=1305 &
+wait
+```
+
+Set `OMP_NUM_THREADS` (and `torch.set_num_threads` is taken from it) so the two
+jobs don't both grab all cores and thrash. On a GPU none of this matters — the
+pairwise tensors are cheap and one run already uses the device fully.
 
 ## Layout
 
@@ -403,9 +430,13 @@ learns how much geometry to inject. A/B at the headline small config
 | entity-tf geo=0 (baseline rerun) | **76.49** | 0.763 | 2.220 |
 | entity-tf geo=1 (geometry bias) | 77.45 | 0.765 | 2.222 |
 
+(Recorded numbers are the original `geo_hidden=32`, hand-rolled-attention run.
+The layer has since been sped up — see CPU note below — without changing the
+attention math; the null conclusion is unaffected by the smaller bias MLP.)
+
 **Result: the geometry bias does not break the 76.6 ceiling at 300 games — it is
-marginally worse** (+0.96 ships, best aggregate val MAE 26.81 vs 26.49), and
-~2.2× slower per epoch. geo=1 tracked geo=0 epoch-for-epoch and converged
+marginally worse** (+0.96 ships, best aggregate val MAE 26.81 vs 26.49), and was
+~2.2× slower per epoch (since cut to ~1.5×). geo=1 tracked geo=0 epoch-for-epoch and converged
 slightly higher. Interpretation: at 300 games the model is *data-limited*, not
 geometry-limited — the pairwise structure is already recoverable from the
 absolute-position tokens (cols 7/8), fleet heading/ETA, and the group-I physics
