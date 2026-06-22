@@ -128,6 +128,50 @@ python -m outlook.outlook.exp_entity geo
 Most experiment modules take an optional `limit`/games argument in their `main()`
 and reuse the same by-game-split cache.
 
+## Heavy runs — run these locally (not in the web container)
+
+The hosted CPU container is reclaimed on idle, so the long runs (full 1305-game
+builds, the 1305-game geometry-bias lever) get killed mid-training. Run them on
+your own machine, where the session won't be reclaimed and you can use a GPU.
+
+**GPU is auto-detected** — `train_entity` picks `cuda` whenever it's available
+(`models/entity.py`), no flag needed. To use it, install the CUDA torch build
+instead of the CPU wheel from `requirements.txt`:
+
+```bash
+pip install -r outlook/requirements.txt          # numpy, lightgbm, torch (cpu)
+pip install --force-reinstall torch --index-url https://download.pytorch.org/whl/cu121
+python -c "import torch; print(torch.cuda.is_available())"   # expect True
+```
+
+Then, from the repo root, in priority order:
+
+```bash
+# 1. fetch the full 1305-game 4p set (~1.4 GB zip, one-time)
+python -m outlook.outlook.data.fetch --download --p4 1305
+
+# 2. THE OPEN LEVER — geometry-bias A/B at 1305 games (geo=0 vs geo=1).
+#    First call builds + caches the 1305 entity set (entity_4p_1305.npz,
+#    ~40 min, ~3 GB) before training; later calls reload it in seconds.
+#    stride=1 uses every window; drop to stride=2 if you want it faster.
+python -m outlook.outlook.exp_entity geo limit=1305 stride=1 epochs=40
+
+# 3. larger-capacity entity-tf at 1305 games (phys prior, single run)
+python -m outlook.outlook.exp_entity scaled limit=1305 d_model=256 layers=4 stride=1 epochs=50
+
+# (sanity, fast) reproduce the 300-game numbers first if you want a baseline
+python -m outlook.outlook.exp_entity            # headline phys=0/1
+python -m outlook.outlook.exp_entity geo        # geo A/B at 300g (null, ~3 h CPU)
+```
+
+**Why local matters here.** On this CPU box the geo A/B at 300 games took ~3 h
+(geo=1 ~207 s/epoch, ~2.2× the baseline); at 1305 games with `stride=1` that is
+~4× the data and impractical on CPU (many hours to days) but routine on a GPU.
+The geometry bias was **null/slightly-negative at 300 games** (data-limited, see
+the geometry-bias finding below) — the 1305-game run is the test of whether the
+extra inductive bias finally pays for itself with enough data. If `cuda` isn't
+available, keep `stride=2`/`3` and a smaller `d_model`/`epochs` so the run fits.
+
 ## Layout
 
 ```
