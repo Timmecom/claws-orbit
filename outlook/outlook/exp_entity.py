@@ -12,7 +12,12 @@ import time
 
 import numpy as np
 
-from .models.entity import build_entity_dataset, train_entity
+# IMPORTANT: import the cache builder from the torch-free module. On Windows,
+# multiprocessing 'spawn' re-imports THIS module in every build worker; if that
+# import pulled in torch (via models.entity), all workers would load CUDA at once
+# and exhaust the page file (WinError 1455). train_entity (torch) is imported
+# lazily inside the run functions, in the parent only, after the build.
+from .models.entity_tokens import build_entity_dataset
 
 _KIND = ("ships", "planets", "prod")
 
@@ -25,6 +30,7 @@ def _per_kind(y_raw, pred_raw):
 def main(limit: int = 300):
     t = time.time()
     data = build_entity_dataset("4p", limit=limit)
+    from .models.entity import train_entity  # torch import deferred to parent
     print(f"games-data built in {time.time()-t:.0f}s  train={data.tok_tr.shape} "
           f"val={data.tok_va.shape}\n", flush=True)
 
@@ -55,10 +61,11 @@ def main(limit: int = 300):
 
 
 def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
-           batch=512, lr=8e-4, patience=8):
+           batch=512, lr=8e-4, patience=8, workers=None):
     """Single phys=True run at a larger config to push ships lower."""
     t = time.time()
-    data = build_entity_dataset("4p", limit=limit)
+    data = build_entity_dataset("4p", limit=limit, workers=workers)
+    from .models.entity import train_entity  # torch import deferred to parent
     print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
           f"stride={stride} epochs={epochs} games={limit}", flush=True)
     print(f"  RESULT gbdt +E+F+G+I (ref)  ships    81.04  (entity-tf small 76.58)", flush=True)
@@ -71,14 +78,15 @@ def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
 
 
 def geo(limit=300, d_model=96, layers=2, nhead=6, stride=3, epochs=30,
-        batch=256, lr=1e-3, patience=6):
+        batch=256, lr=1e-3, patience=6, workers=None):
     """A/B the pairwise-geometry attention bias against the headline small config.
 
     Same hyper-parameters as ``main``'s phys=True run so the only delta is the
     relative-position geometry bias inside attention. Reports both next to the
     76.58 baseline. Usage: python -m outlook.outlook.exp_entity geo
     """
-    data = build_entity_dataset("4p", limit=limit)
+    data = build_entity_dataset("4p", limit=limit, workers=workers)
+    from .models.entity import train_entity  # torch import deferred to parent
     print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
           f"stride={stride} epochs={epochs} games={limit}", flush=True)
     print(f"  RESULT gbdt +E+F+G+I (ref)   ships    81.04", flush=True)
