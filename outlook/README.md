@@ -15,7 +15,9 @@ for the state `15` steps ahead (`i+15`), each player's **net gain** in:
 - **production** — sum of owned-planet production
 
 Targets are rescaled toward `[-1, 1]`. **4-player model = 12 outputs**
-(4 seats × 3), 2-player = 6. We focus on **4p first**.
+(4 seats × 3), 2-player = 6. 4p is the primary focus; the entity-set transformer
+also runs on **2p** (`exp_entity geo mode=2p`), where the geometry-bias
+architecture is a clear win (see findings).
 
 ## Frozen decisions
 
@@ -424,7 +426,7 @@ Findings:
   the real lever is more *games* (1305), not more parameters — and not relative-
   position attention either (tested below, null at 300g).
 
-### Architecture: pairwise-geometry attention bias (relative-position) — null at 300g
+### Architecture: pairwise-geometry attention bias (relative-position) — null at 300g (4p)
 `GeoEntityTransformer` (`models/entity.py`) feeds the pairwise planet/fleet
 geometry into attention as a learned per-head additive bias (T5-style relative
 position, specialised to combat): a small MLP over 9 features per entity-pair —
@@ -457,7 +459,31 @@ to fit on a fixed dataset. Consistent with the capacity-scaling null above: at
 `use_geo` flag for the one test that could still move it — **1305 games**, where
 the extra inductive bias has enough data to pay for itself (not run here: ~2.2×
 epoch cost over ~4× data is a multi-hour CPU run, and this container is reclaimed
-on idle — needs a kept-alive session or GPU).
+on idle — needs a kept-alive session or GPU). **Note: this null is 4p-specific —
+on 2p the same bias is a clear win (next section).**
+
+### 2p: the geometry bias is a clear win (unlike 4p)
+Running the identical A/B on **2-player** (`exp_entity geo mode=2p limit=300`,
+same d=96 L=2 stride=3 config) tells the opposite story. Absolute MAE is not
+comparable to 4p (different target, different val split), so the table reports
+skill vs the predict-zero baseline (the comparable metric):
+
+| model | ships | planets | prod | skill: ships / planets / prod |
+|---|---|---|---|---|
+| zero baseline | 234.36 | 1.714 | 4.863 | — |
+| entity-tf geo=0 | 97.54 | 1.043 | 2.888 | 58% / 39% / 41% |
+| **entity-tf geo=1** | **93.19** | **0.999** | **2.780** | **60% / 42% / 43%** |
+
+**The geometry bias beats the baseline on all three 2p targets** (ships −4.6%,
+planets −4.2%, prod −3.7%), and it pulled ahead from the lowest epochs — not a
+noise-level tie. Why 2p and not 4p: with two players the board is a head-to-head
+contest where the pairwise *who-is-aimed-at-whom* geometry is close to decisive,
+whereas in the 4-way game per-seat aggregates already capture most of the
+structure and the launch-targeting residual (the dominant 4p error) is set by
+opponent choices the geometry can't see. So the relative-position bias is a
+**mode-dependent** lever: redundant in 4p-300g, genuinely useful in 2p. (Build
+parallelised across 4 cores: 300 2p games tokenised in 196 s; geo=0 ~57 s/epoch,
+geo=1 ~95 s/epoch.)
 - Infra note: CPU-only, and the remote container is reclaimed on idle — two
   multi-hour background runs were killed mid-training. Long runs need either a
   kept-alive session or (better) a GPU; otherwise keep runs short and cached.
