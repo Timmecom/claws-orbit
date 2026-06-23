@@ -1,0 +1,42 @@
+{
+  "run_name": "state_curri_3_early120_a100_",
+  "generation": 0,
+  "phase_index": 0,
+  "phase_name": "Grinding Phase V",
+  "opponent_tag": "pool[v3_self_pool[k=0]]",
+  "opponent_mode": "mixed_phase_pool",
+  "learner_seat_mode": "fixed_0",
+  "num_players": "both",
+  "total_timesteps": 81977040,
+  "checkpoint_kind": "periodic",
+  "anti_drizzle_lambda": 0.0,
+  "consolidation_coef": 0.0,
+  "ent_coef": 0.0013,
+  "ent_schedule": "cosine_cycle",
+  "final_ent_coef": 0.0003,
+  "ent_cycles": null,
+  "recommended_policy_mode": "stochastic",
+  "source": "python_version/train_v3.py",
+  "space_version": "v3.1",
+  "obs_mode": "full",
+  "state_curriculum": {
+    "enabled": true,
+    "buffer_size": 50000,
+    "curriculum_frac": 0.05,
+    "warmup_steps": 1000000,
+    "priority_alpha": 0.4,
+    "priority_signal": "abs_gae_mean",
+    "min_step": 0,
+    "max_step": null,
+    "seed": 20260604,
+    "load_path": null,
+    "save_path": null
+  },
+  "episode_horizon": {
+    "enabled": true,
+    "min": 150,
+    "max": 200,
+    "full_game_probability": 0.2,
+    "seed": 20260614
+  }
+}
