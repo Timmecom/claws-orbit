@@ -25,7 +25,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .entity_tokens import (  # re-exported: torch-free tokeniser + cache builder
-    TOKEN_DIM, SEAT_FEAT_DIM, _KIND_BASE, EntityData,
+    TOKEN_DIM, SEAT_FEAT_DIM, AUX_DIM, _KIND_BASE, EntityData,
     build_entity_dataset, _step_tokens, _build_one_game, _default_workers,
 )
 
@@ -33,12 +33,18 @@ SHIPS_JOINT = 600.0
 GEO_DIM = 9         # pairwise-geometry features fed into the attention-bias MLP
 
 
+def _aux_head(d_model, aux_dim):
+    return nn.Sequential(nn.Linear(d_model, d_model // 2), nn.GELU(),
+                         nn.Linear(d_model // 2, aux_dim))
+
+
 class EntityTransformer(nn.Module):
     def __init__(self, d_model=128, nhead=8, layers=3, ff=256, use_phys=True,
-                 n_seats=4):
+                 n_seats=4, aux_dim=0):
         super().__init__()
         self.use_phys = use_phys
         self.n_seats = n_seats
+        self.aux_dim = aux_dim
         self.embed = nn.Linear(TOKEN_DIM, d_model)
         self.seat_q = nn.Parameter(torch.randn(n_seats, d_model) * 0.02)
         enc = nn.TransformerEncoderLayer(d_model, nhead, ff, dropout=0.1,
@@ -47,8 +53,9 @@ class EntityTransformer(nn.Module):
         head_in = d_model + (SEAT_FEAT_DIM if use_phys else 0)
         self.head = nn.Sequential(nn.Linear(head_in, d_model), nn.GELU(),
                                   nn.Dropout(0.1), nn.Linear(d_model, 3))
+        self.aux_head = _aux_head(d_model, aux_dim) if aux_dim else None
 
-    def forward(self, tok, n, sf):
+    def forward(self, tok, n, sf, return_aux=False):
         B = tok.shape[0]
         S = self.n_seats
         x = self.embed(tok)                                   # (B,N,d)
@@ -62,7 +69,10 @@ class EntityTransformer(nn.Module):
         seat_out = h[:, :S, :]                                # (B,S,d)
         if self.use_phys:
             seat_out = torch.cat([seat_out, sf], dim=-1)
-        return self.head(seat_out).reshape(B, S * 3)          # (B,S,3)->(B,3S)
+        main = self.head(seat_out).reshape(B, S * 3)          # (B,S,3)->(B,3S)
+        if return_aux and self.aux_head is not None:
+            return main, self.aux_head(h[:, S:, :])           # (B,N,aux_dim)
+        return main
 
 
 def _pair_geo(tok: torch.Tensor) -> torch.Tensor:
@@ -160,10 +170,11 @@ class GeoEntityTransformer(nn.Module):
     """
 
     def __init__(self, d_model=96, nhead=6, layers=2, ff=256, use_phys=True,
-                 geo_hidden=16, n_seats=4):
+                 geo_hidden=16, n_seats=4, aux_dim=0):
         super().__init__()
         self.use_phys, self.nhead = use_phys, nhead
         self.n_seats = n_seats
+        self.aux_dim = aux_dim
         self.embed = nn.Linear(TOKEN_DIM, d_model)
         self.seat_q = nn.Parameter(torch.randn(n_seats, d_model) * 0.02)
         self.blocks = nn.ModuleList(
@@ -175,8 +186,9 @@ class GeoEntityTransformer(nn.Module):
         head_in = d_model + (SEAT_FEAT_DIM if use_phys else 0)
         self.head = nn.Sequential(nn.Linear(head_in, d_model), nn.GELU(),
                                   nn.Dropout(0.1), nn.Linear(d_model, 3))
+        self.aux_head = _aux_head(d_model, aux_dim) if aux_dim else None
 
-    def forward(self, tok, n, sf):
+    def forward(self, tok, n, sf, return_aux=False):
         B, N, _ = tok.shape
         S = self.n_seats
         L = N + S
@@ -197,7 +209,10 @@ class GeoEntityTransformer(nn.Module):
         seat_out = h[:, :S, :]
         if self.use_phys:
             seat_out = torch.cat([seat_out, sf], dim=-1)
-        return self.head(seat_out).reshape(B, S * 3)
+        main = self.head(seat_out).reshape(B, S * 3)
+        if return_aux and self.aux_head is not None:
+            return main, self.aux_head(h[:, S:, :])           # (B,N,aux_dim)
+        return main
 
 
 def _raw_scales(n_out=12):
@@ -206,12 +221,14 @@ def _raw_scales(n_out=12):
 
 def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
                  patience=10, d_model=128, layers=3, nhead=8, use_phys=True, seed=0,
-                 verbose=True, train_stride=1, use_geo=False):
+                 verbose=True, train_stride=1, use_geo=False, aux_weight=0.0):
     torch.manual_seed(seed); np.random.seed(seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     n_out = data.y_tr.shape[1]                           # 3*n_seats (12 4p, 6 2p)
     n_seats = n_out // 3
     raw = _raw_scales(n_out)                              # base-scaled -> raw deltas
+    use_aux = aux_weight > 0.0 and data.aux_tr is not None
+    aux_dim = AUX_DIM if use_aux else 0
 
     # --- targets in RAW units, then standardise each of the n_out columns to unit
     #     variance so ships/planets/production contribute equally to the loss
@@ -232,8 +249,19 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
     tok_va, sf_va = T(data.tok_va), T(data.sf_va)
     n_va = torch.tensor(data.n_va, device=dev)
 
+    if use_aux:
+        # standardise the per-planet launch labels (log1p tames the heavy tail),
+        # supervised only on real planet tokens via a mask
+        a_tr = np.log1p(data.aux_tr[sl]); a_mu = a_tr.reshape(-1, AUX_DIM).mean(0)
+        a_sd = a_tr.reshape(-1, AUX_DIM).std(0); a_sd[a_sd < 1e-6] = 1.0
+        aux_tr = T((a_tr - a_mu) / a_sd)
+        # planet-token mask: is_planet (col 0) and not padded
+        pj = torch.arange(tok_tr.shape[1], device=dev).unsqueeze(0)
+        pmask_tr = (tok_tr[:, :, 0] > 0.5) & (pj < n_tr.unsqueeze(1))
+
     cls = GeoEntityTransformer if use_geo else EntityTransformer
-    model = cls(d_model, nhead, layers, use_phys=use_phys, n_seats=n_seats).to(dev)
+    model = cls(d_model, nhead, layers, use_phys=use_phys, n_seats=n_seats,
+                aux_dim=aux_dim).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
     loss_fn = nn.HuberLoss(delta=1.0)
     N = tok_tr.shape[0]
@@ -244,8 +272,15 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
         for s in range(0, N, batch):
             idx = perm[s:s + batch]
             opt.zero_grad()
-            out = model(tok_tr[idx], n_tr[idx], sf_tr[idx])
-            loss = loss_fn(out, y_tr[idx])
+            if use_aux:
+                out, aux_pred = model(tok_tr[idx], n_tr[idx], sf_tr[idx], return_aux=True)
+                loss = loss_fn(out, y_tr[idx])
+                m = pmask_tr[idx]
+                if m.any():
+                    loss = loss + aux_weight * loss_fn(aux_pred[m], aux_tr[idx][m])
+            else:
+                out = model(tok_tr[idx], n_tr[idx], sf_tr[idx])
+                loss = loss_fn(out, y_tr[idx])
             loss.backward(); opt.step()
         model.eval()
         with torch.no_grad():
