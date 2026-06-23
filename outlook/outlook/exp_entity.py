@@ -124,6 +124,38 @@ def geo(limit=300, d_model=96, layers=2, nhead=6, stride=3, epochs=30,
         print(f"{name:22s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}{sk}")
 
 
+def push(limit=300, d_model=96, layers=2, nhead=6, stride=1, epochs=50,
+         batch=256, lr=1e-3, patience=8, workers=None, mode="2p", use_geo=1,
+         use_phys=1):
+    """Train a SINGLE geo entity-tf at a strong config and report skill vs zero.
+
+    For driving one mode's skill as far as it goes without paying for the geo=0
+    baseline each run. Usage:
+        python -m outlook.outlook.exp_entity push mode=2p stride=1 d_model=128 \
+            layers=3 nhead=8 epochs=50
+    """
+    data = build_entity_dataset(mode, limit=limit, workers=workers)
+    from .models.entity import train_entity  # torch import deferred to parent
+    z = _zero_baseline(data)
+    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | mode={mode} d={d_model} "
+          f"L={layers} h={nhead} stride={stride} epochs={epochs} geo={use_geo} "
+          f"phys={use_phys} games={limit}", flush=True)
+    print(f"  zero baseline  ships {z['ships']:8.2f}  planets {z['planets']:.3f}  "
+          f"prod {z['prod']:.3f}", flush=True)
+    t = time.time()
+    pred, yraw = train_entity(data, use_phys=bool(use_phys), use_geo=bool(use_geo),
+                              epochs=epochs, batch=batch, lr=lr, d_model=d_model,
+                              layers=layers, nhead=nhead, patience=patience,
+                              train_stride=stride)
+    k = _per_kind(yraw, pred)
+    sk = (f"ships {100*(1-k['ships']/z['ships']):.1f}%  "
+          f"planets {100*(1-k['planets']/z['planets']):.1f}%  "
+          f"prod {100*(1-k['prod']/z['prod']):.1f}%")
+    print(f"  RESULT push ships {k['ships']:8.2f}  planets {k['planets']:.3f}  "
+          f"prod {k['prod']:.3f}  ({time.time()-t:.0f}s)", flush=True)
+    print(f"  SKILL  {sk}", flush=True)
+
+
 def _coerce(v):
     """CLI value -> int / float / str (so mode=2p survives, stride=2 -> int)."""
     try:
@@ -138,7 +170,7 @@ def _coerce(v):
 
 if __name__ == "__main__":
     import sys
-    fns = {"scaled": scaled, "geo": geo}
+    fns = {"scaled": scaled, "geo": geo, "push": push}
     if len(sys.argv) > 1 and sys.argv[1] in fns:
         kw = dict(a.split("=") for a in sys.argv[2:])
         fns[sys.argv[1]](**{k: _coerce(v) for k, v in kw.items()})
