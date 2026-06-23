@@ -525,6 +525,24 @@ present doesn't already imply. **The dominant lever is more games** (4p:
 `push ... aux_weight=`, to be re-tested at 1305+ games where the aux signal has
 the data to pay off. Getting *well past 80%* at 300 games is not supported by the
 data.
+
+#### 2p data scaling: 300 → 1305 games breaks the ceiling (60% → 69% ship skill)
+The 300-game ceiling is informational, not a model limit — adding games lifts it,
+exactly as on 4p. `push mode=2p limit=1305 stride=2 d96/L2 aux_weight=0.2` (same
+small config + Phase-1 head; zero baseline ships 240.2, comparable to 300's 234):
+
+| games | ship MAE | ship skill | planets skill | prod skill |
+|---|---|---|---|---|
+| 300 (best) | 92.4 | ~60% | ~44% | ~45% |
+| **1305** | **74.63** | **68.9%** | **46.3%** | **47.7%** |
+
+**Ship skill 60% → 69%** (MAE 92→75, ~19% error cut) from 4.35× the games — the
+same data-scaling story as 4p (37%→55% over 300→1305). Planets/production also
+improved. So the path past 75–80% is *more games* (2192 2p games exist in the
+dataset; 4p-scaling kept climbing to 3642), not more parameters at 300. Note:
+on this 4-core CPU box the 1305 run was ~9 min/epoch and the first attempt was
+killed mid-train (OOM/idle-reclaim) — the cache persists, so it resumed straight
+to training. Heavier 2p scaling belongs on a GPU / kept-alive box.
 - Infra note: CPU-only, and the remote container is reclaimed on idle — two
   multi-hour background runs were killed mid-training. Long runs need either a
   kept-alive session or (better) a GPU; otherwise keep runs short and cached.
