@@ -501,20 +501,30 @@ Driving geo=1 harder to break past 60% skill (`exp_entity push mode=2p`):
 | entity geo=1, stride=3, d96/L2 | 93.19 | 60.0% |
 | entity geo=1, stride=1 (3× data), d96/L2 | 92.48 | 60.5% |
 | entity geo=1, stride=1, d128/L3/8-head | 91.72 | 60.9% |
+| + Phase-1 launch-targeting aux, w=0.5 | 93.29 | 60.2% |
+| + Phase-1 launch-targeting aux, w=0.2 | 92.44 | 60.6% |
 
-**Both levers are spent.** Tripling the training data (stride 3→1) bought +0.5%
-skill; nearly doubling capacity bought +0.4% more — *and the bigger model overfit*
-(best val at epoch 3, then val ship MAE climbed back to ~98). Three different
-setups — a tuned GBDT, the small transformer, and a 2× transformer — all converge
-to **~91–95 ship MAE (~60% skill)** and **~42–45% on planets/production**. That
-convergence across model classes, plus capacity *hurting* generalisation, is the
-signature of an **information ceiling at 300 games**, not a modelling gap. Present
-state + the group-I rollout simply do not contain more than ~60% of the 15-step
-ship-delta signal at this data scale. Getting *well past* this needs (a) **many
-more games** — 4p data-scaling took ship skill 37%→55% from 300→1305, so 2p at
-1305+ is the dominant lever — or (b) the **near-term launch-targeting** signal
-(Phase 1), the only present-unobservable variance the analysis says is
-recoverable. More parameters or epochs at 300 games do not.
+**Every lever is spent — this is an information ceiling at 300 games, not a
+modelling gap.** Tripling the training data (stride 3→1) bought +0.5% skill;
+nearly doubling capacity bought +0.4% more *and overfit* (best val at epoch 3,
+then val ship MAE climbed back to ~98); and the **Phase-1 launch-targeting
+auxiliary head** (per-planet near-term incoming friendly/enemy ships, the signal
+the analysis says drives ship-delta) was **neutral** — w=0.2 matched the baseline
+(92.44 vs 92.48), w=0.5 slightly hurt (capacity competition). Six setups across
+two model classes, two data scales, two capacities and two aux weights all
+converge to **~91–95 ship MAE (~60% skill)** / **~42–45% planets-prod**. Present
+state + the group-I rollout contain ~60% of the 15-step ship-delta signal at 300
+games, full stop.
+
+Why Phase-1 doesn't break it (yet): the 4p oracle decomposition showed it was the
+*oracle* (true) near-term targeting that recovered the gap — *learned* targeting
+plateaued. The aux head learns targeting, so at 300 games it hits the same wall:
+too little data to learn the launch-targeting map well enough to add signal the
+present doesn't already imply. **The dominant lever is more games** (4p:
+37%→55% ship skill over 300→1305). Phase-1 is built and retained behind
+`push ... aux_weight=`, to be re-tested at 1305+ games where the aux signal has
+the data to pay off. Getting *well past 80%* at 300 games is not supported by the
+data.
 - Infra note: CPU-only, and the remote container is reclaimed on idle — two
   multi-hour background runs were killed mid-training. Long runs need either a
   kept-alive session or (better) a GPU; otherwise keep runs short and cached.
