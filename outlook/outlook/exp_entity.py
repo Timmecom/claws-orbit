@@ -23,21 +23,31 @@ _KIND = ("ships", "planets", "prod")
 
 
 def _per_kind(y_raw, pred_raw):
+    """Per-kind MAE averaged over seats. Works for any seat count (12 or 6)."""
+    n_out = y_raw.shape[1]
     mae = np.abs(pred_raw - y_raw).mean(axis=0)
-    return {_KIND[k]: float(np.mean(mae[range(k, 12, 3)])) for k in range(3)}
+    return {_KIND[k]: float(np.mean(mae[range(k, n_out, 3)])) for k in range(3)}
 
 
-def main(limit: int = 300):
+def _zero_baseline(data):
+    """Predict-zero per-kind MAE in raw units -- the only metric comparable across
+    modes / data scales (absolute MAE moves with the by-game val split)."""
+    n_out = data.y_va.shape[1]
+    scale = np.array([200, 5, 15] * (n_out // 3), float)
+    return _per_kind(data.y_va * scale, np.zeros_like(data.y_va))
+
+
+def main(limit: int = 300, mode: str = "4p"):
     t = time.time()
-    data = build_entity_dataset("4p", limit=limit)
+    data = build_entity_dataset(mode, limit=limit)
     from .models.entity import train_entity  # torch import deferred to parent
-    print(f"games-data built in {time.time()-t:.0f}s  train={data.tok_tr.shape} "
-          f"val={data.tok_va.shape}\n", flush=True)
+    print(f"games-data built in {time.time()-t:.0f}s  mode={mode} "
+          f"train={data.tok_tr.shape} val={data.tok_va.shape}\n", flush=True)
 
-    rows = [("zero", _per_kind(data.y_va * np.array([200,5,15]*4, float),
-                               np.zeros_like(data.y_va)))]
-    # reference plateau from prior ablations
-    rows.append(("gbdt +E+F+G+I (ref)", {"ships": 81.04, "planets": 0.729, "prod": 2.122}))
+    rows = [("zero", _zero_baseline(data))]
+    # reference plateau from prior ablations (4p, container split only)
+    if mode == "4p":
+        rows.append(("gbdt +E+F+G+I (ref)", {"ships": 81.04, "planets": 0.729, "prod": 2.122}))
 
     def show(name, k):
         print(f"  RESULT {name:24s} ships {k['ships']:8.2f}  planets {k['planets']:.3f}  "
@@ -61,14 +71,16 @@ def main(limit: int = 300):
 
 
 def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
-           batch=512, lr=8e-4, patience=8, workers=None):
+           batch=512, lr=8e-4, patience=8, workers=None, mode="4p"):
     """Single phys=True run at a larger config to push ships lower."""
     t = time.time()
-    data = build_entity_dataset("4p", limit=limit, workers=workers)
+    data = build_entity_dataset(mode, limit=limit, workers=workers)
     from .models.entity import train_entity  # torch import deferred to parent
-    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
-          f"stride={stride} epochs={epochs} games={limit}", flush=True)
-    print(f"  RESULT gbdt +E+F+G+I (ref)  ships    81.04  (entity-tf small 76.58)", flush=True)
+    z = _zero_baseline(data)
+    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | mode={mode} d={d_model} "
+          f"L={layers} stride={stride} epochs={epochs} games={limit}", flush=True)
+    print(f"  RESULT zero baseline         ships {z['ships']:8.2f}  planets {z['planets']:.3f}"
+          f"  prod {z['prod']:.3f}", flush=True)
     pred, yraw = train_entity(data, use_phys=True, epochs=epochs, batch=batch, lr=lr,
                               d_model=d_model, layers=layers, nhead=nhead,
                               patience=patience, train_stride=stride)
@@ -78,19 +90,21 @@ def scaled(limit=300, d_model=256, layers=4, nhead=8, stride=1, epochs=50,
 
 
 def geo(limit=300, d_model=96, layers=2, nhead=6, stride=3, epochs=30,
-        batch=256, lr=1e-3, patience=6, workers=None):
+        batch=256, lr=1e-3, patience=6, workers=None, mode="4p"):
     """A/B the pairwise-geometry attention bias against the headline small config.
 
     Same hyper-parameters as ``main``'s phys=True run so the only delta is the
     relative-position geometry bias inside attention. Reports both next to the
-    76.58 baseline. Usage: python -m outlook.outlook.exp_entity geo
+    predict-zero baseline + skill (1 - MAE/zero), the only metric comparable
+    across modes / data scales. Usage:
+        python -m outlook.outlook.exp_entity geo [limit=N] [mode=2p] [stride=2] ...
     """
-    data = build_entity_dataset("4p", limit=limit, workers=workers)
+    data = build_entity_dataset(mode, limit=limit, workers=workers)
     from .models.entity import train_entity  # torch import deferred to parent
-    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | d={d_model} L={layers} "
-          f"stride={stride} epochs={epochs} games={limit}", flush=True)
-    print(f"  RESULT gbdt +E+F+G+I (ref)   ships    81.04", flush=True)
-    rows = []
+    z = _zero_baseline(data)
+    print(f"data {data.tok_tr.shape} val {data.tok_va.shape} | mode={mode} d={d_model} "
+          f"L={layers} stride={stride} epochs={epochs} games={limit}", flush=True)
+    rows = [("zero baseline", z)]
     for use_geo in (False, True):
         t = time.time()
         pred, yraw = train_entity(data, use_phys=True, use_geo=use_geo, epochs=epochs,
@@ -101,19 +115,33 @@ def geo(limit=300, d_model=96, layers=2, nhead=6, stride=3, epochs=30,
         rows.append((name, k))
         print(f"  RESULT {name:18s} ships {k['ships']:8.2f}  planets {k['planets']:.3f}"
               f"  prod {k['prod']:.3f}  ({time.time()-t:.0f}s)", flush=True)
-    print(f"\n{'model':22s} {'ships':>8s} {'planets':>8s} {'prod':>8s}")
-    print(f"{'entity-tf (ref)':22s} {76.58:8.2f} {0.764:8.3f} {2.217:8.3f}")
+    print(f"\n{'model':22s} {'ships':>8s} {'planets':>8s} {'prod':>8s}   skill vs zero")
     for name, k in rows:
-        print(f"{name:22s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}")
+        sk = "" if name == "zero baseline" else (
+            f"   ships {100*(1-k['ships']/z['ships']):4.0f}%  "
+            f"planets {100*(1-k['planets']/z['planets']):4.0f}%  "
+            f"prod {100*(1-k['prod']/z['prod']):4.0f}%")
+        print(f"{name:22s} {k['ships']:8.2f} {k['planets']:8.3f} {k['prod']:8.3f}{sk}")
+
+
+def _coerce(v):
+    """CLI value -> int / float / str (so mode=2p survives, stride=2 -> int)."""
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v)
+    except ValueError:
+        return v
 
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "scaled":
+    fns = {"scaled": scaled, "geo": geo}
+    if len(sys.argv) > 1 and sys.argv[1] in fns:
         kw = dict(a.split("=") for a in sys.argv[2:])
-        scaled(**{k: (int(v) if v.isdigit() else float(v)) for k, v in kw.items()})
-    elif len(sys.argv) > 1 and sys.argv[1] == "geo":
-        kw = dict(a.split("=") for a in sys.argv[2:])
-        geo(**{k: (int(v) if v.isdigit() else float(v)) for k, v in kw.items()})
+        fns[sys.argv[1]](**{k: _coerce(v) for k, v in kw.items()})
     else:
-        main()
+        kw = dict(a.split("=") for a in sys.argv[1:])
+        main(**{k: _coerce(v) for k, v in kw.items()})

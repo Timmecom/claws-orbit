@@ -34,11 +34,13 @@ GEO_DIM = 9         # pairwise-geometry features fed into the attention-bias MLP
 
 
 class EntityTransformer(nn.Module):
-    def __init__(self, d_model=128, nhead=8, layers=3, ff=256, use_phys=True):
+    def __init__(self, d_model=128, nhead=8, layers=3, ff=256, use_phys=True,
+                 n_seats=4):
         super().__init__()
         self.use_phys = use_phys
+        self.n_seats = n_seats
         self.embed = nn.Linear(TOKEN_DIM, d_model)
-        self.seat_q = nn.Parameter(torch.randn(4, d_model) * 0.02)
+        self.seat_q = nn.Parameter(torch.randn(n_seats, d_model) * 0.02)
         enc = nn.TransformerEncoderLayer(d_model, nhead, ff, dropout=0.1,
                                          batch_first=True, activation="gelu")
         self.enc = nn.TransformerEncoder(enc, layers)
@@ -48,18 +50,19 @@ class EntityTransformer(nn.Module):
 
     def forward(self, tok, n, sf):
         B = tok.shape[0]
+        S = self.n_seats
         x = self.embed(tok)                                   # (B,N,d)
-        seat = self.seat_q.unsqueeze(0).expand(B, -1, -1)     # (B,4,d)
-        h = torch.cat([seat, x], dim=1)                       # (B,4+N,d)
+        seat = self.seat_q.unsqueeze(0).expand(B, -1, -1)     # (B,S,d)
+        h = torch.cat([seat, x], dim=1)                       # (B,S+N,d)
         ar = torch.arange(tok.shape[1], device=tok.device).unsqueeze(0)
         ent_pad = ar >= n.unsqueeze(1)                        # True = pad
-        seat_pad = torch.zeros(B, 4, dtype=torch.bool, device=tok.device)
+        seat_pad = torch.zeros(B, S, dtype=torch.bool, device=tok.device)
         mask = torch.cat([seat_pad, ent_pad], dim=1)
         h = self.enc(h, src_key_padding_mask=mask)
-        seat_out = h[:, :4, :]                                # (B,4,d)
+        seat_out = h[:, :S, :]                                # (B,S,d)
         if self.use_phys:
             seat_out = torch.cat([seat_out, sf], dim=-1)
-        return self.head(seat_out).reshape(B, 12)             # (B,4,3)->(B,12)
+        return self.head(seat_out).reshape(B, S * 3)          # (B,S,3)->(B,3S)
 
 
 def _pair_geo(tok: torch.Tensor) -> torch.Tensor:
@@ -157,11 +160,12 @@ class GeoEntityTransformer(nn.Module):
     """
 
     def __init__(self, d_model=96, nhead=6, layers=2, ff=256, use_phys=True,
-                 geo_hidden=16):
+                 geo_hidden=16, n_seats=4):
         super().__init__()
         self.use_phys, self.nhead = use_phys, nhead
+        self.n_seats = n_seats
         self.embed = nn.Linear(TOKEN_DIM, d_model)
-        self.seat_q = nn.Parameter(torch.randn(4, d_model) * 0.02)
+        self.seat_q = nn.Parameter(torch.randn(n_seats, d_model) * 0.02)
         self.blocks = nn.ModuleList(
             [_GeoEncoderLayer(d_model, nhead, ff, 0.1) for _ in range(layers)])
         self.geo_mlp = nn.Sequential(nn.Linear(GEO_DIM, geo_hidden), nn.GELU(),
@@ -174,29 +178,30 @@ class GeoEntityTransformer(nn.Module):
 
     def forward(self, tok, n, sf):
         B, N, _ = tok.shape
-        L = N + 4
+        S = self.n_seats
+        L = N + S
         x = self.embed(tok)
         seat = self.seat_q.unsqueeze(0).expand(B, -1, -1)
-        h = torch.cat([seat, x], dim=1)                       # (B,4+N,d)
+        h = torch.cat([seat, x], dim=1)                       # (B,S+N,d)
         ent_bias = self.geo_mlp(_pair_geo(tok)).permute(0, 3, 1, 2)  # (B,H,N,N)
         bias = h.new_zeros(B, self.nhead, L, L)
-        bias[:, :, 4:, 4:] = ent_bias                         # seat pairs stay 0
+        bias[:, :, S:, S:] = ent_bias                         # seat pairs stay 0
         ar = torch.arange(N, device=tok.device).unsqueeze(0)
         ent_pad = ar >= n.unsqueeze(1)
-        seat_pad = torch.zeros(B, 4, dtype=torch.bool, device=tok.device)
+        seat_pad = torch.zeros(B, S, dtype=torch.bool, device=tok.device)
         key_pad = torch.cat([seat_pad, ent_pad], dim=1)       # (B,L) True=pad
         # fold padding into the additive bias once -> reused by every layer
         attn_mask = bias.masked_fill(key_pad[:, None, None, :], float("-inf"))
         for blk in self.blocks:
             h = blk(h, attn_mask)
-        seat_out = h[:, :4, :]
+        seat_out = h[:, :S, :]
         if self.use_phys:
             seat_out = torch.cat([seat_out, sf], dim=-1)
-        return self.head(seat_out).reshape(B, 12)
+        return self.head(seat_out).reshape(B, S * 3)
 
 
-def _raw_scales():
-    return np.array([_KIND_BASE[t % 3] for t in range(12)], dtype=np.float32)
+def _raw_scales(n_out=12):
+    return np.array([_KIND_BASE[t % 3] for t in range(n_out)], dtype=np.float32)
 
 
 def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
@@ -204,9 +209,11 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
                  verbose=True, train_stride=1, use_geo=False):
     torch.manual_seed(seed); np.random.seed(seed)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    raw = _raw_scales()                                  # base-scaled -> raw deltas
+    n_out = data.y_tr.shape[1]                           # 3*n_seats (12 4p, 6 2p)
+    n_seats = n_out // 3
+    raw = _raw_scales(n_out)                              # base-scaled -> raw deltas
 
-    # --- targets in RAW units, then standardise each of the 12 columns to unit
+    # --- targets in RAW units, then standardise each of the n_out columns to unit
     #     variance so ships/planets/production contribute equally to the loss
     #     (the /600 ships scaling starved the ship gradient and froze it at 168).
     y_tr_raw = data.y_tr * raw
@@ -226,7 +233,7 @@ def train_entity(data: EntityData, epochs=80, batch=256, lr=1e-3, wd=1e-5,
     n_va = torch.tensor(data.n_va, device=dev)
 
     cls = GeoEntityTransformer if use_geo else EntityTransformer
-    model = cls(d_model, nhead, layers, use_phys=use_phys).to(dev)
+    model = cls(d_model, nhead, layers, use_phys=use_phys, n_seats=n_seats).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
     loss_fn = nn.HuberLoss(delta=1.0)
     N = tok_tr.shape[0]

@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -104,7 +105,7 @@ def _step_tokens(step, seats, owner2slot):
     for f in step.fleets:
         if f.owner in cur_s:
             cur_s[f.owner] += f.ships
-    sf = np.zeros((4, SEAT_FEAT_DIM), dtype=np.float32)
+    sf = np.zeros((len(seats), SEAT_FEAT_DIM), dtype=np.float32)
     for slot, o in enumerate(seats):
         sf[slot] = [cur_s[o] / 100.0, cur_pr[o] / 10.0, cur_p[o] / 10.0,
                     (proj_ships[o] - cur_s[o]) / 100.0, (proj_plan[o] - cur_p[o]) / 5.0,
@@ -122,18 +123,25 @@ def _cache(mode, n_files):
     return CACHE_DIR / f"entity_{mode}_{n_files}.npz"
 
 
-def _build_one_game(path):
+def _seats_for_mode(mode: str) -> int:
+    """Number of seats (=output groups) for a mode: 2 for 2p, else 4."""
+    return 2 if str(mode).startswith("2") else 4
+
+
+def _build_one_game(path, n_seats=4):
     """Tokenise one replay into (tok, n, seat_feat, y) arrays, or None to skip.
 
-    Module-level + side-effect-free so it is picklable for ProcessPoolExecutor
-    (Windows spawn). The per-game work is independent, so the build parallelises
-    across games; the parent keeps input order, so the by-game split is identical
-    to the serial build regardless of worker count.
+    Module-level + side-effect-free so it (or a functools.partial binding
+    ``n_seats``) is picklable for ProcessPoolExecutor (Windows spawn). The
+    per-game work is independent, so the build parallelises across games; the
+    parent keeps input order, so the by-game split is identical to the serial
+    build regardless of worker count.
     """
     replay = load_replay(path)
     seats = assign_seats(replay)
-    if len(seats) < 4:
+    if len(seats) < n_seats:
         return None
+    seats = seats[:n_seats]
     owner2slot = {o: i for i, o in enumerate(seats)}
     last = replay.num_steps - 1 - HORIZON
     if last < MIN_DECISION_STEP:
@@ -157,7 +165,10 @@ def _default_workers() -> int:
     return max(1, (os.cpu_count() or 2) - 1)
 
 
-def build_entity_dataset(mode="4p", limit=None, use_cache=True, workers=None) -> EntityData:
+def build_entity_dataset(mode="4p", limit=None, use_cache=True, workers=None,
+                         n_seats=None) -> EntityData:
+    if n_seats is None:
+        n_seats = _seats_for_mode(mode)
     files = sorted((EPISODES_DIR / mode).glob("episode-*.json"))
     if limit:
         files = files[:limit]
@@ -170,11 +181,12 @@ def build_entity_dataset(mode="4p", limit=None, use_cache=True, workers=None) ->
     if workers is None:
         workers = _default_workers()
     paths = [str(f) for f in files]
+    proc = partial(_build_one_game, n_seats=n_seats)  # picklable for spawn
 
     def _serial():
         out = []
         for p in paths:
-            res = _build_one_game(p)
+            res = proc(p)
             if res is not None:
                 out.append(res)
         return out
@@ -182,11 +194,12 @@ def build_entity_dataset(mode="4p", limit=None, use_cache=True, workers=None) ->
     per_game = None
     if workers > 1 and len(paths) > 1:
         t0 = time.time()
-        print(f"building entity cache: {len(paths)} games on {workers} workers", flush=True)
+        print(f"building entity cache: {len(paths)} games ({mode}, {n_seats} seats) "
+              f"on {workers} workers", flush=True)
         try:
             acc = []
             with ProcessPoolExecutor(max_workers=workers) as ex:
-                for res in ex.map(_build_one_game, paths, chunksize=8):
+                for res in ex.map(proc, paths, chunksize=8):
                     if res is not None:
                         acc.append(res)
             per_game = acc
