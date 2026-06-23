@@ -491,6 +491,30 @@ opponent choices the geometry can't see. So the relative-position bias is a
 **mode-dependent** lever: redundant in 4p-300g, genuinely useful in 2p. (Build
 parallelised across 4 cores: 300 2p games tokenised in 196 s; geo=0 ~57 s/epoch,
 geo=1 ~95 s/epoch.)
+
+#### 2p push: ~61% ship skill is an information ceiling at 300 games
+Driving geo=1 harder to break past 60% skill (`exp_entity push mode=2p`):
+
+| config | ship MAE | ship skill |
+|---|---|---|
+| GBDT (tabular, full data) | 94.85 | 59% |
+| entity geo=1, stride=3, d96/L2 | 93.19 | 60.0% |
+| entity geo=1, stride=1 (3× data), d96/L2 | 92.48 | 60.5% |
+| entity geo=1, stride=1, d128/L3/8-head | 91.72 | 60.9% |
+
+**Both levers are spent.** Tripling the training data (stride 3→1) bought +0.5%
+skill; nearly doubling capacity bought +0.4% more — *and the bigger model overfit*
+(best val at epoch 3, then val ship MAE climbed back to ~98). Three different
+setups — a tuned GBDT, the small transformer, and a 2× transformer — all converge
+to **~91–95 ship MAE (~60% skill)** and **~42–45% on planets/production**. That
+convergence across model classes, plus capacity *hurting* generalisation, is the
+signature of an **information ceiling at 300 games**, not a modelling gap. Present
+state + the group-I rollout simply do not contain more than ~60% of the 15-step
+ship-delta signal at this data scale. Getting *well past* this needs (a) **many
+more games** — 4p data-scaling took ship skill 37%→55% from 300→1305, so 2p at
+1305+ is the dominant lever — or (b) the **near-term launch-targeting** signal
+(Phase 1), the only present-unobservable variance the analysis says is
+recoverable. More parameters or epochs at 300 games do not.
 - Infra note: CPU-only, and the remote container is reclaimed on idle — two
   multi-hour background runs were killed mid-training. Long runs need either a
   kept-alive session or (better) a GPU; otherwise keep runs short and cached.
