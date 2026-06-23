@@ -471,12 +471,19 @@ skill vs the predict-zero baseline (the comparable metric):
 | model | ships | planets | prod | skill: ships / planets / prod |
 |---|---|---|---|---|
 | zero baseline | 234.36 | 1.714 | 4.863 | — |
+| LightGBM (GBDT, tabular) | 94.85 | 0.950 | 2.595 | 59% / 45% / 47% |
 | entity-tf geo=0 | 97.54 | 1.043 | 2.888 | 58% / 39% / 41% |
 | **entity-tf geo=1** | **93.19** | **0.999** | **2.780** | **60% / 42% / 43%** |
 
-**The geometry bias beats the baseline on all three 2p targets** (ships −4.6%,
-planets −4.2%, prod −3.7%), and it pulled ahead from the lowest epochs — not a
-noise-level tie. Why 2p and not 4p: with two players the board is a head-to-head
+**The geometry bias beats the entity baseline on all three 2p targets** (ships
+−4.6%, planets −4.2%, prod −3.7%), and it pulled ahead from the lowest epochs —
+not a noise-level tie. Against the **GBDT**, geo=1 edges it on ships (93.2 vs
+94.9) but the tuned GBDT still wins planets/prod — a strong tabular baseline on
+2p. Note the entity runs above used `stride=3` (⅓ of the training windows) vs the
+GBDT's full set, so the entity model is data-handicapped here; `stride=1` is the
+first lever (see push runs).
+
+Why 2p and not 4p: with two players the board is a head-to-head
 contest where the pairwise *who-is-aimed-at-whom* geometry is close to decisive,
 whereas in the 4-way game per-seat aggregates already capture most of the
 structure and the launch-targeting residual (the dominant 4p error) is set by
