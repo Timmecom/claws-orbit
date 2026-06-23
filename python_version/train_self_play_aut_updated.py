@@ -620,29 +620,35 @@ def collect_prior_checkpoints(save_dir: str, run_name: str, before_generation: i
     if not save_path.is_dir():
         return records
 
-    for meta_path in save_path.glob("*.zip.meta.json"):
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
+    meta_dirs = [save_path]
+    updated_checkpoint_dir = Path("experiments/run_v3_4_bc_a100/checkpoints")
+    if updated_checkpoint_dir.is_dir() and updated_checkpoint_dir.resolve() != save_path.resolve():
+        meta_dirs.append(updated_checkpoint_dir)
 
-        model_path = meta_path.with_suffix("").with_suffix("")
-        if not model_path.is_file():
-            continue
-        if meta.get("run_name") != run_name:
-            continue
-        generation = int(meta.get("generation", -1))
-        if generation >= before_generation:
-            continue
+    for meta_dir in meta_dirs:
+        for meta_path in meta_dir.glob("*.zip.meta.json"):
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
 
-        total_timesteps = int(meta.get("total_timesteps", 0))
-        kind = str(meta.get("checkpoint_kind", "unknown"))
-        records.append({
-            "path": str(model_path.resolve()),
-            "generation": generation,
-            "total_timesteps": total_timesteps,
-            "kind": kind,
-        })
+            model_path = meta_path.with_suffix("").with_suffix("")
+            if not model_path.is_file():
+                continue
+            if meta.get("run_name") != run_name:
+                continue
+            generation = int(meta.get("generation", -1))
+            if generation >= before_generation:
+                continue
+
+            total_timesteps = int(meta.get("total_timesteps", 0))
+            kind = str(meta.get("checkpoint_kind", "unknown"))
+            records.append({
+                "path": str(model_path.resolve()),
+                "generation": generation,
+                "total_timesteps": total_timesteps,
+                "kind": kind,
+            })
 
     records.sort(key=lambda r: (r["generation"], r["total_timesteps"], 1 if r["kind"] == "final" else 0), reverse=True)
     return records
