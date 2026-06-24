@@ -93,7 +93,10 @@ pub enum ProducerVariant {
 }
 
 fn adapt_env_f64(key: &str, default: f64) -> f64 {
-    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
 }
 
 /// Resolve the Adaptive variant's config from cheap live state. Distils the
@@ -337,7 +340,10 @@ impl ProducerConfig {
                 // TUNING HOOK: APEX_LA / APEX_NROI / APEX_EROI env overrides let
                 // us sweep without rebuilding; remove once the config is frozen.
                 config.leader_aversion = if player_count >= 4 {
-                    std::env::var("APEX_LA").ok().and_then(|s| s.parse().ok()).unwrap_or(0.7)
+                    std::env::var("APEX_LA")
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0.7)
                 } else {
                     0.0
                 };
@@ -657,7 +663,12 @@ fn plan_lite_waves(
     // used below to reject captures of targets that would be immediately
     // retaken. Gated by `require_holdable` so other variants pay nothing.
     let hold_pressure = if config.require_holdable {
-        Some(cheap_enemy_pressure(env, player, positions, config.horizon as f64))
+        Some(cheap_enemy_pressure(
+            env,
+            player,
+            positions,
+            config.horizon as f64,
+        ))
     } else {
         None
     };
@@ -710,7 +721,14 @@ fn plan_lite_waves(
                 }
             }
             let score = score_candidate(
-                env, status, source_idx, target_idx, ships, eta, player, config.leader_aversion,
+                env,
+                status,
+                source_idx,
+                target_idx,
+                ships,
+                eta,
+                player,
+                config.leader_aversion,
             );
             candidates.push(Candidate {
                 source_idx,
@@ -1011,8 +1029,11 @@ fn score_candidate(
             }
         }
         let n_opp = (player_count - 1).max(1) as f64;
-        let mean_opp: f64 =
-            (0..player_count).filter(|&a| a != player).map(|a| strength[a]).sum::<f64>() / n_opp;
+        let mean_opp: f64 = (0..player_count)
+            .filter(|&a| a != player)
+            .map(|a| strength[a])
+            .sum::<f64>()
+            / n_opp;
         (0..player_count)
             .filter(|&a| a != player)
             .map(|a| {
@@ -1121,7 +1142,12 @@ pub(crate) fn safe_drain(
     min_slack.min(source_ships).max(0.0)
 }
 
-pub(crate) fn capture_floor(status: &GarrisonStatus, target_idx: usize, k: usize, player: usize) -> f64 {
+pub(crate) fn capture_floor(
+    status: &GarrisonStatus,
+    target_idx: usize,
+    k: usize,
+    player: usize,
+) -> f64 {
     if status.owner[target_idx][k] == player as i32 {
         1.0
     } else {

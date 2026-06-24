@@ -3356,7 +3356,12 @@ fn target_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64)
     fast_capture_cost(ships, prod, owner, eta_at_max_speed)
 }
 
-fn action_target_capture_cost(ships: f64, prod: f64, owner: i32, eta_at_max_speed: f64) -> f64 {
+pub(crate) fn action_target_capture_cost(
+    ships: f64,
+    prod: f64,
+    owner: i32,
+    eta_at_max_speed: f64,
+) -> f64 {
     fast_capture_cost(ships, prod, owner, eta_at_max_speed)
 }
 

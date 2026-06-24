@@ -126,7 +126,8 @@ impl RuleAgent for ProducerCoordinated {
                 if spare[s] < 1.0 {
                     continue;
                 }
-                if let Some((angle, eta)) = intercept_angle(env, player, s, t, spare[s], &positions, h)
+                if let Some((angle, eta)) =
+                    intercept_angle(env, player, s, t, spare[s], &positions, h)
                 {
                     let k = eta.ceil().max(1.0) as usize;
                     if k >= max_tick {

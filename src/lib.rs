@@ -3132,7 +3132,9 @@ impl VectorizedOrbitWarsV3 {
 const OWNER_SNAPSHOT_CAP: usize = 256;
 const OWNER_ABSENT: i32 = i32::MIN;
 
-fn snapshot_planet_owners(env: &OrbitEnv) -> ([i32; OWNER_SNAPSHOT_CAP], [f32; OWNER_SNAPSHOT_CAP]) {
+fn snapshot_planet_owners(
+    env: &OrbitEnv,
+) -> ([i32; OWNER_SNAPSHOT_CAP], [f32; OWNER_SNAPSHOT_CAP]) {
     let mut owners = [OWNER_ABSENT; OWNER_SNAPSHOT_CAP];
     let mut production = [0.0_f32; OWNER_SNAPSHOT_CAP];
     for planet in &env.planets {
@@ -7511,6 +7513,311 @@ impl VectorizedOrbitWarsV3 {
         });
 
         Ok(candidate_observation_result_to_pydict(py, result)?.into())
+    }
+
+    /// Integrated deploy-time selector for the budgeted subfinal search.
+    ///
+    /// This keeps candidate generation / rollout / heuristic scoring / aggressive
+    /// opponent mixing / verify rollout / extra candidate acceptance inside Rust
+    /// and returns both the selected dense action and compiled Kaggle moves.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (env_idx, player_id, logits, target_mask,
+                        num_candidates=2, rollout_horizon=50,
+                        rollout_type=0, opponent_agent="producer", seed=42,
+                        candidate_rule_agent="producer", selection_margin=0.007,
+                        immediate_value_weight=0.2, remaining_sec=-1.0,
+                        opening_active=false, opening_factor=2.0,
+                        aggressive_opp=true, aggressive_2p_only=true,
+                        aggressive_min_remaining_sec=0.35,
+                        aggressive_step_min=80, aggressive_step_max=430,
+                        aggressive_w_quiet_ahead=0.25,
+                        aggressive_w_quiet_even=0.45,
+                        aggressive_w_quiet_behind=0.60,
+                        aggressive_w_attack=0.20,
+                        aggressive_w_attack_behind=0.15,
+                        budgeted_search=true, budgeted_2p_only=true,
+                        budgeted_step_min=80, budgeted_step_max=430,
+                        budgeted_always_review=true,
+                        budgeted_review_gap=0.030,
+                        budgeted_pressure_lookback=0.025,
+                        verify_horizon=140, verify_weight=0.45,
+                        verify_min_remaining_sec=0.42,
+                        extra_candidates=8, extra_horizon=70,
+                        extra_rounds=2, extra_min_remaining_sec=0.30,
+                        extra_seed_delta=101, extra_use_alt_seed=true,
+                        extra_aggressive=true,
+                        extra_accept_margin=0.024,
+                        extra_pressure_margin=0.014,
+                        extra_conservative_margin=0.045,
+                        extra_mode_margin=true,
+                        bundle_meta=true, bundle_arrival_slack=8.0,
+                        bundle_bonus_scale=1.0,
+                        bundle_exposure_penalty=0.015,
+                        underkill_penalty=true,
+                        underkill_scale_2p=0.010,
+                        underkill_scale_4p=0.007,
+                        underkill_cap=0.035,
+                        underkill_min_margin=3.0,
+                        underkill_high_value_relief=0.45,
+                        underkill_repair_mutations=false,
+                        bundle_completion_mutations=false,
+                        move_audit=true,
+                        move_audit_horizon=45,
+                        move_audit_min_remaining_sec=0.24,
+                        move_audit_max_candidates=4,
+                        move_audit_accept_margin=0.010,
+                        iterative_budget=true,
+                        extra_max_rounds=3,
+                        local_mutations=true,
+                        local_mutation_limit=4,
+                        opportunity_map=true,
+                        raw_launch_mutations=true,
+                        kingmaking_penalty=false,
+                        kingmaking_scale_4p=0.010,
+                        kingmaking_cap=0.035))]
+    pub fn v32_budgeted_select_action<'py>(
+        &self,
+        py: Python<'py>,
+        env_idx: usize,
+        player_id: usize,
+        logits: PyReadonlyArray2<f32>,
+        target_mask: PyReadonlyArray2<f32>,
+        num_candidates: usize,
+        rollout_horizon: usize,
+        rollout_type: u8,
+        opponent_agent: &str,
+        seed: u64,
+        candidate_rule_agent: &str,
+        selection_margin: f32,
+        immediate_value_weight: f32,
+        remaining_sec: f64,
+        opening_active: bool,
+        opening_factor: f64,
+        aggressive_opp: bool,
+        aggressive_2p_only: bool,
+        aggressive_min_remaining_sec: f64,
+        aggressive_step_min: usize,
+        aggressive_step_max: usize,
+        aggressive_w_quiet_ahead: f32,
+        aggressive_w_quiet_even: f32,
+        aggressive_w_quiet_behind: f32,
+        aggressive_w_attack: f32,
+        aggressive_w_attack_behind: f32,
+        budgeted_search: bool,
+        budgeted_2p_only: bool,
+        budgeted_step_min: usize,
+        budgeted_step_max: usize,
+        budgeted_always_review: bool,
+        budgeted_review_gap: f32,
+        budgeted_pressure_lookback: f32,
+        verify_horizon: usize,
+        verify_weight: f32,
+        verify_min_remaining_sec: f64,
+        extra_candidates: usize,
+        extra_horizon: usize,
+        extra_rounds: usize,
+        extra_min_remaining_sec: f64,
+        extra_seed_delta: u64,
+        extra_use_alt_seed: bool,
+        extra_aggressive: bool,
+        extra_accept_margin: f32,
+        extra_pressure_margin: f32,
+        extra_conservative_margin: f32,
+        extra_mode_margin: bool,
+        bundle_meta: bool,
+        bundle_arrival_slack: f64,
+        bundle_bonus_scale: f32,
+        bundle_exposure_penalty: f32,
+        underkill_penalty: bool,
+        underkill_scale_2p: f32,
+        underkill_scale_4p: f32,
+        underkill_cap: f32,
+        underkill_min_margin: f32,
+        underkill_high_value_relief: f32,
+        underkill_repair_mutations: bool,
+        bundle_completion_mutations: bool,
+        move_audit: bool,
+        move_audit_horizon: usize,
+        move_audit_min_remaining_sec: f64,
+        move_audit_max_candidates: usize,
+        move_audit_accept_margin: f32,
+        iterative_budget: bool,
+        extra_max_rounds: usize,
+        local_mutations: bool,
+        local_mutation_limit: usize,
+        opportunity_map: bool,
+        raw_launch_mutations: bool,
+        kingmaking_penalty: bool,
+        kingmaking_scale_4p: f32,
+        kingmaking_cap: f32,
+    ) -> PyResult<PyObject> {
+        let env = self
+            .envs
+            .get(env_idx)
+            .ok_or_else(|| PyIndexError::new_err("env index out of range"))?;
+        if player_id >= env.num_agents {
+            return Err(PyValueError::new_err("player_id out of range"));
+        }
+        let logits_shape = logits.shape();
+        if logits_shape != [V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET] {
+            return Err(PyValueError::new_err(format!(
+                "logits must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET, logits_shape
+            )));
+        }
+        let mask_shape = target_mask.shape();
+        if mask_shape != [V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM] {
+            return Err(PyValueError::new_err(format!(
+                "target_mask must be ({}, {}) float32, got {:?}",
+                V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM, mask_shape
+            )));
+        }
+        let logits_slice = logits
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("logits must be C-contiguous float32"))?;
+        let mask_slice = target_mask
+            .as_slice()
+            .map_err(|_| PyValueError::new_err("target_mask must be C-contiguous float32"))?;
+        let cfg = mcts::BudgetedSearchConfig {
+            num_candidates,
+            rollout_horizon,
+            rollout_type,
+            opponent_agent: opponent_agent.to_string(),
+            seed,
+            candidate_rule_agent: candidate_rule_agent.to_string(),
+            selection_margin,
+            immediate_value_weight,
+            remaining_sec,
+            opening_active,
+            opening_factor,
+            aggressive_opp,
+            aggressive_2p_only,
+            aggressive_min_remaining_sec,
+            aggressive_step_min,
+            aggressive_step_max,
+            aggressive_w_quiet_ahead,
+            aggressive_w_quiet_even,
+            aggressive_w_quiet_behind,
+            aggressive_w_attack,
+            aggressive_w_attack_behind,
+            budgeted_search,
+            budgeted_2p_only,
+            budgeted_step_min,
+            budgeted_step_max,
+            budgeted_always_review,
+            budgeted_review_gap,
+            budgeted_pressure_lookback,
+            verify_horizon,
+            verify_weight,
+            verify_min_remaining_sec,
+            extra_candidates,
+            extra_horizon,
+            extra_rounds,
+            extra_max_rounds,
+            extra_min_remaining_sec,
+            extra_seed_delta,
+            extra_use_alt_seed,
+            extra_aggressive,
+            extra_accept_margin,
+            extra_pressure_margin,
+            extra_conservative_margin,
+            extra_mode_margin,
+            bundle_meta,
+            bundle_arrival_slack,
+            bundle_bonus_scale,
+            bundle_exposure_penalty,
+            underkill_penalty,
+            underkill_scale_2p,
+            underkill_scale_4p,
+            underkill_cap,
+            underkill_min_margin,
+            underkill_high_value_relief,
+            underkill_repair_mutations,
+            bundle_completion_mutations,
+            move_audit,
+            move_audit_horizon,
+            move_audit_min_remaining_sec,
+            move_audit_max_candidates,
+            move_audit_accept_margin,
+            iterative_budget,
+            local_mutations,
+            local_mutation_limit,
+            opportunity_map,
+            raw_launch_mutations,
+            kingmaking_penalty,
+            kingmaking_scale_4p,
+            kingmaking_cap,
+        };
+        let board_spec = &self.board_specs[env_idx];
+        let result = py.allow_threads(|| {
+            mcts::budgeted_select_action(
+                env,
+                board_spec,
+                player_id as i32,
+                logits_slice,
+                mask_slice,
+                &cfg,
+            )
+        });
+
+        let selected_action = result.selected_action.clone();
+        let caches = env.compute_v3_step_caches(board_spec);
+        let mut out_buf = [0.0f64; ACTION_DIM];
+        env.compile_v3_action_row_with_caches(
+            player_id as i32,
+            &selected_action,
+            &mut out_buf,
+            &caches,
+        );
+        env.append_v3_comet_evacuations(player_id, &mut out_buf);
+
+        let moves = PyList::empty(py);
+        for chunk in out_buf.chunks_exact(3) {
+            if chunk[0] < 0.0 || chunk[2] <= 0.0 {
+                continue;
+            }
+            moves.append(PyTuple::new(
+                py,
+                &[
+                    (chunk[0] as usize).into_py(py),
+                    chunk[1].into_py(py),
+                    (chunk[2] as i64).into_py(py),
+                ],
+            )?)?;
+        }
+
+        let dict = PyDict::new(py);
+        dict.set_item(
+            "selected_action",
+            numpy::PyArray1::from_vec(py, selected_action)
+                .reshape([V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
+                .unwrap(),
+        )?;
+        dict.set_item("selected_moves", moves)?;
+        dict.set_item("selected_idx", result.selected_idx)?;
+        dict.set_item("selected_score", result.selected_score)?;
+        dict.set_item("used_aggressive", result.used_aggressive)?;
+        dict.set_item("used_verify", result.used_verify)?;
+        dict.set_item("used_extra", result.used_extra)?;
+        dict.set_item("used_local_mutation", result.used_local_mutation)?;
+        dict.set_item("used_move_audit", result.used_move_audit)?;
+        dict.set_item("budget_rounds", result.budget_rounds)?;
+        dict.set_item("reviewed", result.reviewed)?;
+        dict.set_item("mode", result.mode)?;
+        dict.set_item("phase", result.phase)?;
+        dict.set_item("scores", numpy::PyArray1::from_vec(py, result.scores))?;
+        dict.set_item(
+            "base_scores",
+            numpy::PyArray1::from_vec(py, result.base_scores),
+        )?;
+        let k = result.candidate_actions.len() / V3_ACTION_DIM;
+        dict.set_item(
+            "candidate_actions",
+            numpy::PyArray1::from_vec(py, result.candidate_actions)
+                .reshape([k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS])
+                .unwrap(),
+        )?;
+        Ok(dict.into())
     }
 
     /// Batched form of `v32_candidate_observations`: runs the candidate

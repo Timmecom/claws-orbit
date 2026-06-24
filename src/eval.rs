@@ -39,15 +39,38 @@ fn default_weight_profile() -> Option<&'static EvalWeightProfile> {
 /// Apply the calibrated profile over an eval breakdown's raw feature terms:
 /// `sigmoid(intercept + Σ wᵢ·valueᵢ)`. Returns `None` only when the bundled
 /// profile failed to parse (callers fall back to the built-in `value_01`).
-fn calibrated_value_01(breakdown: &EvalBreakdown) -> Option<f64> {
+fn opening_boosted_term(name: &str) -> bool {
+    matches!(
+        name,
+        "economy.production_margin_vs_best"
+            | "initiative.topk_expansion"
+            | "initiative.best_expansion"
+            | "initiative.safe_drain"
+            | "map.frontier_density"
+    )
+}
+
+pub(crate) fn calibrated_value_01_with_opening(
+    breakdown: &EvalBreakdown,
+    opening_active: bool,
+    opening_factor: f64,
+) -> Option<f64> {
     let profile = default_weight_profile()?;
     let mut raw = profile.intercept;
     for term in &breakdown.terms {
         if let Some(weight) = profile.weights.get(term.name) {
-            raw += weight * term.value;
+            let mut w = *weight;
+            if opening_active && opening_boosted_term(term.name) {
+                w *= opening_factor;
+            }
+            raw += w * term.value;
         }
     }
     Some(sigmoid(raw))
+}
+
+fn calibrated_value_01(breakdown: &EvalBreakdown) -> Option<f64> {
+    calibrated_value_01_with_opening(breakdown, false, 1.0)
 }
 
 #[derive(Clone, Debug)]

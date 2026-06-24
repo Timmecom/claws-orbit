@@ -19,9 +19,9 @@ use std::collections::HashMap;
 
 use crate::env::{OrbitEnv, StepCaches};
 use crate::rule_agents::producer::{
-    adaptive_config, build_garrison_status, build_positions, build_target_shortlist,
-    capture_floor, cheap_enemy_pressure, estimate_existing_arrivals, intercept_angle, safe_drain,
-    Producer, ProducerConfig, ProducerVariant,
+    adaptive_config, build_garrison_status, build_positions, build_target_shortlist, capture_floor,
+    cheap_enemy_pressure, estimate_existing_arrivals, intercept_angle, safe_drain, Producer,
+    ProducerConfig, ProducerVariant,
 };
 use crate::rule_agents::{fleet_speed, RuleAgent};
 
@@ -142,7 +142,8 @@ impl RuleAgent for ProducerPhalanx {
                     }
                     let floor_k = capture_floor(&status, t, k, player);
                     let total: f64 = group.iter().map(|g| g.2).sum();
-                    if total >= floor_k * SAFETY && chosen.as_ref().map(|c| k < c.0).unwrap_or(true) {
+                    if total >= floor_k * SAFETY && chosen.as_ref().map(|c| k < c.0).unwrap_or(true)
+                    {
                         chosen = Some((k, floor_k, group.clone()));
                     }
                 }

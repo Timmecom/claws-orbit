@@ -79,10 +79,16 @@ const LITE_WARDEN_CANDIDATES: &[&str] = &[
 ];
 
 fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
 }
 fn env_f64(key: &str, default: f64) -> f64 {
-    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
 }
 
 pub struct SearchProducer {
@@ -111,7 +117,12 @@ pub enum SearchMode {
 
 impl SearchProducer {
     pub fn new(mode: SearchMode) -> Self {
-        Self { cached: None, last_search: -1, last_step: None, mode }
+        Self {
+            cached: None,
+            last_search: -1,
+            last_step: None,
+            mode,
+        }
     }
     fn def_look(&self) -> usize {
         match self.mode {
@@ -146,7 +157,13 @@ fn rollout_margin(
     let n = env.num_agents;
     let mut sim = env.clone();
     let mut agents: Vec<Box<dyn RuleAgent>> = (0..n)
-        .map(|s| if s == my_seat { get_rule_agent(policy) } else { get_rule_agent(opp) })
+        .map(|s| {
+            if s == my_seat {
+                get_rule_agent(policy)
+            } else {
+                get_rule_agent(opp)
+            }
+        })
         .collect();
     let cap = cap_step.min(EPISODE_STEPS);
     let mut moves: Vec<(usize, f64, f64)> = Vec::with_capacity(MAX_ACTIONS);
@@ -295,7 +312,13 @@ fn rollout_action_margin(
     let n = env.num_agents;
     let mut sim = env.clone();
     let mut agents: Vec<Box<dyn RuleAgent>> = (0..n)
-        .map(|s| if s == my_seat { get_rule_agent(base) } else { get_rule_agent(opp) })
+        .map(|s| {
+            if s == my_seat {
+                get_rule_agent(base)
+            } else {
+                get_rule_agent(opp)
+            }
+        })
         .collect();
     let cap = cap_step.min(EPISODE_STEPS);
     let mut moves: Vec<(usize, f64, f64)> = Vec::with_capacity(MAX_ACTIONS);
@@ -400,8 +423,10 @@ impl RuleAgent for SearchProducer {
                 _ if lite => LITE_CANDIDATES,
                 _ => CANDIDATES,
             };
-            let mut cands: Vec<Vec<(usize, f64, f64)>> =
-                set.iter().map(|&c| get_rule_agent(c).act(env, player_id, caches)).collect();
+            let mut cands: Vec<Vec<(usize, f64, f64)>> = set
+                .iter()
+                .map(|&c| get_rule_agent(c).act(env, player_id, caches))
+                .collect();
             // `labels[j]` names the style of `cands[j]` (for SEARCH_LOG distillation
             // targets); kept in lockstep with every push below.
             let mut labels: Vec<String> = set.iter().map(|s| s.to_string()).collect();
@@ -438,7 +463,11 @@ impl RuleAgent for SearchProducer {
                         .map(|(i, _)| i)
                         .unwrap_or(0);
                     cands.push(
-                        base.iter().enumerate().filter(|(i, _)| *i != big).map(|(_, &m)| m).collect(),
+                        base.iter()
+                            .enumerate()
+                            .filter(|(i, _)| *i != big)
+                            .map(|(_, &m)| m)
+                            .collect(),
                     );
                     labels.push("drop_big".to_string());
                 }
@@ -476,7 +505,10 @@ impl RuleAgent for SearchProducer {
                     }
                 }
                 let me = strength[player];
-                let best_opp = (0..n).filter(|&s| s != player).map(|s| strength[s]).fold(0.0, f64::max);
+                let best_opp = (0..n)
+                    .filter(|&s| s != player)
+                    .map(|s| strength[s])
+                    .fold(0.0, f64::max);
                 let rel = (me - best_opp) / (me + best_opp + 1.0);
                 let name = labels.get(best_j).map(|s| s.as_str()).unwrap_or("?");
                 let nlaunch = cands.get(best_j).map(|m| m.len()).unwrap_or(0);
@@ -487,8 +519,19 @@ impl RuleAgent for SearchProducer {
                     "[apick] step={} seat={} nplayers={} chosen={} nlaunch={} rel_lead={:.3} \
                      my_planets={} neutrals={} num_planets={} total_prod={:.0} \
                      my_ships={:.0} my_prod={:.0} my_str={:.0}",
-                    step, player, n, name, nlaunch, rel, myp, neutrals,
-                    env.planets.len(), total_prod, my_ships, my_prod, me
+                    step,
+                    player,
+                    n,
+                    name,
+                    nlaunch,
+                    rel,
+                    myp,
+                    neutrals,
+                    env.planets.len(),
+                    total_prod,
+                    my_ships,
+                    my_prod,
+                    me
                 );
             }
             return cands.swap_remove(best_j);
@@ -531,8 +574,14 @@ impl RuleAgent for SearchProducer {
                 eprintln!(
                     "[pick] step={} seat={} chosen={} my_ships={:.0} my_prod={:.0} \
                      my_planets={} opp_best_ships={:.0} lead={:.0}",
-                    step, player, CANDIDATES[best_i], ships[player], prod[player],
-                    planets[player], opp_best_ships, ships[player] - opp_best_ships
+                    step,
+                    player,
+                    CANDIDATES[best_i],
+                    ships[player],
+                    prod[player],
+                    planets[player],
+                    opp_best_ships,
+                    ships[player] - opp_best_ships
                 );
             }
         }
