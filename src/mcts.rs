@@ -19,6 +19,7 @@ pub struct MctsConfig {
     pub rollout_agents: Vec<String>,
     pub rollout_aggregate: String,
     pub candidate_rule_agent: String,
+    pub initial_candidate_actions: Vec<Vec<f32>>,
     /// Skip evaluating candidates whose action row is identical to an earlier
     /// one. Only valid when rollouts are deterministic: duplicates would get
     /// different rollout seeds, so stochastic rollouts must keep them.
@@ -346,16 +347,32 @@ fn generate_candidates(
 ) -> Vec<CandidateAction> {
     let mut candidates = Vec::with_capacity(config.num_candidates);
 
-    // Candidate 0: greedy
+    // Primary policy greedy row. This remains the fallback/template for
+    // policy-derived variants even when explicit initial candidates are passed.
     let mut greedy = vec![0.0f32; V3_ACTION_DIM];
     for p in 0..V3_MAX_NORMAL_PLANETS {
         greedy[p * 3] = dists[p].greedy_launch as f32;
         greedy[p * 3 + 1] = dists[p].greedy_target as f32;
         greedy[p * 3 + 2] = dists[p].greedy_bucket as f32;
     }
-    candidates.push(CandidateAction {
-        action_row: greedy.clone(),
-    });
+
+    // Explicit first candidates, in caller-provided priority order. Python uses
+    // this for multi-policy v32search candidates.
+    for action_row in &config.initial_candidate_actions {
+        if candidates.len() >= config.num_candidates {
+            break;
+        }
+        candidates.push(CandidateAction {
+            action_row: action_row.clone(),
+        });
+    }
+
+    if candidates.is_empty() && config.num_candidates > 0 {
+        // Candidate 0: greedy
+        candidates.push(CandidateAction {
+            action_row: greedy.clone(),
+        });
+    }
 
     // Rule-agent candidates, in priority order. `candidate_rule_agent` is a
     // comma-separated list (e.g. "producer,penguin"); each name contributes one
@@ -814,6 +831,7 @@ pub fn candidate_observations(
                         rollout_agents: config.rollout_agents.clone(),
                         rollout_aggregate: config.rollout_aggregate.clone(),
                         candidate_rule_agent: config.candidate_rule_agent.clone(),
+                        initial_candidate_actions: Vec::new(),
                         dedup_candidates: config.dedup_candidates,
                     };
                     let _ = rollout(
@@ -943,6 +961,7 @@ pub fn mcts_lookahead(
                     rollout_agents: config.rollout_agents.clone(),
                     rollout_aggregate: config.rollout_aggregate.clone(),
                     candidate_rule_agent: config.candidate_rule_agent.clone(),
+                    initial_candidate_actions: Vec::new(),
                     dedup_candidates: config.dedup_candidates,
                 },
                 num_agents,

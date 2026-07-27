@@ -70,6 +70,60 @@ fn parse_rollout_aggregate(text: &str) -> PyResult<String> {
         )),
     }
 }
+
+fn parse_initial_candidate_actions_3d(
+    initial_candidate_actions: Option<PyReadonlyArray3<f32>>,
+) -> PyResult<Vec<Vec<f32>>> {
+    let Some(actions) = initial_candidate_actions else {
+        return Ok(Vec::new());
+    };
+    let shape = actions.shape();
+    if shape.len() != 3 || shape[1] != V3_MAX_NORMAL_PLANETS || shape[2] != V3_ACTION_CHANNELS {
+        return Err(PyValueError::new_err(format!(
+            "initial_candidate_actions must be (N, {}, {}) float32, got {:?}",
+            V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS, shape
+        )));
+    }
+    let slice = actions.as_slice().map_err(|_| {
+        PyValueError::new_err("initial_candidate_actions must be C-contiguous float32")
+    })?;
+    Ok(slice
+        .chunks_exact(V3_ACTION_DIM)
+        .map(|chunk| chunk.to_vec())
+        .collect())
+}
+
+fn parse_initial_candidate_actions_4d(
+    initial_candidate_actions: Option<PyReadonlyArray4<f32>>,
+    num_envs: usize,
+) -> PyResult<Vec<Vec<Vec<f32>>>> {
+    let Some(actions) = initial_candidate_actions else {
+        return Ok(vec![Vec::new(); num_envs]);
+    };
+    let shape = actions.shape();
+    if shape.len() != 4
+        || shape[0] != num_envs
+        || shape[2] != V3_MAX_NORMAL_PLANETS
+        || shape[3] != V3_ACTION_CHANNELS
+    {
+        return Err(PyValueError::new_err(format!(
+            "initial_candidate_actions must be ({}, N, {}, {}) float32, got {:?}",
+            num_envs, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS, shape
+        )));
+    }
+    let slice = actions.as_slice().map_err(|_| {
+        PyValueError::new_err("initial_candidate_actions must be C-contiguous float32")
+    })?;
+    let per_env_stride = shape[1] * V3_ACTION_DIM;
+    Ok((0..num_envs)
+        .map(|env_i| {
+            slice[env_i * per_env_stride..(env_i + 1) * per_env_stride]
+                .chunks_exact(V3_ACTION_DIM)
+                .map(|chunk| chunk.to_vec())
+                .collect()
+        })
+        .collect())
+}
 const V3_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 
 fn mirror_rule_action_buffer_2p(
@@ -7341,7 +7395,8 @@ impl VectorizedOrbitWarsV3 {
     #[pyo3(signature = (env_idx, player_id, logits, target_mask,
                         num_candidates=5, num_rollouts=100, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_advanced", seed=42,
-                        candidate_rule_agent="", rollout_agent="", rollout_aggregate="min"))]
+                        candidate_rule_agent="", rollout_agent="", rollout_aggregate="min",
+                        initial_candidate_actions=None))]
     pub fn mcts_step<'py>(
         &self,
         py: Python<'py>,
@@ -7358,6 +7413,7 @@ impl VectorizedOrbitWarsV3 {
         candidate_rule_agent: &str,
         rollout_agent: &str,
         rollout_aggregate: &str,
+        initial_candidate_actions: Option<PyReadonlyArray3<f32>>,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -7390,6 +7446,7 @@ impl VectorizedOrbitWarsV3 {
         let opponent_agent_owned = opponent_agent.to_string();
         let rollout_agents = parse_rollout_agents(rollout_agent)?;
         let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
+        let initial_candidate_actions = parse_initial_candidate_actions_3d(initial_candidate_actions)?;
 
         let config = mcts::MctsConfig {
             num_candidates,
@@ -7401,6 +7458,7 @@ impl VectorizedOrbitWarsV3 {
             rollout_agents,
             rollout_aggregate,
             candidate_rule_agent: candidate_rule_agent.to_string(),
+            initial_candidate_actions,
             dedup_candidates: false,
         };
 
@@ -7438,7 +7496,8 @@ impl VectorizedOrbitWarsV3 {
                         num_candidates=5, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_03h", seed=42,
                         candidate_rule_agent="", dedup_candidates=false,
-                        rollout_agent="", rollout_aggregate="min"))]
+                        rollout_agent="", rollout_aggregate="min",
+                        initial_candidate_actions=None))]
     pub fn v32_candidate_observations<'py>(
         &self,
         py: Python<'py>,
@@ -7455,6 +7514,7 @@ impl VectorizedOrbitWarsV3 {
         dedup_candidates: bool,
         rollout_agent: &str,
         rollout_aggregate: &str,
+        initial_candidate_actions: Option<PyReadonlyArray3<f32>>,
     ) -> PyResult<PyObject> {
         let env = self
             .envs
@@ -7486,6 +7546,8 @@ impl VectorizedOrbitWarsV3 {
         let board_spec = &self.board_specs[env_idx];
         let rollout_agents = parse_rollout_agents(rollout_agent)?;
         let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
+        let initial_candidate_actions =
+            parse_initial_candidate_actions_3d(initial_candidate_actions)?;
         let config = mcts::MctsConfig {
             num_candidates,
             num_rollouts: 1,
@@ -7496,6 +7558,7 @@ impl VectorizedOrbitWarsV3 {
             rollout_agents,
             rollout_aggregate,
             candidate_rule_agent: candidate_rule_agent.to_string(),
+            initial_candidate_actions,
             dedup_candidates,
         };
 
@@ -7521,7 +7584,8 @@ impl VectorizedOrbitWarsV3 {
                         num_candidates=5, rollout_horizon=0,
                         rollout_type=0, opponent_agent="bleed_03h", seed=42,
                         candidate_rule_agent="", dedup_candidates=false,
-                        rollout_agent="", rollout_aggregate="min"))]
+                        rollout_agent="", rollout_aggregate="min",
+                        initial_candidate_actions=None))]
     pub fn v32_candidate_observations_batch<'py>(
         &self,
         py: Python<'py>,
@@ -7538,6 +7602,7 @@ impl VectorizedOrbitWarsV3 {
         dedup_candidates: bool,
         rollout_agent: &str,
         rollout_aggregate: &str,
+        initial_candidate_actions: Option<PyReadonlyArray4<f32>>,
     ) -> PyResult<PyObject> {
         let n = env_indices.len();
         for &env_idx in &env_indices {
@@ -7573,6 +7638,8 @@ impl VectorizedOrbitWarsV3 {
         let mask_stride = V3_MAX_NORMAL_PLANETS * V3_TARGET_INDEX_DIM;
         let rollout_agents = parse_rollout_agents(rollout_agent)?;
         let rollout_aggregate = parse_rollout_aggregate(rollout_aggregate)?;
+        let initial_candidate_actions =
+            parse_initial_candidate_actions_4d(initial_candidate_actions, n)?;
 
         let results: Vec<mcts::CandidateObservationResult> = py.allow_threads(|| {
             (0..n)
@@ -7589,6 +7656,7 @@ impl VectorizedOrbitWarsV3 {
                         rollout_agents: rollout_agents.clone(),
                         rollout_aggregate: rollout_aggregate.clone(),
                         candidate_rule_agent: candidate_rule_agent.to_string(),
+                        initial_candidate_actions: initial_candidate_actions[i].clone(),
                         dedup_candidates,
                     };
                     mcts::candidate_observations(

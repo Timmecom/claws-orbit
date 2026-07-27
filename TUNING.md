@@ -269,6 +269,7 @@ python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_
 
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen3_39997440_steps.zip --episode-horizon-min 175 --episode-horizon-max 275 --episode-horizon-full-prob 0.9 --state-curriculum --state-curriculum-frac 0.05 --start-gen 4
 
+
 ### OPenin
 python .\python_version\train_v3_4_bc_4p.py --run-name state_curri_3_early4p_v1_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early4p_v1_ckpt_gen0_29998080_steps.zip --episode-horizon-min 75 --episode-horizon-max 125 --episode-horizon-full-prob 0.2 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 1
 
@@ -282,9 +283,17 @@ python .\python_version\train_v3_4_bc.py --run-name state_curri_3_early120_ --sa
 ### Normal trainin
 python .\python_version\train_v3_4_bc.py --run-name state_curri_3_early120_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early120_ckpt_gen6_35997696_steps.zip --episode-horizon-min 150 --episode-horizon-max 200 --episode-horizon-full-prob 0.2 --state-curriculum --state-curriculum-frac 0.05 --start-gen 7
 
+python .\python_version\train_v3_4_bc.py --run-name final_2p_ --save-dir .\rl\checkpoints\v3\ --load-model experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_199944000_steps.zip --episode-horizon-min 150 --episode-horizon-max 200 --episode-horizon-full-prob 0.4 --state-curriculum --state-curriculum-frac 0.15 --start-gen 8
+
 ### Openin Trainin
 python .\python_version\train_v3_4_bc.py --run-name state_curri_3_early120_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early120_ckpt_gen3_23998464_steps.zip --episode-horizon-min 40 --episode-horizon-max 90 --episode-horizon-full-prob 0.2 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 4
 
 python .\python_version\train_v3_4_bc.py --run-name state_curri_3_early120_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early120_ckpt_gen4_11999232_steps.zip --episode-horizon-min 40 --episode-horizon-max 90 --episode-horizon-full-prob 0.3 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 5
 
 python .\python_version\train_v3_4_bc.py --run-name state_curri_3_early120_ --save-dir .\rl\checkpoints\v3\ --load-model .\rl\checkpoints\v3\state_curri_3_early120_ckpt_gen5_19998720_steps.zip --episode-horizon-min 40 --episode-horizon-max 90 --episode-horizon-full-prob 0.3 --horizon-terminal-evaluator heu --state-curriculum --state-curriculum-frac 0.05 --start-gen 6
+
+
+
+
+
+python .\python_version\train_v3_4_bc.py --save-dir .\rl\checkpoints\v3_192_\ --state-curriculum --state-curriculum-frac 0.15 --start-gen 0

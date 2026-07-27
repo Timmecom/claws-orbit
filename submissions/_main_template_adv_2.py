@@ -76,27 +76,38 @@ ACTION_LOGITS_PER_PLANET = {{ACTION_LOGITS_PER_PLANET}}
 V3_ACTION_LOGITS_PER_PLANET = {{V3_ACTION_LOGITS_PER_PLANET}}
 V3_1_MODE = {{V3_1_MODE}}
 POLICY_KWARGS = {{POLICY_KWARGS}}
+CANDIDATE_POLICY_KWARGS = {{CANDIDATE_POLICY_KWARGS}}
+CANDIDATE_POLICY_FILES = {{CANDIDATE_POLICY_FILES}}
 HAS_POLICY_4P = {{HAS_POLICY_4P}}
 POLICY_KWARGS_4P = {{POLICY_KWARGS_4P}}
 POLICY_4P_FILENAME = {{POLICY_4P_FILENAME}}
+CANDIDATE_POLICY_4P_KWARGS = {{CANDIDATE_POLICY_4P_KWARGS}}
+CANDIDATE_POLICY_4P_FILES = {{CANDIDATE_POLICY_4P_FILES}}
 
-NUM_CANDIDATES = {{NUM_CANDIDATES}}
+NUM_CANDIDATES_2P = {{NUM_CANDIDATES_2P}}
+NUM_CANDIDATES_4P = {{NUM_CANDIDATES_4P}}
 NUM_ROLLOUTS = {{NUM_ROLLOUTS}}
-ROLLOUT_HORIZON = {{ROLLOUT_HORIZON}}
+ROLLOUT_HORIZON_2P = {{ROLLOUT_HORIZON_2P}}
+ROLLOUT_HORIZON_4P = {{ROLLOUT_HORIZON_4P}}
 ROLLOUT_TYPE = {{ROLLOUT_TYPE}}
 MCTS_SEED = {{MCTS_SEED}}
-OPPONENT_AGENT = {{OPPONENT_AGENT}}
-ROLLOUT_AGENT = {{ROLLOUT_AGENT}}
-ROLLOUT_AGENT_ARG = ",".join(ROLLOUT_AGENT)
+OPPONENT_AGENT_2P = {{OPPONENT_AGENT_2P}}
+OPPONENT_AGENT_4P = {{OPPONENT_AGENT_4P}}
+ROLLOUT_AGENT_2P = {{ROLLOUT_AGENT_2P}}
+ROLLOUT_AGENT_4P = {{ROLLOUT_AGENT_4P}}
 ROLLOUT_AGGREGATE = {{ROLLOUT_AGGREGATE}}
 USE_LEARNED_VALUE = {{USE_LEARNED_VALUE}}
-IMMEDIATE_VALUE_WEIGHT = {{IMMEDIATE_VALUE_WEIGHT}}
-CANDIDATE_RULE_AGENT = {{CANDIDATE_RULE_AGENT}}
+IMMEDIATE_VALUE_WEIGHT_2P = {{IMMEDIATE_VALUE_WEIGHT_2P}}
+IMMEDIATE_VALUE_WEIGHT_4P = {{IMMEDIATE_VALUE_WEIGHT_4P}}
+CANDIDATE_RULE_AGENT_2P = {{CANDIDATE_RULE_AGENT_2P}}
+CANDIDATE_RULE_AGENT_4P = {{CANDIDATE_RULE_AGENT_4P}}
 # Comma-separated list consumed by the Rust candidate generator; each name
 # contributes one ranked candidate (in list order) after the greedy move.
-CANDIDATE_RULE_AGENT_ARG = ",".join(CANDIDATE_RULE_AGENT)
-SELECTION_MARGIN = {{SELECTION_MARGIN}}
-EVALUATOR = {{EVALUATOR}}
+SELECTION_MARGIN_2P = {{SELECTION_MARGIN_2P}}
+SELECTION_MARGIN_4P = {{SELECTION_MARGIN_4P}}
+USE_MAXIMUM_SELECTION = {{USE_MAXIMUM_SELECTION}}
+EVALUATOR_2P = {{EVALUATOR_2P}}
+EVALUATOR_4P = {{EVALUATOR_4P}}
 VALUE_POLICY_KWARGS = {{VALUE_POLICY_KWARGS}}
 VALUE_STATE_FILENAME = {{VALUE_STATE_FILENAME}}
 HEURISTIC_PROFILE_FILENAME = {{HEURISTIC_PROFILE_FILENAME}}
@@ -105,6 +116,8 @@ MASK_FILL_VALUE = -1.0e9
 
 _model = None
 _model_4p = None
+_candidate_models = None
+_candidate_models_4p = None
 _value_model = None
 _heuristic_profile = None
 _torch = None
@@ -186,12 +199,27 @@ def _load_model_4p():
         return None
 
 
+def _load_candidate_models(num_agents):
+    global _candidate_models, _candidate_models_4p
+    if int(num_agents) == 4:
+        if _candidate_models_4p is None:
+            _candidate_models_4p = [
+                _build_policy(kwargs, filename)
+                for kwargs, filename in zip(CANDIDATE_POLICY_4P_KWARGS, CANDIDATE_POLICY_4P_FILES)
+            ]
+        return _candidate_models_4p
+    if _candidate_models is None:
+        _candidate_models = [
+            _build_policy(kwargs, filename)
+            for kwargs, filename in zip(CANDIDATE_POLICY_KWARGS, CANDIDATE_POLICY_FILES)
+        ]
+    return _candidate_models
+
+
 def _load_value_model():
     global _value_model
     if _value_model is not None:
         return _value_model
-    if EVALUATOR != "nn":
-        return None
     import torch
     from gymnasium import spaces
     from envs.orbit_env import OrbitWarsTransformerPolicyV3_2
@@ -230,8 +258,6 @@ def _load_heuristic_profile():
     global _heuristic_profile
     if _heuristic_profile is not None:
         return _heuristic_profile
-    if EVALUATOR != "heu":
-        return None
     import json
 
     with open(
@@ -412,6 +438,28 @@ def _policy_logits_as_v3(model, obs_tensor):
     return logits.detach().cpu().numpy().reshape(MAX_PLANETS, V3_ACTION_LOGITS_PER_PLANET)
 
 
+def _greedy_action_from_logits(logits_np, target_mask):
+    logits = np.asarray(logits_np, dtype=np.float32).reshape(MAX_PLANETS, V3_ACTION_LOGITS_PER_PLANET)
+    target_mask = np.asarray(target_mask, dtype=np.float32).reshape(MAX_PLANETS, TARGET_INDEX_DIM)
+    action = np.zeros((MAX_PLANETS, 3), dtype=np.float32)
+    action[:, 0] = np.argmax(logits[:, :LAUNCH_CHOICES], axis=1).astype(np.float32)
+    target_logits = logits[:, LAUNCH_CHOICES : LAUNCH_CHOICES + TARGET_INDEX_DIM].copy()
+    target_logits[target_mask < 0.0] = MASK_FILL_VALUE
+    action[:, 1] = np.argmax(target_logits, axis=1).astype(np.float32)
+    bucket_start = LAUNCH_CHOICES + TARGET_INDEX_DIM
+    bucket_end = bucket_start + SHIP_BUCKETS
+    action[:, 2] = np.argmax(logits[:, bucket_start:bucket_end], axis=1).astype(np.float32)
+    return action
+
+
+def _initial_candidate_actions(primary_logits, candidate_models, obs_tensor, target_mask):
+    actions = [_greedy_action_from_logits(primary_logits, target_mask)]
+    for candidate_model in candidate_models:
+        logits_np = _policy_logits_as_v3(candidate_model, obs_tensor)
+        actions.append(_greedy_action_from_logits(logits_np, target_mask))
+    return np.ascontiguousarray(np.stack(actions, axis=0), dtype=np.float32)
+
+
 def _terminal_reward_to_prob(reward):
     reward = float(reward)
     if reward > 0.0:
@@ -434,17 +482,35 @@ def _heuristic_probability(row):
     return float(_sigmoid(score))
 
 
-def _select_sequentially(scores):
+def _select_sequentially(scores, selection_margin):
     values = np.asarray(scores, dtype=np.float32).reshape(-1)
     best_idx = 0
     best_score = float(values[0])
     for idx in range(1, values.size):
         score = float(values[idx])
         improvement = score - best_score
-        if improvement > 0.0 and improvement >= SELECTION_MARGIN:
+        if improvement > 0.0 and improvement >= selection_margin:
             best_idx = idx
             best_score = score
     return best_idx
+
+
+def _select_max_after_first(scores, selection_margin):
+    values = np.asarray(scores, dtype=np.float32).reshape(-1)
+    if values.size <= 1:
+        return 0
+    baseline = float(values[0])
+    best_later_idx = int(np.argmax(values[1:])) + 1
+    improvement = float(values[best_later_idx]) - baseline
+    if improvement > 0.0 and improvement >= selection_margin:
+        return best_later_idx
+    return 0
+
+
+def _select_candidate(scores, selection_margin):
+    if USE_MAXIMUM_SELECTION:
+        return _select_max_after_first(scores, selection_margin)
+    return _select_sequentially(scores, selection_margin)
 
 
 def _aggregate_rollout_scores(scores):
@@ -460,8 +526,27 @@ def _aggregate_rollout_scores(scores):
     return values.min(axis=1)
 
 
-def _value_search_action(model, player_id, logits_np, target_mask):
-    if EVALUATOR not in {"nn", "heu"}:
+def _runtime_search_config(num_agents):
+    is_4p = int(num_agents) == 4
+    rollout_agents = ROLLOUT_AGENT_4P if is_4p else ROLLOUT_AGENT_2P
+    rule_agents = CANDIDATE_RULE_AGENT_4P if is_4p else CANDIDATE_RULE_AGENT_2P
+    return {
+        "num_candidates": NUM_CANDIDATES_4P if is_4p else NUM_CANDIDATES_2P,
+        "rollout_horizon": ROLLOUT_HORIZON_4P if is_4p else ROLLOUT_HORIZON_2P,
+        "opponent_agent": OPPONENT_AGENT_4P if is_4p else OPPONENT_AGENT_2P,
+        "rollout_agent_arg": ",".join(rollout_agents),
+        "candidate_rule_agent_arg": ",".join(rule_agents),
+        "immediate_value_weight": IMMEDIATE_VALUE_WEIGHT_4P if is_4p else IMMEDIATE_VALUE_WEIGHT_2P,
+        "selection_margin": SELECTION_MARGIN_4P if is_4p else SELECTION_MARGIN_2P,
+        "evaluator": EVALUATOR_4P if is_4p else EVALUATOR_2P,
+    }
+
+
+def _value_search_action(model, player_id, logits_np, target_mask, initial_candidate_actions, search_config):
+    evaluator = search_config["evaluator"]
+    if evaluator not in {"policy", "nn", "heu"}:
+        return None
+    if evaluator == "policy" and not hasattr(model, "predict_win_proba"):
         return None
     if not hasattr(_rust_env, "v32_candidate_observations"):
         raise RuntimeError("orbit_wars_rs lacks v32_candidate_observations required for learned-value search")
@@ -471,20 +556,28 @@ def _value_search_action(model, player_id, logits_np, target_mask):
         player_id=player_id,
         logits=np.ascontiguousarray(logits_np, dtype=np.float32),
         target_mask=np.ascontiguousarray(target_mask, dtype=np.float32),
-        num_candidates=NUM_CANDIDATES,
-        rollout_horizon=ROLLOUT_HORIZON,
+        num_candidates=int(search_config["num_candidates"]),
+        rollout_horizon=int(search_config["rollout_horizon"]),
         rollout_type=ROLLOUT_TYPE,
-        opponent_agent=OPPONENT_AGENT,
+        opponent_agent=search_config["opponent_agent"],
         seed=MCTS_SEED,
-        candidate_rule_agent=CANDIDATE_RULE_AGENT_ARG,
-        rollout_agent=ROLLOUT_AGENT_ARG,
+        candidate_rule_agent=search_config["candidate_rule_agent_arg"],
+        rollout_agent=search_config["rollout_agent_arg"],
         rollout_aggregate=ROLLOUT_AGGREGATE,
+        initial_candidate_actions=np.ascontiguousarray(initial_candidate_actions, dtype=np.float32),
     )
     immediate_obs = np.asarray(result["immediate_obs"], dtype=np.float32)
     rollout_obs = np.asarray(result["rollout_obs"], dtype=np.float32)
     k = immediate_obs.shape[0]
     rollout_count = int(result.get("rollout_count", max(1, rollout_obs.shape[0] // max(k, 1))))
-    if EVALUATOR == "nn":
+    if evaluator == "policy":
+        obs_batch = np.concatenate([immediate_obs, rollout_obs], axis=0)
+        with torch.no_grad():
+            obs_tensor = torch.from_numpy(obs_batch)
+            values = model.predict_win_proba(obs_tensor).detach().cpu().numpy().reshape(-1)
+        immediate_values = values[:k].copy()
+        rollout_values = values[k:].copy().reshape(k, rollout_count)
+    elif evaluator == "nn":
         value_model = _load_value_model()
         obs_batch = np.concatenate([immediate_obs, rollout_obs], axis=0)
         with torch.no_grad():
@@ -513,10 +606,10 @@ def _value_search_action(model, player_id, logits_np, target_mask):
             if rollout_terminal[i, j]:
                 rollout_values[i, j] = _terminal_reward_to_prob(rollout_rewards[i, j])
 
-    w = float(IMMEDIATE_VALUE_WEIGHT)
+    w = float(search_config["immediate_value_weight"])
     scores_by_rollout = w * immediate_values[:, None] + (1.0 - w) * rollout_values
     scores = _aggregate_rollout_scores(scores_by_rollout)
-    best_idx = _select_sequentially(scores)
+    best_idx = _select_candidate(scores, float(search_config["selection_margin"]))
     return np.asarray(result["candidate_actions"], dtype=np.float32).reshape(k, MAX_PLANETS, 3)[best_idx]
 
 
@@ -528,6 +621,8 @@ def agent(obs):
         model = _load_model_4p() if num_agents == 4 else _load_model()
         if model is None:
             return []
+        search_config = _runtime_search_config(num_agents)
+        candidate_models = _load_candidate_models(num_agents)
         flat_obs = _build_obs_rust(obs, player_id, num_agents)
 
         torch = _torch
@@ -538,23 +633,37 @@ def agent(obs):
         target_mask = flat_obs[TARGET_MASK_OFFSET : TARGET_MASK_OFFSET + TARGET_MASK_BLOCK].reshape(
             MAX_PLANETS, TARGET_INDEX_DIM
         )
+        initial_candidate_actions = _initial_candidate_actions(
+            logits_np,
+            candidate_models,
+            obs_tensor,
+            target_mask,
+        )
 
-        best_action = _value_search_action(model, player_id, logits_np, target_mask)
+        best_action = _value_search_action(
+            model,
+            player_id,
+            logits_np,
+            target_mask,
+            initial_candidate_actions,
+            search_config,
+        )
         if best_action is None:
             result = _rust_env.mcts_step(
                 env_idx=0,
                 player_id=player_id,
                 logits=np.ascontiguousarray(logits_np, dtype=np.float32),
                 target_mask=np.ascontiguousarray(target_mask, dtype=np.float32),
-                num_candidates=NUM_CANDIDATES,
+                num_candidates=int(search_config["num_candidates"]),
                 num_rollouts=NUM_ROLLOUTS,
-                rollout_horizon=ROLLOUT_HORIZON,
+                rollout_horizon=int(search_config["rollout_horizon"]),
                 rollout_type=ROLLOUT_TYPE,
-                opponent_agent=OPPONENT_AGENT,
+                opponent_agent=search_config["opponent_agent"],
                 seed=MCTS_SEED,
-                candidate_rule_agent=CANDIDATE_RULE_AGENT_ARG,
-                rollout_agent=ROLLOUT_AGENT_ARG,
+                candidate_rule_agent=search_config["candidate_rule_agent_arg"],
+                rollout_agent=search_config["rollout_agent_arg"],
                 rollout_aggregate=ROLLOUT_AGGREGATE,
+                initial_candidate_actions=np.ascontiguousarray(initial_candidate_actions, dtype=np.float32),
             )
             best_action = np.asarray(result["best_action"], dtype=np.float32).reshape(MAX_PLANETS, 3)
         return [

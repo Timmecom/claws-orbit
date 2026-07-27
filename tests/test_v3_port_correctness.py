@@ -979,6 +979,32 @@ def test_v32_candidate_observations_dedup_drops_duplicate_actions():
     )
 
 
+def test_v32_candidate_observations_prepends_initial_candidates():
+    import orbit_env_v3 as v3
+
+    env = orbit_wars_rs.VectorizedOrbitWarsV3(1, 2, 7, False)
+    logits, masks = _v32_search_inputs(env, 1)
+    initial = np.zeros((2, v3.V3_MAX_NORMAL_PLANETS, 3), dtype=np.float32)
+    initial[1, 0, 0] = 2.0
+    initial[1, 0, 1] = 1.0
+    initial[1, 0, 2] = float(v3.V3_SHIP_BUCKETS - 1)
+
+    result = env.v32_candidate_observations(
+        0,
+        0,
+        logits[0],
+        masks[0],
+        num_candidates=3,
+        rollout_horizon=0,
+        opponent_agent="producer",
+        seed=11,
+        initial_candidate_actions=initial,
+    )
+
+    actions = np.asarray(result["candidate_actions"])
+    np.testing.assert_array_equal(actions[:2], initial)
+
+
 def test_v3_direct_noop_opponent_path_returns_stats_and_shapes():
     import orbit_env_v3 as v3
 
@@ -1089,6 +1115,21 @@ def test_v3_2_checkpoint_metadata_selects_v3_2_policy_and_opponent(tmp_path):
 
     assert train_v3.checkpoint_policy_class(str(ckpt)) is v3.OrbitWarsTransformerPolicyV3_2
     assert train_v3.checkpoint_opponent_class(str(ckpt)) is train_v3.SB3OpponentV3_2
+
+
+def test_v4_checkpoint_metadata_selects_v4_policy_and_opponent(tmp_path):
+    import train_v3
+    import orbit_env_v3 as v3
+
+    ckpt = tmp_path / "model.zip"
+    ckpt.write_bytes(b"fake")
+    ckpt.with_suffix(ckpt.suffix + ".meta.json").write_text(
+        '{"space_version": "v4.0"}',
+        encoding="utf-8",
+    )
+
+    assert train_v3.checkpoint_policy_class(str(ckpt)) is v3.OrbitWarsTransformerPolicyV4_0
+    assert train_v3.checkpoint_opponent_class(str(ckpt)) is train_v3.SB3OpponentV4_0
 
 
 def test_v3_opponent_pool_rotates_done_assignments():

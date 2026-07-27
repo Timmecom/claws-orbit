@@ -86,6 +86,57 @@ def is_v32_search_spec(spec: str) -> bool:
     return str(spec).startswith(V32_SEARCH_PREFIX)
 
 
+def _split_pair_value(raw_value: Any, *, name: str, allow_comma: bool = True) -> tuple[str, str]:
+    text = str(raw_value).strip()
+    if "|" in text:
+        parts = text.split("|")
+    elif ";" in text:
+        parts = text.split(";")
+    elif allow_comma and "," in text:
+        parts = text.split(",")
+    else:
+        parts = [text]
+    parts = [part.strip() for part in parts]
+    if len(parts) == 1:
+        return parts[0], parts[0]
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    raise ValueError(f"v32search {name} accepts one value for both modes or two values: 2P then 4P")
+
+
+def _pair_query_value(raw_value: Any, *, name: str, cast: Callable[[str], Any], allow_comma: bool = True) -> tuple[Any, Any]:
+    left, right = _split_pair_value(raw_value, name=name, allow_comma=allow_comma)
+    return cast(left), cast(right)
+
+
+def _query_bool(raw_value: Any, *, default: bool = False) -> bool:
+    if raw_value is None:
+        return default
+    return str(raw_value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _split_agent_csv(value: str) -> list[str]:
+    return [name.strip() for name in str(value).split(",") if name.strip()]
+
+
+def _pair_query_agent_lists(raw_value: Any, *, name: str) -> tuple[list[str], list[str]]:
+    left, right = _split_pair_value(raw_value, name=name, allow_comma=False)
+    return _split_agent_csv(left), _split_agent_csv(right)
+
+
+def _join_agent_pair(agent_pair: tuple[list[str], list[str]]) -> tuple[str, str]:
+    return ",".join(agent_pair[0]), ",".join(agent_pair[1])
+
+
+def _tag_pair_value(values: tuple[Any, Any]) -> str:
+    left, right = values
+    if left == right:
+        return f"{left:g}" if isinstance(left, float) else str(left)
+    if isinstance(left, float) or isinstance(right, float):
+        return f"{float(left):g}-{float(right):g}"
+    return f"{left}-{right}"
+
+
 def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
     if not is_v32_search_spec(spec):
         raise ValueError(f"Not a V3.2 search spec: {spec!r}")
@@ -94,41 +145,94 @@ def parse_v32_search_spec(spec: str) -> tuple[str, dict[str, Any]]:
     if not path_part:
         raise ValueError("v32search spec requires a checkpoint path")
     raw = {key: values[-1] for key, values in parse_qs(query, keep_blank_values=False).items()}
+    policy_paths = [
+        name.strip()
+        for name in str(
+            raw.get("policies", raw.get("policy_paths", raw.get("rl_policies", raw.get("rl", ""))))
+        ).split(",")
+        if name.strip()
+    ]
+    rule_agent_pair = _pair_query_agent_lists(
+        raw.get("rule", raw.get("candidate_rule", raw.get("rule_candidate", ""))),
+        name="rule",
+    )
+    raw_k = raw.get("k", raw.get("num_candidates"))
+    required_k_pair = (
+        1 + len(policy_paths) + len(rule_agent_pair[0]),
+        1 + len(policy_paths) + len(rule_agent_pair[1]),
+    )
+    if raw_k is None:
+        k_pair = required_k_pair
+    else:
+        k_pair = _pair_query_value(raw_k, name="k", cast=int)
+    horizon_pair = _pair_query_value(raw.get("h", raw.get("rollout_horizon", 50)), name="h", cast=int)
+    weight_pair = _pair_query_value(raw.get("w", raw.get("immediate_weight", 0.35)), name="w", cast=float)
+    opponent_pair = _pair_query_value(
+        raw.get("opp", raw.get("opponent", "bleed_03h")),
+        name="opp",
+        cast=str,
+    )
+    rollout_agent_pair = _pair_query_agent_lists(
+        raw.get("rollout_agents", raw.get("rollout_agent", "")),
+        name="rollout_agents",
+    )
+    margin_pair = _pair_query_value(
+        raw.get("margin", raw.get("selection_margin", 0.0)),
+        name="margin",
+        cast=float,
+    )
+    evaluator_pair = tuple(
+        str(value).lower()
+        for value in _pair_query_value(raw.get("eval", raw.get("evaluator", "policy")), name="eval", cast=str)
+    )
+    rule_pair_joined = _join_agent_pair(rule_agent_pair)
+    rollout_pair_joined = _join_agent_pair(rollout_agent_pair)
     params = {
-        "k": int(raw.get("k", raw.get("num_candidates", 5))),
-        "h": int(raw.get("h", raw.get("rollout_horizon", 50))),
-        "w": float(raw.get("w", raw.get("immediate_weight", 0.35))),
-        "opp": str(raw.get("opp", raw.get("opponent", "bleed_03h"))),
-        "rollout_agents": str(raw.get("rollout_agents", raw.get("rollout_agent", ""))),
+        "k": k_pair[0],
+        "k_pair": k_pair,
+        "h": horizon_pair[0],
+        "h_pair": horizon_pair,
+        "w": weight_pair[0],
+        "w_pair": weight_pair,
+        "opp": opponent_pair[0],
+        "opp_pair": opponent_pair,
+        "rollout_agents": rollout_pair_joined[0],
+        "rollout_agents_pair": rollout_pair_joined,
         "rollout_agg": str(raw.get("rollout_agg", raw.get("rollout_aggregate", "min"))).lower(),
         "rollout_type": int(raw.get("rollout_type", 0)),
         "seed": int(raw.get("seed", 42)),
-        "rule": str(raw.get("rule", raw.get("candidate_rule", raw.get("rule_candidate", "")))),
-        "margin": float(raw.get("margin", raw.get("selection_margin", 0.0))),
-        "eval": str(raw.get("eval", raw.get("evaluator", "policy"))).lower(),
+        "rule": rule_pair_joined[0],
+        "rule_pair": rule_pair_joined,
+        "policies": policy_paths,
+        "margin": margin_pair[0],
+        "margin_pair": margin_pair,
+        "eval": evaluator_pair[0],
+        "eval_pair": evaluator_pair,
         "value_path": str(raw.get("value_path", raw.get("win_value", DEFAULT_WIN_VALUE_PATH))),
         "heu_path": str(raw.get("heu_path", raw.get("heuristic", DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH))),
-        "dedup": str(raw.get("dedup", raw.get("dedup_candidates", "0"))).strip().lower() in {"1", "true", "yes", "on"},
+        "dedup": _query_bool(raw.get("dedup", raw.get("dedup_candidates"))),
+        "use_maximum": _query_bool(
+            raw.get("use_maximum", raw.get("use_max", raw.get("max_after_first")))
+        ),
     }
-    if params["k"] <= 0:
+    if any(k <= 0 for k in params["k_pair"]):
         raise ValueError("v32search k must be > 0")
-    if params["h"] < 0:
+    if any(k < required for k, required in zip(params["k_pair"], required_k_pair, strict=True)):
+        raise ValueError(
+            f"v32search k is smaller than fixed RL/rule candidates; required 2P/4P = {required_k_pair}"
+        )
+    if any(h < 0 for h in params["h_pair"]):
         raise ValueError("v32search h must be >= 0")
-    if params["eval"] not in {"policy", "nn", "heu"}:
+    if any(evaluator not in {"policy", "nn", "heu"} for evaluator in params["eval_pair"]):
         raise ValueError("v32search eval must be one of: policy, nn, heu")
     if params["rollout_agg"] not in {"min", "mean", "median", "max"}:
         raise ValueError("v32search rollout_agg must be one of: min, mean, median, max")
-    rollout_agents = [
-        name.strip()
-        for name in str(params["rollout_agents"]).split(",")
-        if name.strip()
-    ]
-    if len(rollout_agents) > 3:
+    if max(len(rollout_agent_pair[0]), len(rollout_agent_pair[1])) > 3:
         raise ValueError("v32search rollout_agents supports at most 3 agents")
-    params["rollout_agents"] = ",".join(rollout_agents)
-    if params["margin"] < 0.0:
+    if any(margin < 0.0 for margin in params["margin_pair"]):
         raise ValueError("v32search margin must be >= 0")
-    params["w"] = min(max(float(params["w"]), 0.0), 1.0)
+    params["w_pair"] = tuple(min(max(float(weight), 0.0), 1.0) for weight in params["w_pair"])
+    params["w"] = params["w_pair"][0]
     return path_part, params
 
 
@@ -244,10 +348,10 @@ class Competitor:
             -1, d["max_planets"], d["action_channels"]
         )
 
-    def act_structured(self, env: Any, env_indices: list[int], seat: int) -> np.ndarray:
+    def act_structured(self, env: Any, env_indices: list[int], seat: int, num_players: int | None = None) -> np.ndarray:
         d = self._dims
         return np.asarray(
-            self.actor(env, env_indices, seat), dtype=np.float32
+            self.actor(env, env_indices, seat, num_players), dtype=np.float32
         ).reshape(-1, d["max_planets"], d["action_channels"])
 
 
@@ -397,14 +501,27 @@ class V31PolicyEnsembleRunner:
 def label_for_spec(spec: str) -> str:
     if is_v32_search_spec(spec):
         path, params = parse_v32_search_spec(spec)
-        rule_suffix = f"_rule-{params['rule']}" if params.get("rule") else ""
-        rollout_suffix = f"_roll-{params['rollout_agents']}" if params.get("rollout_agents") else ""
+        rule_tag = _tag_pair_value(params["rule_pair"])
+        rule_suffix = f"_rule-{rule_tag}" if rule_tag else ""
+        policy_suffix = ""
+        if params.get("policies"):
+            policy_suffix = "_pol-" + ",".join(Path(p).stem for p in params["policies"])
+        rollout_tag = _tag_pair_value(params["rollout_agents_pair"])
+        rollout_suffix = f"_roll-{rollout_tag}" if rollout_tag else ""
         agg_suffix = f"_agg-{params['rollout_agg']}" if params.get("rollout_agg") != "min" else ""
-        margin_suffix = f"_margin-{params['margin']:g}" if params["margin"] > 0.0 else ""
+        margin_suffix = (
+            f"_margin-{_tag_pair_value(params['margin_pair'])}"
+            if any(margin > 0.0 for margin in params["margin_pair"])
+            else ""
+        )
         dedup_suffix = "_dedup" if params.get("dedup") else ""
+        maximum_suffix = "_maxafterfirst" if params.get("use_maximum") else ""
+        eval_tag = _tag_pair_value(params["eval_pair"])
+        horizon_tag = _tag_pair_value(params["h_pair"])
+        k_tag = _tag_pair_value(params["k_pair"])
         return (
-            f"{Path(path).stem}_v32search_{params['eval']}_k{params['k']}_h{params['h']}"
-            f"{rule_suffix}{rollout_suffix}{agg_suffix}{margin_suffix}{dedup_suffix}"
+            f"{Path(path).stem}_v32search_{eval_tag}_k{k_tag}_h{horizon_tag}"
+            f"{policy_suffix}{rule_suffix}{rollout_suffix}{agg_suffix}{margin_suffix}{dedup_suffix}{maximum_suffix}"
         )
     if spec.startswith("rust_rule:"):
         return spec.split(":", 1)[1]
@@ -637,64 +754,110 @@ class V32SearchActor:
         self,
         model_path: str,
         *,
+        policy_paths: Sequence[str] | None = None,
         num_candidates: int = 5,
+        num_candidate_pair: tuple[int, int] | None = None,
         rollout_horizon: int = 50,
+        rollout_horizons: tuple[int, int] | None = None,
         immediate_weight: float = 0.35,
+        immediate_weights: tuple[float, float] | None = None,
         opponent_agent: str = "bleed_03h",
+        opponent_agents: tuple[str, str] | None = None,
         rollout_type: int = 0,
         seed: int = 42,
         candidate_rule_agent: str = "",
+        candidate_rule_agents: tuple[str, str] | None = None,
         rollout_agents: str = "",
+        rollout_agent_pairs: tuple[str, str] | None = None,
         rollout_aggregate: str = "min",
         selection_margin: float = 0.0,
+        selection_margins: tuple[float, float] | None = None,
         evaluator: str = "policy",
+        evaluators: tuple[str, str] | None = None,
         value_path: str | None = None,
         heuristic_path: str | None = None,
         dedup_candidates: bool = False,
+        use_maximum: bool = False,
         deterministic: bool = True,
         device: str = "cpu",
         metadata: dict[str, Any] | None = None,
     ):
         self.model_path = model_path
-        self.num_candidates = int(num_candidates)
-        self.rollout_horizon = int(rollout_horizon)
-        self.immediate_weight = float(immediate_weight)
-        self.opponent_agent = str(opponent_agent)
+        self.policy_paths = [str(path) for path in (policy_paths or [])]
+        self.num_candidate_pair = tuple(int(v) for v in (num_candidate_pair or (num_candidates, num_candidates)))
+        self.num_candidates = int(self.num_candidate_pair[0])
+        self.rollout_horizons = tuple(int(v) for v in (rollout_horizons or (rollout_horizon, rollout_horizon)))
+        self.rollout_horizon = int(self.rollout_horizons[0])
+        self.immediate_weights = tuple(float(v) for v in (immediate_weights or (immediate_weight, immediate_weight)))
+        self.immediate_weight = float(self.immediate_weights[0])
+        self.opponent_agents = tuple(str(v) for v in (opponent_agents or (opponent_agent, opponent_agent)))
+        self.opponent_agent = str(self.opponent_agents[0])
         self.rollout_type = int(rollout_type)
         self.seed = int(seed)
-        self.candidate_rule_agent = str(candidate_rule_agent)
-        self.rollout_agents = str(rollout_agents)
+        self.candidate_rule_agents = tuple(str(v) for v in (candidate_rule_agents or (candidate_rule_agent, candidate_rule_agent)))
+        self.candidate_rule_agent = str(self.candidate_rule_agents[0])
+        self.rollout_agent_pairs = tuple(str(v) for v in (rollout_agent_pairs or (rollout_agents, rollout_agents)))
+        self.rollout_agents = str(self.rollout_agent_pairs[0])
         self.rollout_aggregate = str(rollout_aggregate or "min").lower()
-        self.selection_margin = float(selection_margin)
+        self.selection_margins = tuple(float(v) for v in (selection_margins or (selection_margin, selection_margin)))
+        self.selection_margin = float(self.selection_margins[0])
         self.dedup_candidates = bool(dedup_candidates)
-        self.evaluator = str(evaluator).lower()
+        self.use_maximum = bool(use_maximum)
+        self.evaluators = tuple(str(v).lower() for v in (evaluators or (evaluator, evaluator)))
+        self.evaluator = str(self.evaluators[0])
         self.value_path = str(value_path or DEFAULT_WIN_VALUE_PATH)
         self.heuristic_path = str(heuristic_path or DEFAULT_ADVANCED_EVAL_WEIGHTS_PATH)
         self.deterministic = bool(deterministic)
         self.device = device
         self.metadata = metadata or {}
         self._opponent = None
+        self._opponents = []
         self._policy = None
+        self._policies: list[Any] = []
+        self._policy_metadata: list[dict[str, Any]] = []
         self._torch = None
 
+    def _search_config(self, num_agents: int | None) -> dict[str, Any]:
+        idx = 1 if int(num_agents or 2) == 4 else 0
+        return {
+            "num_candidates": self.num_candidate_pair[idx],
+            "rollout_horizon": self.rollout_horizons[idx],
+            "immediate_weight": self.immediate_weights[idx],
+            "opponent_agent": self.opponent_agents[idx],
+            "candidate_rule_agent": self.candidate_rule_agents[idx],
+            "rollout_agents": self.rollout_agent_pairs[idx],
+            "selection_margin": self.selection_margins[idx],
+            "use_maximum": self.use_maximum,
+            "evaluator": self.evaluators[idx],
+        }
+
     def _lazy_load(self) -> None:
-        if self._policy is not None:
+        if self._policies:
             return
         from orbit_env_v3 import SB3OpponentV3_1, SB3OpponentV3_2
 
-        version = str(self.metadata.get("space_version", "")).lower()
-        opponent_cls = SB3OpponentV3_1 if version == "v3.1" else SB3OpponentV3_2
-        self._opponent = opponent_cls(
-            self.model_path,
-            device=self.device,
-            deterministic=self.deterministic,
-        )
-        self._opponent._lazy_load()
-        self._policy = self._opponent._model.policy
         import torch
 
         self._torch = torch
-        self._policy.eval()
+        paths = [self.model_path, *self.policy_paths]
+        metadata_by_path = [self.metadata]
+        metadata_by_path.extend(load_competitor_metadata(path) or {} for path in self.policy_paths)
+        for path, metadata in zip(paths, metadata_by_path, strict=True):
+            version = str(metadata.get("space_version", "")).lower()
+            opponent_cls = SB3OpponentV3_1 if version == "v3.1" else SB3OpponentV3_2
+            opponent = opponent_cls(
+                path,
+                device=self.device,
+                deterministic=self.deterministic,
+            )
+            opponent._lazy_load()
+            policy = opponent._model.policy
+            policy.eval()
+            self._opponents.append(opponent)
+            self._policies.append(policy)
+            self._policy_metadata.append(metadata)
+        self._opponent = self._opponents[0]
+        self._policy = self._policies[0]
 
     @staticmethod
     def _terminal_reward_to_prob(reward: float) -> float:
@@ -720,6 +883,27 @@ class V32SearchActor:
         return best_idx
 
     @staticmethod
+    def _select_max_after_first(scores: np.ndarray, margin: float) -> int:
+        values = np.asarray(scores, dtype=np.float32).reshape(-1)
+        if values.size == 0:
+            raise ValueError("Cannot select from an empty candidate score list")
+        if values.size == 1:
+            return 0
+        baseline = float(values[0])
+        best_later_offset = int(np.argmax(values[1:]))
+        best_later_idx = best_later_offset + 1
+        improvement = float(values[best_later_idx]) - baseline
+        if improvement > 0.0 and improvement >= margin:
+            return best_later_idx
+        return 0
+
+    @classmethod
+    def _select_candidate(cls, scores: np.ndarray, margin: float, *, use_maximum: bool = False) -> int:
+        if use_maximum:
+            return cls._select_max_after_first(scores, margin)
+        return cls._select_sequentially(scores, margin)
+
+    @staticmethod
     def _aggregate_rollout_scores(scores: np.ndarray, aggregate: str) -> np.ndarray:
         values = np.asarray(scores, dtype=np.float32)
         if values.ndim == 1:
@@ -732,7 +916,13 @@ class V32SearchActor:
             return values.max(axis=1)
         return values.min(axis=1)
 
-    def _policy_logits_as_v3(self, obs_batch: np.ndarray) -> np.ndarray:
+    def _policy_logits_as_v3(
+        self,
+        obs_batch: np.ndarray,
+        *,
+        policy: Any | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> np.ndarray:
         from orbit_env_v3 import (
             MASK_FILL_VALUE,
             V3_1_ACTION_LOGITS_PER_PLANET,
@@ -740,21 +930,32 @@ class V32SearchActor:
             V3_MAX_NORMAL_PLANETS,
             V3_SHIP_BUCKETS,
             V3_TARGET_INDEX_DIM,
+            apply_action_masks_torch_v3,
             apply_action_masks_torch_v3_1,
             zero_v3_non_core_obs_np,
         )
 
         obs_np = np.asarray(obs_batch, dtype=np.float32)
-        if self.metadata.get("obs_mode") == "v2_core_only":
+        metadata = metadata if metadata is not None else self.metadata
+        version = str(metadata.get("space_version", "")).lower()
+        if metadata.get("obs_mode") == "v2_core_only":
             obs_np = zero_v3_non_core_obs_np(obs_np)
         torch = self._torch
-        policy = self._policy
+        policy = policy if policy is not None else self._policy
         with torch.inference_mode():
             obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=policy.device)
             features = policy.extract_features(obs_t)
             latent_pi, _ = policy.mlp_extractor(features)
             logits = policy.action_net(latent_pi).float()
-            logits = apply_action_masks_torch_v3_1(logits, obs_t)
+            if version == "v3.1":
+                logits = apply_action_masks_torch_v3_1(logits, obs_t)
+            else:
+                logits = apply_action_masks_torch_v3(logits, obs_t)
+                return logits.reshape(
+                    -1,
+                    V3_MAX_NORMAL_PLANETS,
+                    V3_ACTION_LOGITS_PER_PLANET,
+                ).detach().cpu().numpy().astype(np.float32, copy=False)
             v31 = logits.reshape(-1, V3_MAX_NORMAL_PLANETS, V3_1_ACTION_LOGITS_PER_PLANET)
             out = torch.full(
                 (v31.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_LOGITS_PER_PLANET),
@@ -768,8 +969,57 @@ class V32SearchActor:
             out[:, :, 3 + V3_TARGET_INDEX_DIM + V3_SHIP_BUCKETS - 1] = 0.0
         return out.detach().cpu().numpy().astype(np.float32, copy=False)
 
-    def _score_value_batch(self, value_batch: np.ndarray) -> np.ndarray:
-        if self.evaluator == "policy":
+    def _all_policy_logits_as_v3(self, obs_batch: np.ndarray) -> list[np.ndarray]:
+        return [
+            self._policy_logits_as_v3(obs_batch, policy=policy, metadata=metadata)
+            for policy, metadata in zip(self._policies, self._policy_metadata, strict=True)
+        ]
+
+    @staticmethod
+    def _greedy_actions_from_v3_logits(logits_batch: np.ndarray, target_masks: np.ndarray) -> np.ndarray:
+        from orbit_env_v3 import (
+            MASK_FILL_VALUE,
+            V3_ACTION_CHANNELS,
+            V3_ACTION_LOGITS_PER_PLANET,
+            V3_LAUNCH_CHOICES,
+            V3_MAX_NORMAL_PLANETS,
+            V3_SHIP_BUCKETS,
+            V3_TARGET_INDEX_DIM,
+        )
+
+        logits = np.asarray(logits_batch, dtype=np.float32).reshape(
+            -1,
+            V3_MAX_NORMAL_PLANETS,
+            V3_ACTION_LOGITS_PER_PLANET,
+        )
+        masks = np.asarray(target_masks, dtype=np.float32).reshape(
+            logits.shape[0],
+            V3_MAX_NORMAL_PLANETS,
+            V3_TARGET_INDEX_DIM,
+        )
+        actions = np.zeros((logits.shape[0], V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
+        actions[:, :, 0] = np.argmax(logits[:, :, :V3_LAUNCH_CHOICES], axis=-1).astype(np.float32)
+
+        target_logits = logits[:, :, V3_LAUNCH_CHOICES:V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM].copy()
+        target_logits[masks < 0.0] = MASK_FILL_VALUE
+        actions[:, :, 1] = np.argmax(target_logits, axis=-1).astype(np.float32)
+
+        bucket_start = V3_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM
+        bucket_end = bucket_start + V3_SHIP_BUCKETS
+        actions[:, :, 2] = np.argmax(logits[:, :, bucket_start:bucket_end], axis=-1).astype(np.float32)
+        return actions
+
+    def _initial_policy_candidates(self, logits_batches: list[np.ndarray], target_masks: np.ndarray) -> np.ndarray:
+        actions = [
+            self._greedy_actions_from_v3_logits(logits_batch, target_masks)
+            for logits_batch in logits_batches
+        ]
+        if not actions:
+            return np.zeros((len(target_masks), 0, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
+        return np.stack(actions, axis=1).astype(np.float32, copy=False)
+
+    def _score_value_batch(self, value_batch: np.ndarray, evaluator: str) -> np.ndarray:
+        if evaluator == "policy":
             if not hasattr(self._policy, "predict_win_proba"):
                 raise RuntimeError(
                     "v32search eval=policy requires a checkpoint policy with predict_win_proba; "
@@ -780,14 +1030,14 @@ class V32SearchActor:
                 obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=self._policy.device)
                 return self._policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
 
-        if self.evaluator == "nn":
+        if evaluator == "nn":
             policy = _load_watch_win_value_policy(self.value_path)
             torch = self._torch
             with torch.inference_mode():
                 obs_t = torch.as_tensor(value_batch, dtype=torch.float32, device=policy.device)
                 return policy.predict_win_proba(obs_t).detach().cpu().numpy().reshape(-1)
 
-        raise RuntimeError(f"_score_value_batch called for unsupported evaluator {self.evaluator!r}")
+        raise RuntimeError(f"_score_value_batch called for unsupported evaluator {evaluator!r}")
 
     def _score_heuristic_rows(self, rows: Sequence[dict[str, Any]]) -> np.ndarray:
         intercept, weights = _load_watch_advanced_eval_weights(self.heuristic_path)
@@ -796,8 +1046,10 @@ class V32SearchActor:
             dtype=np.float32,
         )
 
-    def __call__(self, env: Any, env_indices: list[int], seat: int) -> np.ndarray:
+    def __call__(self, env: Any, env_indices: list[int], seat: int, num_agents: int | None = None) -> np.ndarray:
         self._lazy_load()
+        search_config = self._search_config(num_agents)
+        evaluator = str(search_config["evaluator"])
         if not hasattr(env, "v32_candidate_observations"):
             raise RuntimeError("Rust extension lacks v32_candidate_observations; rebuild with maturin develop --release")
         from orbit_env_v3 import (
@@ -815,11 +1067,13 @@ class V32SearchActor:
              for env_idx in env_indices],
             axis=0,
         )
-        logits_batch = self._policy_logits_as_v3(obs_batch)
+        logits_batches = self._all_policy_logits_as_v3(obs_batch)
+        logits_batch = logits_batches[0]
         target_masks = obs_batch[
             :,
             _TARGET_MASK_OFFSET:_TARGET_MASK_OFFSET + V3_TARGET_MASK_BLOCK,
         ].reshape(len(env_indices), V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM)
+        initial_candidates = self._initial_policy_candidates(logits_batches, target_masks)
 
         if hasattr(env, "v32_candidate_observations_batch"):
             # One Rust call for all envs: the search (candidate rollouts and
@@ -830,15 +1084,16 @@ class V32SearchActor:
                 int(seat),
                 np.ascontiguousarray(logits_batch, dtype=np.float32),
                 np.ascontiguousarray(target_masks, dtype=np.float32),
-                num_candidates=self.num_candidates,
-                rollout_horizon=self.rollout_horizon,
+                num_candidates=int(search_config["num_candidates"]),
+                rollout_horizon=int(search_config["rollout_horizon"]),
                 rollout_type=self.rollout_type,
-                opponent_agent=self.opponent_agent,
+                opponent_agent=str(search_config["opponent_agent"]),
                 seed=self.seed,
-                candidate_rule_agent=self.candidate_rule_agent,
+                candidate_rule_agent=str(search_config["candidate_rule_agent"]),
                 dedup_candidates=self.dedup_candidates,
-                rollout_agent=self.rollout_agents,
+                rollout_agent=str(search_config["rollout_agents"]),
                 rollout_aggregate=self.rollout_aggregate,
+                initial_candidate_actions=np.ascontiguousarray(initial_candidates, dtype=np.float32),
             )
         else:
             if self.dedup_candidates:
@@ -852,14 +1107,15 @@ class V32SearchActor:
                     int(seat),
                     np.ascontiguousarray(logits_batch[local_i], dtype=np.float32),
                     np.ascontiguousarray(target_masks[local_i], dtype=np.float32),
-                    num_candidates=self.num_candidates,
-                    rollout_horizon=self.rollout_horizon,
+                    num_candidates=int(search_config["num_candidates"]),
+                    rollout_horizon=int(search_config["rollout_horizon"]),
                     rollout_type=self.rollout_type,
-                    opponent_agent=self.opponent_agent,
+                    opponent_agent=str(search_config["opponent_agent"]),
                     seed=self.seed + int(env_idx),
-                    candidate_rule_agent=self.candidate_rule_agent,
-                    rollout_agent=self.rollout_agents,
+                    candidate_rule_agent=str(search_config["candidate_rule_agent"]),
+                    rollout_agent=str(search_config["rollout_agents"]),
                     rollout_aggregate=self.rollout_aggregate,
+                    initial_candidate_actions=np.ascontiguousarray(initial_candidates[local_i], dtype=np.float32),
                 )
                 for local_i, env_idx in enumerate(env_indices)
             ]
@@ -880,14 +1136,14 @@ class V32SearchActor:
             cursor += k + k * rollout_count
 
         value_batch = np.concatenate(value_rows, axis=0) if value_rows else np.zeros((0, V3_OBS_DIM), dtype=np.float32)
-        if self.evaluator in {"policy", "nn"}:
-            probs = self._score_value_batch(value_batch)
+        if evaluator in {"policy", "nn"}:
+            probs = self._score_value_batch(value_batch, evaluator)
         else:
             probs = None
 
         out = np.zeros((len(env_indices), V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS), dtype=np.float32)
         for local_i, (payload, (start, k, rollout_count)) in enumerate(zip(candidate_payloads, spans, strict=False)):
-            if self.evaluator in {"policy", "nn"}:
+            if evaluator in {"policy", "nn"}:
                 immediate_values = probs[start:start + k].copy()
                 rollout_values = probs[start + k:start + k + k * rollout_count].copy().reshape(k, rollout_count)
             else:
@@ -905,13 +1161,17 @@ class V32SearchActor:
                         rollout_values[j, rollout_idx] = self._terminal_reward_to_prob(
                             float(rollout_rewards[j, rollout_idx])
                         )
-            if self.rollout_horizon == 0:
+            if int(search_config["rollout_horizon"]) == 0:
                 scores = immediate_values
             else:
-                w = self.immediate_weight
+                w = float(search_config["immediate_weight"])
                 scores_by_rollout = w * immediate_values[:, None] + (1.0 - w) * rollout_values
                 scores = self._aggregate_rollout_scores(scores_by_rollout, self.rollout_aggregate)
-            best_idx = self._select_sequentially(scores, self.selection_margin)
+            best_idx = self._select_candidate(
+                scores,
+                float(search_config["selection_margin"]),
+                use_maximum=bool(search_config["use_maximum"]),
+            )
             actions = np.asarray(payload["candidate_actions"], dtype=np.float32).reshape(k, V3_MAX_NORMAL_PLANETS, V3_ACTION_CHANNELS)
             out[local_i] = actions[best_idx]
         return out
@@ -924,19 +1184,34 @@ def resolve_competitor(spec: str, deterministic: bool = True, device: str = "cpu
         space_version = str((metadata or {}).get("space_version", "")).lower()
         if space_version not in {"v3.1", "v3.2"}:
             raise ValueError(f"v32search requires a V3.1/V3.2 checkpoint with metadata: {spec!r}")
+        for policy_path in params["policies"]:
+            policy_metadata = load_competitor_metadata(policy_path)
+            policy_space_version = str((policy_metadata or {}).get("space_version", "")).lower()
+            if policy_space_version not in {"v3.1", "v3.2"}:
+                raise ValueError(f"v32search policies require V3.1/V3.2 checkpoint metadata: {policy_path!r}")
         actor = V32SearchActor(
             model_path,
+            policy_paths=params["policies"],
             num_candidates=params["k"],
+            num_candidate_pair=params["k_pair"],
             rollout_horizon=params["h"],
+            rollout_horizons=params["h_pair"],
             immediate_weight=params["w"],
+            immediate_weights=params["w_pair"],
             opponent_agent=params["opp"],
+            opponent_agents=params["opp_pair"],
             rollout_type=params["rollout_type"],
             seed=params["seed"],
             candidate_rule_agent=params["rule"],
+            candidate_rule_agents=params["rule_pair"],
             rollout_agents=params["rollout_agents"],
+            rollout_agent_pairs=params["rollout_agents_pair"],
             rollout_aggregate=params["rollout_agg"],
             selection_margin=params["margin"],
+            selection_margins=params["margin_pair"],
+            use_maximum=params["use_maximum"],
             evaluator=params["eval"],
+            evaluators=params["eval_pair"],
             value_path=params["value_path"],
             heuristic_path=params["heu_path"],
             dedup_candidates=params["dedup"],
@@ -2083,7 +2358,7 @@ def _run_game_chunk(
                 env_indices = [int(i) for i in idx_arr]
                 seat = int(seat_arr[0])
                 _ts0 = time.perf_counter()
-                seat_actions = competitor.act_structured(env, env_indices, seat)
+                seat_actions = competitor.act_structured(env, env_indices, seat, num_players)
                 _prof_act_structured += time.perf_counter() - _ts0
             else:
                 obs_source = full_obs

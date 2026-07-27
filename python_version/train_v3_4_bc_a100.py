@@ -258,7 +258,7 @@ LEGENDARY_OPPS = [
             "rust_rule:high_prod_starter",
             ]
 LEGENDARY_OPPS2 = [
-            "rust_rule:bleed_03h",
+            # "rust_rule:bleed_03h",
             "rust_rule:penguin",
             "rust_rule:producer",
             "rust_rule:producer_swarm",
@@ -332,6 +332,94 @@ PHASES: list[dict[str, Any]] = [
         "ent_schedule": "cosine_cycle",
         "final_ent_coef": 0.0003,
         "ent_cycles": 2,
+        "mix_opponents_per_episode": True,
+        "target_kl": 0.0018,
+    },
+
+    {
+        "notes": """
+        FOCUSING ON PRODUCER
+
+        STARTING FROM state_curri_3_early120_ckpt_gen5_19998720_steps
+        """,
+        "name": "Grinding Phase V",
+        "gen_count": 1,
+        "opponents": [
+            {
+                "type": "self_pool",
+                "v2_models": V2_STRONG_OPPS,
+                "v2_weight": -0.1,
+                "promoted_models": [
+                    "/checkpoints_for_training/state_curri_3_ckpt_gen0_14499968_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen0_20000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen0_22000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_4000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_22000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen2_6000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen2_16000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen3_11999232_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen3_31997952_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen4_9999360_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen3_23998464_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_15998976_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_19998720_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_1999872_steps.zip",
+
+                    "/checkpoints_for_training/stoke_reg_6_0.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_14000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen1_12000000_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen3_27998208_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen4_13999104_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen5_17998848_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_7999488_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_13999104_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_15998976_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_29998080_steps.zip",
+                    "/checkpoints_for_training/state_curri_3_early120_ckpt_gen6_39997440_steps.zip",
+
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_185947920_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_127964160_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_175950720_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_217938960_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_183948480_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_229935600_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_159955200_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_149958000_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_139960800_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_177950160_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_195945120_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_161954640_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_131963040_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_205942320_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_191946240_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_81977040_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_73979280_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_189946800_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_173951280_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_167952960_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_215939520_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_207941760_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_179949600_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_193945680_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_187947360_steps.zip",
+                    "/experiments/run_v3_4_bc_a100/checkpoints/state_curri_3_early120_a100_ckpt_gen0_125964720_steps.zip",
+                ],
+                "promoted_weight": 0.55,
+                "rust_rules": LEGENDARY_OPPS2,
+                "rust_rule_weight": 0.25,
+                "latest_weight": 0.2,
+                "recent_k": 0,
+                "recent_weight": 0.0,
+            }
+        ],
+        "num_players": "both",
+        "p_2p": 0.95,
+        "log_std_init": None,
+        "beta": 0.01,
+        "ent_coef": 0.0005,
+        "ent_schedule": "cosine",
+        "final_ent_coef": 0.0000,
+        # "ent_cycles": 1,
         "mix_opponents_per_episode": True,
         "target_kl": 0.0018,
     },
@@ -1679,7 +1767,7 @@ def main() -> None:
         action="store_true",
         help="Zero V3-only observation features while preserving V2-core planet features and V3/V3.1 target masks.",
     )
-    parser.add_argument("--n-epochs", type=int, default=5)
+    parser.add_argument("--n-epochs", type=int, default=2)
     parser.add_argument("--clip-range", type=float, default=0.2)
     parser.add_argument("--vf-coef", type=float, default=0.5)
     parser.add_argument(

@@ -60,11 +60,13 @@ from orbit_env_v3 import (
     OrbitWarsTransformerPolicyV3,
     OrbitWarsTransformerPolicyV3_1,
     OrbitWarsTransformerPolicyV3_2,
+    OrbitWarsTransformerPolicyV4_0,
     RustOrbitWarsVecEnvV3,
     RustRuleOpponent,
     SB3OpponentV3,
     SB3OpponentV3_1,
     SB3OpponentV3_2,
+    SB3OpponentV4_0,
     V2AsV3Opponent,
     _load_custom_objects,
     _FULL_INFOS,
@@ -72,12 +74,19 @@ from orbit_env_v3 import (
 
 V3_1 = True
 V3_2 = False
+V4_0 = True
 
 ActivePolicyClass = (
-    OrbitWarsTransformerPolicyV3_2
-    if V3_2
-    else (OrbitWarsTransformerPolicyV3_1 if V3_1 else OrbitWarsTransformerPolicyV3)
+    OrbitWarsTransformerPolicyV4_0
+    if V4_0
+    else (
+        OrbitWarsTransformerPolicyV3_2
+        if V3_2
+        else (OrbitWarsTransformerPolicyV3_1 if V3_1 else OrbitWarsTransformerPolicyV3)
+    )
 )
+
+ACTIVE_SPACE_VERSION = "v4.0" if V4_0 else ("v3.2" if V3_2 else ("v3.1" if V3_1 else "v3"))
 
 EPISODE_INFO_KEYS = (
     "mode",
@@ -1233,8 +1242,10 @@ def checkpoint_opponent_class(model_path: str, *, space_version: str | None = No
         metadata = read_checkpoint_metadata(model_path)
         space_version = metadata.get("space_version") if metadata else None
     if space_version is None:
-        space_version = "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3")
+        space_version = ACTIVE_SPACE_VERSION
     normalized = str(space_version).strip().lower()
+    if normalized in ("v4.0", "v4", "v4_0", "4.0", "4"):
+        return SB3OpponentV4_0
     if normalized in ("v3.2", "v3_2", "3.2"):
         return SB3OpponentV3_2
     if normalized in ("v3.1", "v3_1", "3.1"):
@@ -1249,8 +1260,10 @@ def checkpoint_policy_class(model_path: str, *, space_version: str | None = None
         metadata = read_checkpoint_metadata(model_path)
         space_version = metadata.get("space_version") if metadata else None
     if space_version is None:
-        space_version = "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3")
+        space_version = ACTIVE_SPACE_VERSION
     normalized = str(space_version).strip().lower()
+    if normalized in ("v4.0", "v4", "v4_0", "4.0", "4"):
+        return OrbitWarsTransformerPolicyV4_0
     if normalized in ("v3.2", "v3_2", "3.2"):
         return OrbitWarsTransformerPolicyV3_2
     if normalized in ("v3.1", "v3_1", "3.1"):
@@ -2528,8 +2541,10 @@ def build_checkpoint_metadata(
         "checkpoint_kind": str(checkpoint_kind),
         "recommended_policy_mode": "stochastic",
         "source": "python_version/train_v3.py",
-        "space_version": "v3.2" if V3_2 else ("v3.1" if V3_1 else "v3"),
-        "base_space_version": "v3.1" if V3_2 else None,
+        "space_version": ACTIVE_SPACE_VERSION,
+        "base_space_version": "v3.1" if (V3_2 or V4_0) else None,
+        "source_target_edge_features": bool(V4_0),
+        "edge_feature_path": "policy_head" if V4_0 else None,
         "has_win_value_head": bool(V3_2),
         "win_value_target": "binary_win_label_smoothed" if V3_2 else None,
         "win_value_label_smoothing": float(win_value_label_smoothing) if V3_2 else None,
@@ -2918,12 +2933,26 @@ def main() -> None:
                     custom_objects=_load_custom_objects(prior_policy_class, args.learning_rate),
                 )
                 load_result = model.policy.load_state_dict(old.policy.state_dict(), strict=False)
-                allowed_missing = {
-                    "win_value_net.0.weight",
-                    "win_value_net.0.bias",
-                    "win_value_net.2.weight",
-                    "win_value_net.2.bias",
-                } if ActivePolicyClass is OrbitWarsTransformerPolicyV3_2 else set()
+                allowed_missing = set()
+                if ActivePolicyClass is OrbitWarsTransformerPolicyV3_2:
+                    allowed_missing.update(
+                        {
+                            "win_value_net.0.weight",
+                            "win_value_net.0.bias",
+                            "win_value_net.2.weight",
+                            "win_value_net.2.bias",
+                        }
+                    )
+                if ActivePolicyClass is OrbitWarsTransformerPolicyV4_0:
+                    allowed_missing.update(
+                        {
+                            "action_net.edge_logit_scale",
+                            "action_net.edge_net.0.weight",
+                            "action_net.edge_net.0.bias",
+                            "action_net.edge_net.2.weight",
+                            "action_net.edge_net.2.bias",
+                        }
+                    )
                 unexpected = set(load_result.unexpected_keys)
                 missing = set(load_result.missing_keys)
                 if unexpected or not missing.issubset(allowed_missing):
@@ -2932,7 +2961,7 @@ def main() -> None:
                         f"missing={sorted(missing)}, unexpected={sorted(unexpected)}"
                     )
                 if missing:
-                    print(f"  [load model] Initialized new V3.2 keys: {sorted(missing)}")
+                    print(f"  [load model] Initialized new {ACTIVE_SPACE_VERSION} keys: {sorted(missing)}")
                 del old
                 gc.collect()
             else:

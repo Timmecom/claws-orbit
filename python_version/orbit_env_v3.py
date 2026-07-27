@@ -66,6 +66,9 @@ V3_TARGET_MASK_BLOCK = int(orbit_wars_rs.V3_TARGET_MASK_BLOCK)
 V3_USE_START_AWARE_BOARD_SPEC = bool(orbit_wars_rs.V3_USE_START_AWARE_BOARD_SPEC)
 V3_INVALID_PENALTY = float(orbit_wars_rs.V3_INVALID_PENALTY)
 V3_REWARD_CLIP = float(orbit_wars_rs.V3_REWARD_CLIP)
+BOARD_SIZE = float(orbit_wars_rs.BOARD_SIZE)
+SUN_RADIUS = float(orbit_wars_rs.SUN_RADIUS)
+SHIP_SPEED = float(orbit_wars_rs.SHIP_SPEED)
 
 V2_OBS_DIM = int(orbit_wars_rs.OBS_DIM)
 V2_MAX_PLANETS = int(orbit_wars_rs.MAX_PLANETS)
@@ -77,6 +80,7 @@ V3_1_LAUNCH_CHOICES = 2
 V3_1_ACTION_CHANNELS = 2
 V3_1_ACTION_DIM = V3_MAX_NORMAL_PLANETS * V3_1_ACTION_CHANNELS
 V3_1_ACTION_LOGITS_PER_PLANET = V3_1_LAUNCH_CHOICES + V3_TARGET_INDEX_DIM
+V4_0_EDGE_FEATS = 27
 
 import os as _os
 _USE_SPLIT_ACTIONS = _os.environ.get("OW_V3_SPLIT_ACTIONS", "1") == "1"
@@ -172,6 +176,77 @@ def _v3_1_target_mask_from_obs(obs: torch.Tensor) -> torch.Tensor:
     flat = obs.reshape(-1, V3_OBS_DIM)
     mask = flat[:, _TARGET_MASK_OFFSET:_TARGET_MASK_OFFSET + V3_TARGET_MASK_BLOCK]
     return mask.reshape(-1, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM) > 0.0
+
+
+def _source_target_edge_features_v4_0(obs: torch.Tensor) -> torch.Tensor:
+    flat = obs.reshape(-1, V3_OBS_DIM)
+    mine = flat[:, :_MY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    enemy = flat[:, _MY:_MY + _ENEMY].reshape(-1, V3_MAX_NORMAL_PLANETS, V3_PLANET_FEATS)
+    target_planets = torch.cat([mine, enemy], dim=1)
+    src = mine[:, :, None, :]
+    tgt = target_planets[:, None, :, :]
+    dtype = obs.dtype
+    device = obs.device
+
+    src_x = src[..., 7]
+    src_y = src[..., 8]
+    tgt_x = tgt[..., 7]
+    tgt_y = tgt[..., 8]
+    dx = tgt_x - src_x
+    dy = tgt_y - src_y
+    dist = torch.sqrt((dx * dx + dy * dy).clamp_min(1.0e-12))
+    dist_norm = (dist / (2.0 ** 1.5)).clamp(0.0, 1.0)
+    eta_norm = ((dist * (BOARD_SIZE * 0.5)) / max(SHIP_SPEED, 1.0) / 100.0).clamp(0.0, 1.0)
+
+    seg_len_sq = (dx * dx + dy * dy).clamp_min(1.0e-12)
+    t = (-(src_x * dx + src_y * dy) / seg_len_sq).clamp(0.0, 1.0)
+    closest_x = src_x + t * dx
+    closest_y = src_y + t * dy
+    sun_radius_norm = SUN_RADIUS / (BOARD_SIZE * 0.5)
+    crosses_sun = (closest_x * closest_x + closest_y * closest_y) < (sun_radius_norm * sun_radius_norm)
+
+    source_ids = torch.arange(V3_MAX_NORMAL_PLANETS, device=device)
+    target_ids = torch.arange(V3_TARGET_INDEX_DIM, device=device)
+    same_own_slot = (
+        (target_ids[None, :] < V3_MAX_NORMAL_PLANETS)
+        & (source_ids[:, None] == target_ids[None, :])
+    ).to(dtype)
+    own_target = (target_ids < V3_MAX_NORMAL_PLANETS).to(dtype)
+    enemy_target = 1.0 - own_target
+    target_mask = _v3_1_target_mask_from_obs(obs).to(dtype)
+
+    return torch.stack(
+        [
+            target_mask,
+            (mine[:, :, 0] > 0).to(dtype)[:, :, None].expand(-1, -1, V3_TARGET_INDEX_DIM),
+            (target_planets[:, :, 0] > 0).to(dtype)[:, None, :].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            own_target[None, None, :].expand(flat.shape[0], V3_MAX_NORMAL_PLANETS, -1),
+            enemy_target[None, None, :].expand(flat.shape[0], V3_MAX_NORMAL_PLANETS, -1),
+            same_own_slot[None, :, :].expand(flat.shape[0], -1, -1),
+            src_x.expand(-1, -1, V3_TARGET_INDEX_DIM),
+            src_y.expand(-1, -1, V3_TARGET_INDEX_DIM),
+            tgt_x.expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt_y.expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            dx,
+            dy,
+            dist_norm,
+            eta_norm,
+            crosses_sun.to(dtype),
+            src[..., 12].expand(-1, -1, V3_TARGET_INDEX_DIM),
+            tgt[..., 12].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 12].expand(-1, V3_MAX_NORMAL_PLANETS, -1) - src[..., 12].expand(-1, -1, V3_TARGET_INDEX_DIM),
+            src[..., 14].expand(-1, -1, V3_TARGET_INDEX_DIM),
+            tgt[..., 14].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 14].expand(-1, V3_MAX_NORMAL_PLANETS, -1) - src[..., 14].expand(-1, -1, V3_TARGET_INDEX_DIM),
+            tgt[..., 2].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 44].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 31].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 37].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            tgt[..., 41].expand(-1, V3_MAX_NORMAL_PLANETS, -1),
+            src[..., 42].expand(-1, -1, V3_TARGET_INDEX_DIM),
+        ],
+        dim=-1,
+    )
 
 
 def _action_masks_torch_v3(obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -1506,6 +1581,49 @@ class _PerPlanetActionNetV3_1(nn.Module):
         return torch.cat([launch, target], dim=-1).reshape(x.shape[0], -1)
 
 
+class _PerPlanetActionNetV4_0(_PerPlanetActionNetV3_1):
+    def __init__(
+        self,
+        d_model: int,
+        use_relation_target_keys: bool = False,
+        use_source_conditioned_targets: bool = False,
+        edge_hidden_dim: int | None = None,
+    ):
+        super().__init__(
+            d_model,
+            use_relation_target_keys=use_relation_target_keys,
+            use_source_conditioned_targets=use_source_conditioned_targets,
+        )
+        hidden = int(edge_hidden_dim or max(32, d_model // 2))
+        self.edge_net = nn.Sequential(
+            nn.Linear(V4_0_EDGE_FEATS, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, 1),
+        )
+        self.edge_logit_scale = nn.Parameter(torch.tensor(1.0))
+        nn.init.zeros_(self.edge_net[-1].weight)
+        nn.init.zeros_(self.edge_net[-1].bias)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        edge_features: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        logits = super().forward(x).reshape(
+            x.shape[0],
+            V3_MAX_NORMAL_PLANETS,
+            V3_1_ACTION_LOGITS_PER_PLANET,
+        )
+        if edge_features is None:
+            return logits.reshape(x.shape[0], -1)
+        edge_bias = self.edge_net(edge_features).squeeze(-1)
+        logits = logits.clone()
+        logits[:, :, V3_1_LAUNCH_CHOICES:] = (
+            logits[:, :, V3_1_LAUNCH_CHOICES:] + self.edge_logit_scale * edge_bias
+        )
+        return logits.reshape(x.shape[0], -1)
+
+
 class _EntityMlpExtractorV3(nn.Module):
     def __init__(self, d_model: int):
         super().__init__()
@@ -1724,6 +1842,54 @@ class OrbitWarsTransformerPolicyV3_1(ActorCriticPolicy):
             return self._get_action_dist_from_latent(latent_pi, obs=obs)
 
 
+class OrbitWarsTransformerPolicyV4_0(OrbitWarsTransformerPolicyV3_1):
+    """V3.1 action space with explicit source-target edge features.
+
+    V4.0 keeps the V3.1 observation/action contract and transformer trunk. The
+    policy-head difference is that target logits receive an additive MLP bias
+    computed from each source-target pair's normalized geometry, ownership,
+    production/ship, route, and target-mask features.
+    """
+
+    def __init__(
+        self,
+        observation_space: spaces.Box,
+        action_space: spaces.Box,
+        lr_schedule: Schedule,
+        edge_hidden_dim: int | None = None,
+        **kwargs,
+    ):
+        self.edge_hidden_dim = edge_hidden_dim
+        super().__init__(observation_space, action_space, lr_schedule, **kwargs)
+
+    def _build(self, lr_schedule: Schedule) -> None:
+        self._build_mlp_extractor()
+        self.action_net = _PerPlanetActionNetV4_0(
+            self.d_model,
+            use_relation_target_keys=self.use_relation_target_keys,
+            use_source_conditioned_targets=self.use_source_conditioned_targets,
+            edge_hidden_dim=self.edge_hidden_dim,
+        )
+        critic_dim = self.mlp_extractor.latent_dim_vf
+        self.value_net = nn.Sequential(
+            nn.Linear(critic_dim, self.d_model),
+            nn.ReLU(),
+            nn.Linear(self.d_model, 1),
+        )
+        self.action_dist = OrbitWarsActionDistributionV3_1()
+        self.optimizer = self.optimizer_class(
+            self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs
+        )
+
+    def _get_action_dist_from_latent(self, latent_pi: torch.Tensor, obs: Optional[torch.Tensor] = None):
+        edge_features = _source_target_edge_features_v4_0(obs) if obs is not None else None
+        logits = self.action_net(latent_pi, edge_features=edge_features).float()
+        if obs is not None:
+            logits = apply_action_masks_torch_v3_1(logits, obs)
+        _ensure_finite_tensor("action logits after masking", logits)
+        return self.action_dist.proba_distribution(action_logits=logits)
+
+
 class OrbitWarsTransformerPolicyV3_2(OrbitWarsTransformerPolicyV3_1):
     """V3.1-compatible actor-critic policy with an auxiliary win-value head.
 
@@ -1853,11 +2019,16 @@ def _read_checkpoint_meta(model_path: str) -> dict[str, Any]:
     return {}
 
 
-def _build_v3_1_policy_from_state(state, model_path: str, device: str):
-    """Construct a V3.1 policy from a bare state_dict + sidecar ``policy_kwargs``.
+def _build_v3_1_policy_from_state(
+    state,
+    model_path: str,
+    device: str,
+    policy_class: type = OrbitWarsTransformerPolicyV3_1,
+):
+    """Construct a V3.1-shaped policy from a bare state_dict + sidecar ``policy_kwargs``.
 
     Mirrors the warm-start path in ``train_v3_off_1.py --bc-init``: the BC
-    checkpoint maps 1:1 onto a freshly built ``OrbitWarsTransformerPolicyV3_1``.
+    checkpoint maps onto a freshly built V3.1-compatible policy.
     """
     meta = _read_checkpoint_meta(model_path)
     policy_kwargs = dict(meta.get("policy_kwargs") or {})
@@ -1866,7 +2037,7 @@ def _build_v3_1_policy_from_state(state, model_path: str, device: str):
     act_space = spaces.MultiDiscrete(
         [V3_1_LAUNCH_CHOICES, V3_TARGET_INDEX_DIM] * V3_MAX_NORMAL_PLANETS
     )
-    policy = OrbitWarsTransformerPolicyV3_1(
+    policy = policy_class(
         obs_space, act_space, lambda _step: 0.0, **policy_kwargs
     )
     missing, unexpected = policy.load_state_dict(state, strict=False)
@@ -1953,7 +2124,11 @@ class _V3_1OpponentLogits(nn.Module):
         with _maybe_autocast(obs.device):
             features = self.policy.extract_features(obs)
             latent_pi, _ = self.policy.mlp_extractor(features)
-            logits = self.policy.action_net(latent_pi).float()
+            if isinstance(self.policy.action_net, _PerPlanetActionNetV4_0):
+                edge_features = _source_target_edge_features_v4_0(obs)
+                logits = self.policy.action_net(latent_pi, edge_features=edge_features).float()
+            else:
+                logits = self.policy.action_net(latent_pi).float()
             return apply_action_masks_torch_v3_1(logits, obs)
 
 
@@ -2036,6 +2211,50 @@ class SB3OpponentV3_2(SB3OpponentV3_1):
         if self._model is not None:
             return
         custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV3_2)
+        try:
+            self._model = PPO.load(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+        except (RuntimeError, ValueError):
+            from sb4.common.save_util import load_from_zip_file
+
+            data, params, _ = load_from_zip_file(
+                self.model_path,
+                device=self.device,
+                custom_objects=custom_objects,
+            )
+            if data is None or params is None or "policy" not in params:
+                raise
+            if "policy_kwargs" in data:
+                data["policy_kwargs"].pop("device", None)
+            self._model = PPO(
+                policy=data["policy_class"],
+                env=None,
+                device=self.device,
+                _init_setup_model=False,
+            )
+            self._model.__dict__.update(data)
+            self._model._setup_model()
+            self._model.policy.load_state_dict(params["policy"], strict=False)
+        self._model.policy.eval()
+
+
+class SB3OpponentV4_0(SB3OpponentV3_1):
+    def _lazy_load(self):
+        if self._model is not None:
+            return
+        bare_state = _maybe_load_bare_policy_state(self.model_path)
+        if bare_state is not None:
+            self._model = _build_v3_1_policy_from_state(
+                bare_state,
+                self.model_path,
+                self.device,
+                policy_class=OrbitWarsTransformerPolicyV4_0,
+            )
+            return
+        custom_objects = _load_custom_objects(OrbitWarsTransformerPolicyV4_0)
         try:
             self._model = PPO.load(
                 self.model_path,

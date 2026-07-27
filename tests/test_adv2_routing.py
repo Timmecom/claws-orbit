@@ -23,15 +23,21 @@ from package_adv_2 import _render_main_adv_2  # noqa: E402
 
 def _load_template_module():
     src = _render_main_adv_2(
-        is_v3_1=True, policy_kwargs={}, num_candidates=3, num_rollouts=1,
-        rollout_horizon=50, rollout_type=0, mcts_seed=42, opponent_agent="producer",
-        rollout_agents=["producer"], rollout_aggregate="min",
-        use_learned_value=False, immediate_value_weight=0.1,
-        candidate_rule_agents=["producer", "penguin"], selection_margin=0.007,
-        evaluator="heu", value_policy_kwargs={}, value_state_filename="win_value.pt",
+        is_v3_1=True, policy_kwargs={}, candidate_policy_kwargs=[],
+        candidate_policy_filenames=[], num_candidates=(3, 2), num_rollouts=1,
+        rollout_horizons=(50, 80), rollout_type=0, mcts_seed=42,
+        opponent_agents=("producer", "penguin"),
+        rollout_agent_pairs=(["producer"], ["penguin", "producer"]),
+        rollout_aggregate="min",
+        use_learned_value=False, immediate_value_weights=(0.1, 0.2),
+        candidate_rule_agent_pairs=(["producer", "penguin"], ["penguin"]),
+        selection_margins=(0.007, 0.009),
+        use_maximum_selection=True,
+        evaluators=("heu", "policy"), value_policy_kwargs={}, value_state_filename="win_value.pt",
         heuristic_profile_filename="heuristic_profile.json",
         has_policy_4p=True, policy_4p_kwargs={"d_model": 128},
-        policy_4p_filename="policy_4p.pt",
+        policy_4p_filename="policy_4p.pt", candidate_policy_4p_kwargs=[],
+        candidate_policy_4p_filenames=[],
     )
     d = Path(tempfile.mkdtemp())
     (d / "main.py").write_text(src, encoding="utf-8")
@@ -79,3 +85,27 @@ def test_latch_resets_for_new_episode_at_step0():
     m = _load_template_module()
     assert m._infer_num_agents(_obs([0, 1, 2, 3], step=0), 0) == 4
     assert m._infer_num_agents(_obs([0, 1], step=0), 0) == 2  # new episode
+
+
+def test_runtime_search_config_routes_2p_and_4p_values():
+    m = _load_template_module()
+    assert m._runtime_search_config(2) == {
+        "num_candidates": 3,
+        "rollout_horizon": 50,
+        "opponent_agent": "producer",
+        "rollout_agent_arg": "producer",
+        "candidate_rule_agent_arg": "producer,penguin",
+        "immediate_value_weight": 0.1,
+        "selection_margin": 0.007,
+        "evaluator": "heu",
+    }
+    assert m._runtime_search_config(4) == {
+        "num_candidates": 2,
+        "rollout_horizon": 80,
+        "opponent_agent": "penguin",
+        "rollout_agent_arg": "penguin,producer",
+        "candidate_rule_agent_arg": "penguin",
+        "immediate_value_weight": 0.2,
+        "selection_margin": 0.009,
+        "evaluator": "policy",
+    }

@@ -562,6 +562,10 @@ PHASES: list[dict[str, Any]] = [
                     # "/rl/checkpoints/v3_reg/stoke_reg_4_ckpt_gen0_2999808_steps.zip",
                     "/rl/checkpoints/v3_reg/stoke_reg_6_0.zip",
                     "/checkpoints_for_training/off1_isaiah0.zip",
+
+
+
+                    
                 ],
                 "promoted_weight": 0.2,
                 "rust_rules": LEGENDARY_OPPS,

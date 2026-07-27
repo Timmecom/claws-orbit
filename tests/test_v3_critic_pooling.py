@@ -17,12 +17,16 @@ from orbit_env_v3 import (  # noqa: E402
     OrbitWarsTransformerPolicyV3,
     OrbitWarsTransformerPolicyV3_1,
     OrbitWarsTransformerPolicyV3_2,
+    OrbitWarsTransformerPolicyV4_0,
     V3_ACTION_DIM,
     V3_MAX_NORMAL_PLANETS,
     V3_OBS_DIM,
     V3_PLANET_FEATS,
     V3_TARGET_INDEX_DIM,
+    V4_0_EDGE_FEATS,
     _PerPlanetActionNetV3_1,
+    _PerPlanetActionNetV4_0,
+    _source_target_edge_features_v4_0,
     _TARGET_MASK_OFFSET,
     V3_1_ACTION_DIM,
     V3_1_ACTION_LOGITS_PER_PLANET,
@@ -82,6 +86,42 @@ def test_relation_target_keys_are_opt_in_and_keep_v31_action_width() -> None:
     )
 
 
+def test_v40_edge_features_are_source_target_shaped() -> None:
+    obs = torch.zeros(2, V3_OBS_DIM)
+    obs[:, 0] = 1.0
+    obs[:, 7] = -0.5
+    obs[:, 8] = 0.0
+    enemy_base = V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS
+    obs[:, enemy_base] = 1.0
+    obs[:, enemy_base + 7] = 0.5
+    obs[:, enemy_base + 8] = 0.0
+    obs[:, _TARGET_MASK_OFFSET + V3_MAX_NORMAL_PLANETS] = 1.0
+
+    edges = _source_target_edge_features_v4_0(obs)
+
+    assert tuple(edges.shape) == (
+        2,
+        V3_MAX_NORMAL_PLANETS,
+        V3_TARGET_INDEX_DIM,
+        V4_0_EDGE_FEATS,
+    )
+    assert torch.all(edges[:, 0, V3_TARGET_INDEX_DIM // 2, 0] == 1.0)
+
+
+def test_v40_action_head_adds_edge_path_without_changing_action_width() -> None:
+    d_model = 16
+    head = _PerPlanetActionNetV4_0(d_model)
+    latent = torch.zeros(3, 2 * V3_MAX_NORMAL_PLANETS * d_model)
+    edges = torch.zeros(3, V3_MAX_NORMAL_PLANETS, V3_TARGET_INDEX_DIM, V4_0_EDGE_FEATS)
+
+    assert head(latent, edge_features=edges).shape == (
+        3,
+        V3_MAX_NORMAL_PLANETS * V3_1_ACTION_LOGITS_PER_PLANET,
+    )
+    assert hasattr(head, "edge_net")
+    assert hasattr(head, "edge_logit_scale")
+
+
 def test_v3_policy_critic_width_expands_without_changing_actor_width() -> None:
     d_model = 16
     action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_ACTION_DIM,), dtype=np.float32)
@@ -139,6 +179,48 @@ def test_v32_adds_win_value_head_without_changing_actor_or_ppo_critic_width() ->
     assert tuple(win_logits.shape) == (3, 1)
     assert tuple(win_proba.shape) == (3, 1)
     assert torch.all((win_proba >= 0.0) & (win_proba <= 1.0))
+
+
+def test_v40_loads_v31_state_dict_with_only_edge_head_missing() -> None:
+    d_model = 16
+    action_space = spaces.Box(low=0.0, high=1.0, shape=(V3_1_ACTION_DIM,), dtype=np.float32)
+    v31 = OrbitWarsTransformerPolicyV3_1(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+    v40 = OrbitWarsTransformerPolicyV4_0(
+        _obs_space(),
+        action_space,
+        lr_schedule=lambda _: 1e-4,
+        d_model=d_model,
+        nhead=4,
+        num_layers=1,
+    )
+
+    result = v40.load_state_dict(v31.state_dict(), strict=False)
+    assert not result.unexpected_keys
+    assert set(result.missing_keys) == {
+        "action_net.edge_logit_scale",
+        "action_net.edge_net.0.weight",
+        "action_net.edge_net.0.bias",
+        "action_net.edge_net.2.weight",
+        "action_net.edge_net.2.bias",
+    }
+
+    obs = torch.zeros(2, V3_OBS_DIM)
+    obs[:, 0] = 1.0
+    obs[:, V3_MAX_NORMAL_PLANETS * V3_PLANET_FEATS] = 1.0
+    obs[:, _TARGET_MASK_OFFSET + V3_MAX_NORMAL_PLANETS] = 1.0
+    with torch.no_grad():
+        v31_actions, v31_values, _ = v31(obs, deterministic=True)
+        v40_actions, v40_values, _ = v40(obs, deterministic=True)
+
+    assert torch.equal(v40_actions, v31_actions)
+    assert torch.allclose(v40_values, v31_values)
 
 
 def test_v32_loads_v31_state_dict_with_only_win_value_head_missing() -> None:
